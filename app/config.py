@@ -57,7 +57,7 @@ class Settings(BaseSettings):
     LLM_ENABLED: bool = True  # Enable/disable LLM enhancement
     LLM_MODE: str = "ai_only"  # Options: "ai_only" (pure LLM, no deterministic) or "hybrid" (deterministic + LLM)
     OPENAI_API_KEY: Optional[str] = None
-    OPENAI_MODEL: str = "gpt-4.1-mini"  # or "gpt-3.5-turbo" for faster/cheaper
+    OPENAI_MODEL: str = "gpt-3.5-turbo"  # or "gpt-3.5-turbo" for faster/cheaper
     ANTHROPIC_API_KEY: Optional[str] = None
     ANTHROPIC_MODEL: str = "claude-3-opus-20240229"  # or "claude-3-sonnet-20240229" for faster/cheaper
     

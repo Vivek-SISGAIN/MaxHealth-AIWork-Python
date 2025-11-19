@@ -1366,6 +1366,7 @@ async def recommend_plans_by_category(
     request: Request,
     network: int = Query(..., description="Network ID (e.g., 1 for MEDNET, 2 for NAS, etc.)"),
     product: Optional[int] = Query(None, description="Optional: Product ID to filter plans. If provided, only returns plans from this product. If not provided, returns plans from all products in the network."),
+    location: Optional[str] = Query(None, description="Optional: Location/Emirate (e.g., 'Dubai', 'Abu Dhabi'). Used to filter out incompatible plans (DOH plans for Dubai users, DHA plans for Abu Dhabi users)."),
     db: Session = Depends(get_db),
     sql_server_db: Session = Depends(get_sql_server_db)
 ):
@@ -1392,6 +1393,9 @@ async def recommend_plans_by_category(
     **Query Parameters:**
     - `network`: Network ID (integer) - Required
     - `product`: Optional Product ID (integer). If provided, filters plans to only this product. If not provided, returns plans from all products in the network.
+    - `location`: Optional Location/Emirate (string). If provided, filters out incompatible plans:
+      - If location is "Dubai" or "dubai": Excludes DOH plans (Department of Health - Abu Dhabi plans)
+      - If location is "Abu Dhabi" or "abu dhabi": Excludes DHA plans (Dubai Health Authority plans)
     
     **Response:**
     - Returns list of plan recommendations with:
@@ -1741,13 +1745,29 @@ async def recommend_plans_by_category(
         load_relationships=False  # OPTIMIZATION: Don't load relationships yet (saves time)
     )
     
+    # Step 1.5: Filter plans based on location (exclude incompatible emirate-specific plans)
+    if location:
+        location_lower = location.lower().strip()
+        original_count = len(all_plans)
+        
+        if location_lower in ['dubai', 'dubai emirate']:
+            # Dubai users: Exclude DOH plans (Department of Health - Abu Dhabi plans)
+            all_plans = [p for p in all_plans if 'doh' not in p.Name.lower()]
+            print(f"DEBUG: Location filter (Dubai) - Excluded DOH plans. Remaining: {len(all_plans)}/{original_count} plans")
+        elif location_lower in ['abu dhabi', 'abu dhabi emirate', 'abudhabi']:
+            # Abu Dhabi users: Exclude DHA plans (Dubai Health Authority plans)
+            all_plans = [p for p in all_plans if 'dha' not in p.Name.lower()]
+            print(f"DEBUG: Location filter (Abu Dhabi) - Excluded DHA plans. Remaining: {len(all_plans)}/{original_count} plans")
+        else:
+            print(f"DEBUG: Location '{location}' provided but no specific filtering applied (not Dubai or Abu Dhabi)")
+    
     if not all_plans:
         return PlanRecommendationsResponse(
             recommendations=[],
             total_recommendations=0
         )
     
-    print(f"DEBUG: Found {len(all_plans)} plans for network ID '{network_id}'" + (f" and product '{product_name}'" if product_id else ""))
+    print(f"DEBUG: Found {len(all_plans)} plans for network ID '{network_id}'" + (f" and product '{product_name}'" if product_id else "") + (f" with location filter '{location}'" if location else ""))
     
     # Step 2: Pre-cache plan details and product info (OPTIMIZATION: Bulk load instead of per-plan queries)
     # This avoids repeated database queries in the loop
@@ -1807,9 +1827,30 @@ async def recommend_plans_by_category(
             
             print(f"DEBUG: LLM matching returned {len(llm_recommendations.get('recommendations', []))} recommendations for category '{category}'")
             
-            # Store scores for all plans returned by LLM matching
+            # Filter recommendations based on location (exclude incompatible emirate-specific plans)
+            filtered_recommendations = llm_recommendations.get("recommendations", [])
+            if location:
+                location_lower = location.lower().strip()
+                original_rec_count = len(filtered_recommendations)
+                
+                if location_lower in ['dubai', 'dubai emirate']:
+                    # Dubai users: Exclude DOH plans
+                    filtered_recommendations = [
+                        rec for rec in filtered_recommendations 
+                        if 'doh' not in rec.get("plan_name", "").lower()
+                    ]
+                    print(f"DEBUG: Location filter (Dubai) applied to recommendations - Remaining: {len(filtered_recommendations)}/{original_rec_count} recommendations")
+                elif location_lower in ['abu dhabi', 'abu dhabi emirate', 'abudhabi']:
+                    # Abu Dhabi users: Exclude DHA plans
+                    filtered_recommendations = [
+                        rec for rec in filtered_recommendations 
+                        if 'dha' not in rec.get("plan_name", "").lower()
+                    ]
+                    print(f"DEBUG: Location filter (Abu Dhabi) applied to recommendations - Remaining: {len(filtered_recommendations)}/{original_rec_count} recommendations")
+            
+            # Store scores for all plans returned by LLM matching (after location filtering)
             plan_scores_by_category[category] = {}
-            for rec in llm_recommendations.get("recommendations", []):
+            for rec in filtered_recommendations:
                 plan_id = rec.get("plan_id")
                 match_score = rec.get("overall_match_score", 0.0) / 100.0  # Convert to 0-1 scale
                 
@@ -1846,6 +1887,15 @@ async def recommend_plans_by_category(
                     # Double-check product filter
                     if product_id is not None and plan_product.ID != product_id:
                         continue
+                    
+                    # Double-check location filter (safety check)
+                    if location:
+                        location_lower = location.lower().strip()
+                        plan_name_lower = plan_name.lower()
+                        if location_lower in ['dubai', 'dubai emirate'] and 'doh' in plan_name_lower:
+                            continue  # Skip DOH plans for Dubai users
+                        elif location_lower in ['abu dhabi', 'abu dhabi emirate', 'abudhabi'] and 'dha' in plan_name_lower:
+                            continue  # Skip DHA plans for Abu Dhabi users
                     
                     # Get score for this plan in this category (0.0 if not found)
                     score_data = category_scores.get(plan.ID, {"score": 0.0, "reason": None})
