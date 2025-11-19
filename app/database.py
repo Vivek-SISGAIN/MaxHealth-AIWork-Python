@@ -34,18 +34,24 @@ def get_sql_server_connection_string() -> str:
     # Remove any leading/trailing whitespace
     server_host = server_host.strip()
     
-    # Convert .\SQLEXPRESS or .\INSTANCE to localhost\INSTANCE
-    if server_host.startswith('.\\'):
-        # Convert .\SQLEXPRESS to localhost\SQLEXPRESS for better compatibility
-        server_host = server_host.replace('.\\', 'localhost\\', 1)
-    elif server_host.startswith('.'):
-        # Handle .\SQLEXPRESS without backslash (shouldn't happen but handle it)
-        server_host = server_host.replace('.', 'localhost', 1)
+    # Check if this is a remote host (contains domain or IP, or has port specified with comma)
+    # Remote hosts like AWS RDS: "hostname,port" or "hostname.domain.com,1433"
+    is_remote_host = ',' in server_host or '.' in server_host.split(',')[0] or ':' in server_host.split(',')[0]
     
-    # Also handle if it's just the instance name (e.g., "SQLEXPRESS")
-    # In that case, use localhost\SQLEXPRESS
-    if '\\' not in server_host and server_host:
-        server_host = f'localhost\\{server_host}'
+    if not is_remote_host:
+        # Local SQL Server instance handling
+        # Convert .\SQLEXPRESS or .\INSTANCE to localhost\INSTANCE
+        if server_host.startswith('.\\'):
+            # Convert .\SQLEXPRESS to localhost\SQLEXPRESS for better compatibility
+            server_host = server_host.replace('.\\', 'localhost\\', 1)
+        elif server_host.startswith('.'):
+            # Handle .\SQLEXPRESS without backslash (shouldn't happen but handle it)
+            server_host = server_host.replace('.', 'localhost', 1)
+        
+        # Also handle if it's just the instance name (e.g., "SQLEXPRESS")
+        # In that case, use localhost\SQLEXPRESS
+        if '\\' not in server_host and server_host:
+            server_host = f'localhost\\{server_host}'
     
     if settings.SQL_SERVER_USE_WINDOWS_AUTH:
         # Windows Authentication

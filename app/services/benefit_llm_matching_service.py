@@ -103,12 +103,12 @@ class BenefitLLMMatchingService:
         if not self.llm_client:
             raise ValueError("LLM client not available. Please configure LLM settings.")
         
-        # Get all active plans from database
+        # Get all active plans from database with relationships preloaded (OPTIMIZATION)
         all_plans = self.product_service.get_all_plans(
             sql_server_db,
             network_id=network_id,
             include_archived=False,
-            load_relationships=True
+            load_relationships=True  # Preload benefits, coverages, prices, product, network
         )
         
         if not all_plans:
@@ -117,26 +117,35 @@ class BenefitLLMMatchingService:
         # Limit plans for analysis
         plans_to_analyze = all_plans[:limit_plans]
         
-        # Get plan details with benefits
+        # OPTIMIZATION: Use preloaded relationships instead of calling get_plan_with_details
+        # This avoids N+1 query problem (saves hundreds of database queries)
         plan_benefits_data = []
         for plan in plans_to_analyze:
-            plan_details = self.product_service.get_plan_with_details(sql_server_db, plan.ID)
-            if plan_details:
-                # Extract benefits and categorize them
-                plan_benefits = plan_details.get("benefits", [])
+            # Use preloaded relationships (already loaded with load_relationships=True)
+            plan_benefits = [
+                b for b in getattr(plan, 'benefits', [])
+                if not getattr(b, 'IsArchived', False)
+            ]
+            
+            if plan_benefits:  # Only process if plan has benefits
                 inpatient_benefits, outpatient_benefits = self._categorize_plan_benefits(plan_benefits)
                 
-                # Convert plan_details to serializable dictionary
-                serializable_plan_details = self._serialize_plan_details(plan_details)
+                plan_product = getattr(plan, 'product', None)
+                plan_network = getattr(plan, 'network', None)
                 
                 plan_benefits_data.append({
                     "plan_id": plan.ID,
                     "plan_name": plan.Name,
-                    "product_name": plan_details.get("product").Name if plan_details.get("product") else None,
-                    "network_name": plan_details.get("network").Name if plan_details.get("network") else None,
+                    "product_name": plan_product.Name if plan_product else None,
+                    "network_name": plan_network.Name if plan_network else None,
                     "inpatient_benefits": inpatient_benefits,
                     "outpatient_benefits": outpatient_benefits,
-                    "plan_details": serializable_plan_details
+                    "plan_details": {
+                        "plan_id": plan.ID,
+                        "plan_name": plan.Name,
+                        "product_name": plan_product.Name if plan_product else None,
+                        "network_name": plan_network.Name if plan_network else None
+                    }
                 })
         
         # Use LLM to match benefits and generate recommendations
@@ -145,7 +154,7 @@ class BenefitLLMMatchingService:
             user_outpatient_benefits=user_outpatient_benefits,
             plan_benefits_data=plan_benefits_data
         )
-        
+         
         return recommendations
     
     def _categorize_plan_benefits(

@@ -1,6 +1,6 @@
 from pydantic_settings import BaseSettings
 from typing import Optional, List, Union
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 
 
 class Settings(BaseSettings):
@@ -15,11 +15,23 @@ class Settings(BaseSettings):
     DATABASE_URL: str = "sqlite:///./brokerportal.db"  # For app tables (cases, tobs, recommendations)
     
     # SQL Server Database (for product/plan data)
-    SQL_SERVER_HOST: str = r".\SQLEXPRESS"
-    SQL_SERVER_DATABASE: str = "BrokerCalculator"
+    SQL_SERVER_HOST: Optional[str] = None
+    SQL_SERVER_DATABASE: Optional[str] = None
     SQL_SERVER_USERNAME: Optional[str] = None
     SQL_SERVER_PASSWORD: Optional[str] = None
     SQL_SERVER_USE_WINDOWS_AUTH: bool = True
+    
+    @model_validator(mode='after')
+    def validate_sql_server_config(self):
+        """Validate SQL Server configuration"""
+        if not self.SQL_SERVER_HOST:
+            raise ValueError("SQL_SERVER_HOST must be set in .env file")
+        if not self.SQL_SERVER_DATABASE:
+            raise ValueError("SQL_SERVER_DATABASE must be set in .env file")
+        if not self.SQL_SERVER_USE_WINDOWS_AUTH:
+            if not self.SQL_SERVER_USERNAME or not self.SQL_SERVER_PASSWORD:
+                raise ValueError("SQL_SERVER_USERNAME and SQL_SERVER_PASSWORD must be set in .env file when SQL_SERVER_USE_WINDOWS_AUTH=False")
+        return self
     
     # File Upload
     UPLOAD_DIR: str = "./uploads"
@@ -45,7 +57,7 @@ class Settings(BaseSettings):
     LLM_ENABLED: bool = True  # Enable/disable LLM enhancement
     LLM_MODE: str = "ai_only"  # Options: "ai_only" (pure LLM, no deterministic) or "hybrid" (deterministic + LLM)
     OPENAI_API_KEY: Optional[str] = None
-    OPENAI_MODEL: str = "gpt-4-turbo-preview"  # or "gpt-3.5-turbo" for faster/cheaper
+    OPENAI_MODEL: str = "gpt-4.1-mini"  # or "gpt-3.5-turbo" for faster/cheaper
     ANTHROPIC_API_KEY: Optional[str] = None
     ANTHROPIC_MODEL: str = "claude-3-opus-20240229"  # or "claude-3-sonnet-20240229" for faster/cheaper
     

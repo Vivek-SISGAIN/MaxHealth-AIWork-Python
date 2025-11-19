@@ -117,7 +117,7 @@ class HealthInsurancePlan(SQLServerBase):
     NetworkDescription = Column(String(2048))
     NetworkName = Column(String(512))
     TOBLink = Column(String(1024))
-    Notes = Column(Text)
+    # Notes = Column(Text) 
     NetworkListLink = Column(String(1024))
     PlanAccessCategory = Column(SmallInteger, nullable=False)
     HealthInsuranceFormulaID = Column(Integer, ForeignKey("dbo.HealthInsuranceFormula.ID"))

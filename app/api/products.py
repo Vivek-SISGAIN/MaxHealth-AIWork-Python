@@ -1,10 +1,16 @@
-from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
+from typing import List, Optional, Union
+from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, Form, Request, Body
 from sqlalchemy.orm import Session
+from pydantic import BaseModel
+import json
+import base64
+import io
+import httpx
 
 from app.database import get_db, get_sql_server_db
 from app.config import settings
 from app.services.product_service import ProductService
+from app.models.product import HealthInsurancePlanNetwork
 from app.schemas.product import (
     ProductResponse,
     ProductDetailResponse,
@@ -17,9 +23,26 @@ from app.schemas.product import (
     NetworkResponse,
     FormulaResponse,
     FormulaDetailResponse,
+    PlanRecommendationByCategoryResponse,
+    PlanRecommendationsResponse,
 )
 
 router = APIRouter(tags=["products"])
+
+# Schema for JSON request
+class TOBFileData(BaseModel):
+    """TOB file data structure for JSON requests"""
+    path: str  # filename
+    preview: Optional[str] = None  # blob URL or base64 data URL (data:application/pdf;base64,...)
+    category: str  # Category: A, B, C, etc.
+    gender: Optional[str] = "male"  # Gender: 'male' or 'female' - determines which benefits to extract for this TOB
+    base64_data: Optional[str] = None  # Base64 encoded file content (alternative to preview)
+
+
+class ProductsWithRecommendationJSONRequest(BaseModel):
+    """JSON request body for products-with-recommendation endpoint"""
+    tobFiles: List[TOBFileData]
+
 
 @router.get("/products", response_model=List[ProductResponse])
 def list_products(
@@ -156,43 +179,500 @@ def list_networks(
     return [NetworkResponse.model_validate(network) for network in networks]
 
 
+def _create_upload_file_from_base64(base64_data: str, filename: str) -> UploadFile:
+    """Create an UploadFile-like object from base64 data"""
+    # Handle data URL format: data:application/pdf;base64,<base64_data>
+    if base64_data.startswith('data:'):
+        # Extract base64 part after comma
+        base64_data = base64_data.split(',', 1)[1]
+    
+    # Decode base64
+    try:
+        file_bytes = base64.b64decode(base64_data)
+    except Exception as e:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid base64 data for file '{filename}': {str(e)}"
+        )
+    
+    # Create a file-like object
+    file_obj = io.BytesIO(file_bytes)
+    
+    # Create UploadFile
+    upload_file = UploadFile(
+        file=file_obj,
+        filename=filename
+    )
+    
+    return upload_file
+
+
+async def _fetch_file_from_url(url: str, filename: str) -> UploadFile:
+    """Fetch a file from HTTP/HTTPS URL and create an UploadFile"""
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            response = await client.get(url)
+            response.raise_for_status()
+            
+            # Get file content
+            file_bytes = response.content
+            
+            # Create a file-like object
+            file_obj = io.BytesIO(file_bytes)
+            
+            # Create UploadFile
+            upload_file = UploadFile(
+                file=file_obj,
+                filename=filename
+            )
+            
+            return upload_file
+    except httpx.HTTPError as e:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Failed to fetch file from URL '{url}' for file '{filename}': {str(e)}"
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Error fetching file from URL '{url}' for file '{filename}': {str(e)}"
+        )
+
+
+async def _process_json_request(
+    request_data: ProductsWithRecommendationJSONRequest,
+    network: str,
+    gender: str,
+    client_name: str,
+    category: Optional[str],
+    db: Session,
+    sql_server_db: Session
+) -> List[ProductWithRecommendationResponse]:
+    """Process JSON request and return products with recommendations"""
+    from app.services.product_service import ProductService
+    from app.services.recommendation_service import RecommendationService
+    from app.services.tob_service import TOBService
+    from app.services.case_service import CaseService
+    from app.schemas.case import PreferredNetwork
+    from app.schemas.tob import TOBType
+    from app.utils.file_handler import FileHandler
+    from app.utils.pdf_validator import validate_pdf_for_textract
+    import time
+    
+    # Validate network
+    network_upper = network.upper()
+    network_mapping = {
+        "NAS": PreferredNetwork.NAS,
+        "NEURON": PreferredNetwork.NEURON,
+        "MAXNET": PreferredNetwork.MAXNET,
+        "MEDNET": PreferredNetwork.MEDNET
+    }
+    
+    if network_upper not in network_mapping:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid network. Must be one of: NAS, Neuron, MAXNET, MEDNET"
+        )
+    
+    preferred_network = network_mapping[network_upper]
+    
+    # Validate gender
+    gender_lower = gender.lower()
+    if gender_lower not in ['male', 'female']:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid gender. Must be 'male' or 'female'"
+        )
+    
+    # Convert JSON file data to UploadFile objects
+    tob_files = []
+    filename_to_category = {}
+    
+    for file_data in request_data.tobFiles:
+        filename = file_data.path
+        
+        # Validate PDF extension
+        if not filename.lower().endswith('.pdf'):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Only PDF files are accepted. File '{filename}' is not a PDF."
+            )
+        
+        # Get file data from base64_data, preview (data URL), or preview (HTTP URL)
+        upload_file = None
+        
+        if file_data.base64_data:
+            # Direct base64 data
+            upload_file = _create_upload_file_from_base64(file_data.base64_data, filename)
+        elif file_data.preview:
+            if file_data.preview.startswith('data:'):
+                # Base64 data URL
+                upload_file = _create_upload_file_from_base64(file_data.preview, filename)
+            elif file_data.preview.startswith('http://') or file_data.preview.startswith('https://'):
+                # HTTP/HTTPS URL - fetch the file
+                upload_file = await _fetch_file_from_url(file_data.preview, filename)
+            elif file_data.preview.startswith('blob:'):
+                # Blob URL - can't access from backend
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Blob URLs (blob:...) cannot be accessed from backend. "
+                           f"For file '{filename}', please use an HTTP URL (http://...) or convert to base64 data URL. "
+                           f"Example: 'data:application/pdf;base64,<base64_string>' or provide 'base64_data' field directly."
+                )
+            else:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Invalid preview URL for file '{filename}'. Must be HTTP/HTTPS URL, data URL, or base64_data field."
+                )
+        else:
+            raise HTTPException(
+                status_code=400,
+                detail=f"File '{filename}' must have either 'base64_data' or 'preview' (HTTP URL or data URL) field"
+            )
+        
+        tob_files.append(upload_file)
+        filename_to_category[filename] = file_data.category
+    
+    # Create category mapping JSON string (for compatibility with existing code)
+    category_mapping = [
+        {"filename": file_data.path, "category": file_data.category}
+        for file_data in request_data.tobFiles
+    ]
+    tob_categories = json.dumps(category_mapping)
+    
+    # Now use the same processing logic as the multipart endpoint
+    # Step 1: Create case
+    from app.schemas.case import CaseCreate
+    case_data = CaseCreate(
+        client_name=client_name,
+        preferred_network=preferred_network
+    )
+    case = CaseService.create_case(db, case_data)
+    case_id = case.id
+    
+    # Step 2: Upload and process all TOB files with categories
+    tob_service = TOBService()
+    
+    # Store TOB records by category
+    tob_records_by_category = {}
+    
+    for tob_file in tob_files:
+        category = filename_to_category[tob_file.filename]
+        
+        # Save TOB file
+        file_path, filename = await FileHandler.save_uploaded_file(
+            tob_file, case_id, f"existing_{category.lower()}"
+        )
+        file_size = FileHandler.get_file_size(file_path)
+        
+        # Validate PDF is text-based
+        is_valid, error_message = validate_pdf_for_textract(file_path)
+        if not is_valid:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid PDF file '{tob_file.filename}': {error_message}"
+            )
+        
+        # Create TOB record
+        tob_record = tob_service.create_tob(
+            db=db,
+            case_id=case_id,
+            tob_type=TOBType.EXISTING,
+            file_name=filename,
+            file_path=file_path,
+            file_size=file_size
+        )
+        
+        # Parse and process TOB with gender-aware extraction
+        try:
+            tob_record = tob_service.parse_and_process_tob(
+                db, tob_record.id, gender=gender_lower
+            )
+        except Exception as e:
+            raise HTTPException(
+                status_code=500,
+                detail=f"Failed to parse TOB file '{tob_file.filename}': {str(e)}"
+            )
+        
+        # Group by category
+        if category not in tob_records_by_category:
+            tob_records_by_category[category] = []
+        tob_records_by_category[category].append(tob_record)
+    
+    # Step 3: Generate recommendations for each category
+    recommendation_service = RecommendationService()
+    combined_product_recs = {}  # {product_id: {similarity_score, best_plan_id, categories, reason}}
+    
+    for category, tob_records in tob_records_by_category.items():
+        try:
+            recommendations = recommendation_service.generate_recommendations(
+                db=db,
+                sql_server_db=sql_server_db,
+                case_id=case_id,
+                category=category,
+                tob_records=tob_records
+            )
+            
+            # Combine recommendations across categories
+            for rec in recommendations:
+                product_id = rec.get("product_id")
+                if product_id:
+                    if product_id not in combined_product_recs:
+                        combined_product_recs[product_id] = {
+                            "similarity_score": rec.get("similarity_score", 0.0),
+                            "best_plan_id": rec.get("plan_id"),
+                            "recommendation_reason": rec.get("reason", ""),
+                            "categories": [],
+                            "is_recommended": False
+                        }
+                    
+                    # Add category to list
+                    if category not in combined_product_recs[product_id]["categories"]:
+                        combined_product_recs[product_id]["categories"].append(category)
+                    
+                    # Update if this recommendation has higher similarity
+                    if rec.get("similarity_score", 0.0) > combined_product_recs[product_id]["similarity_score"]:
+                        combined_product_recs[product_id]["similarity_score"] = rec.get("similarity_score", 0.0)
+                        combined_product_recs[product_id]["best_plan_id"] = rec.get("plan_id")
+                        combined_product_recs[product_id]["recommendation_reason"] = rec.get("reason", "")
+                    
+                    combined_product_recs[product_id]["is_recommended"] = True
+        except Exception as e:
+            print(f"Warning: Could not generate recommendation for category {category}: {e}")
+    
+    # Step 4: Get all products for the network
+    network_id = ProductService.get_network_id_by_name(sql_server_db, network_upper)
+    if not network_id:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Network '{network_upper}' not found. Please check network name."
+        )
+    
+    products = ProductService.get_all_products(sql_server_db, network_id=network_id)
+    
+    if not products:
+        return []
+    
+    # Preload all plans for products
+    product_ids = [product.ID for product in products]
+    plans_by_product = ProductService.get_plans_by_product_ids(
+        sql_server_db,
+        product_ids=product_ids,
+        network_id=network_id,
+        include_archived=False
+    )
+    
+    # Build response
+    result = []
+    for product in products:
+        product_response = ProductWithRecommendationResponse.model_validate(product)
+        
+        rec_data = combined_product_recs.get(product.ID, {})
+        similarity_score = rec_data.get("similarity_score", 0.0)
+        best_plan_id = rec_data.get("best_plan_id")
+        recommendation_reason = rec_data.get("recommendation_reason")
+        recommended_categories = rec_data.get("categories", [])
+        is_recommended = len(recommended_categories) > 0 or rec_data.get("is_recommended", False)
+        
+        product_plans = plans_by_product.get(product.ID, [])
+        
+        plan_responses = []
+        for plan in product_plans:
+            plan_response = PlanSummaryResponse.model_validate(plan)
+            if best_plan_id and plan.ID == best_plan_id:
+                plan_response.is_ai_recommended = True
+                plan_response.recommendation_reason = recommendation_reason
+                plan_response.recommended_for_categories = recommended_categories
+            
+            # Filter by category if category parameter is provided
+            if category:
+                # Only include plans recommended for this category
+                plan_cats = plan_response.recommended_for_categories or []
+                if category.upper() not in [cat.upper() for cat in plan_cats]:
+                    # Skip this plan if it's not recommended for the requested category
+                    continue
+            
+            plan_responses.append(plan_response)
+        
+        product_response.plans = plan_responses
+        
+        # Skip products with no plans if category filter is applied
+        if category and len(plan_responses) == 0:
+            continue
+        
+        product_response.is_ai_recommended = is_recommended
+        product_response.similarity_score = similarity_score
+        product_response.recommendation_confidence = similarity_score
+        product_response.recommendation_reason = recommendation_reason
+        product_response.recommended_for_categories = recommended_categories
+        product_response.recommended_plan_id = best_plan_id
+        
+        result.append(product_response)
+    
+    return result
+
+
 @router.post("/products-with-recommendation", response_model=List[ProductWithRecommendationResponse])
 async def get_products_with_recommendation(
-    current_tob: UploadFile = File(..., description="Current TOB document (required)"),
-    competitor_tob: Optional[UploadFile] = File(None, description="Competitor TOB document (optional)"),
+    request: Request,
     network: str = Query(..., description="Network name: NAS, Neuron, MAXNET, or MEDNET"),
     client_name: str = Query("Client", description="Client/Company name"),
     gender: str = Query(..., description="Gender: 'male' or 'female' - determines which benefits to extract"),
+    category: Optional[str] = Query(None, description="Optional: Filter plans by category (A, B, C, etc.). If provided, only returns plans recommended for this category. If not provided, returns all plans."),
     db: Session = Depends(get_db),
     sql_server_db: Session = Depends(get_sql_server_db)
 ):
     """
-    Single API endpoint for complete recommendation flow
+    Single API endpoint for complete recommendation flow with category-wise TOB processing
+    
+    Supports both multipart/form-data (file uploads) and JSON (with base64 encoded files) requests.
+    
+    **For JSON requests:**
+    - Send JSON body with structure: {"tobFiles": [{"path": "file.pdf", "preview": "data:application/pdf;base64,...", "category": "A"}]}
+    - The 'preview' field should be a data URL (data:application/pdf;base64,...) or use 'base64_data' field
+    - Blob URLs are not supported - convert to base64 data URL first
+    
+    **For multipart/form-data requests:**
+    - Option 1: Send files as multipart/form-data with 'tob_files' and 'tob_categories' fields
+    - Option 2: Send a single PDF file with 'current_tob' field (optionally include 'category' field, defaults to "A")
+    - Can combine both: use 'current_tob' along with 'tob_files' and 'tob_categories'
     
     This endpoint:
-    1. Validates PDF is compatible with AWS Textract (rejects invalid PDFs)
+    1. Validates PDFs are compatible with AWS Textract (rejects invalid PDFs)
     2. Creates a case (or uses existing)
-    3. Uploads and processes current TOB (gender-aware extraction)
-    4. Uploads and processes competitor TOB (if provided)
-    5. Sets preferred network
-    6. Generates AI recommendations for multiple products with similarity scores
-    7. Returns ALL products from selected network with ALL plans and recommendation flags
+    3. Uploads and processes multiple TOB files with categories (gender-aware extraction)
+    4. Sets preferred network
+    5. Generates AI recommendations for each category separately
+    6. Returns ALL products from selected network with ALL plans and recommendation flags
+    7. Tags recommendations with categories they are recommended for
     
-    **Parameters:**
-    - `current_tob`: Your current TOB file (PDF only, must be valid for Textract) - REQUIRED
-    - `competitor_tob`: Competitor TOB file (PDF only) - OPTIONAL
-    - `network`: Network name (NAS, Neuron, MAXNET, MEDNET) - REQUIRED
-    - `client_name`: Client/Company name - OPTIONAL (default: "Client")
-    - `gender`: Gender ('male' or 'female') - REQUIRED
-      - Male: Extracts inpatient, outpatient, annual limit, sum assured, network, etc.
-      - Female: Extracts same as male PLUS maternity details
+    **Query Parameters:**
+    - `category` (optional): Filter plans by category (e.g., "A", "B", "C"). If provided, only returns plans recommended for that category. If not provided, returns all plans with category tags.
     
-    **Returns:**
-    - List of ALL products from selected network with similarity scores
-    - Each product contains ALL plans for that product
-    - Each product has `is_ai_recommended` flag (true for good matches, false for very different)
-    - Products include similarity score, confidence, and recommendation reasons
+    **Response Structure:**
+    - Each product contains a list of plans
+    - Each plan has an `id` field (plan ID)
+    - Each plan has `recommended_for_categories` field showing which categories recommend it
+    - If `category` parameter is provided, only plans recommended for that category are returned
+    - To fetch plan benefits, use the plan `id`:
+      - API: GET /api/v1/plans/{plan_id} (returns full plan details including benefits)
+      - Database: Query `HealthInsurancePlanBenefit` table where `HealthInsurancePlanID = {plan_id}`
     """
+    # Detect content type and handle JSON vs multipart/form-data
+    content_type = request.headers.get("content-type", "").lower()
+    
+    if "application/json" in content_type:
+        # Handle JSON request
+        try:
+            body = await request.json()
+        except json.JSONDecodeError as e:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid JSON format: {str(e)}. Please check your JSON syntax."
+            )
+        except Exception as e:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Error reading request body: {str(e)}"
+            )
+        
+        # Validate request structure
+        if not isinstance(body, dict):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Request body must be a JSON object. Got: {type(body).__name__}"
+            )
+        
+        if "tobFiles" not in body:
+            raise HTTPException(
+                status_code=400,
+                detail="Missing 'tobFiles' field in request body. Expected: {'tobFiles': [{'path': 'file.pdf', 'preview': '...', 'category': 'A'}]}"
+            )
+        
+        try:
+            json_request = ProductsWithRecommendationJSONRequest(**body)
+        except Exception as e:
+            # Provide more detailed error message
+            error_msg = str(e)
+            if "tobFiles" in error_msg:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Invalid request structure: {error_msg}. Expected format: {{'tobFiles': [{{'path': 'file.pdf', 'preview': 'http://...' or 'data:...', 'category': 'A'}}]}}"
+                )
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid request structure: {error_msg}"
+            )
+        
+        try:
+            return await _process_json_request(
+                json_request, network, gender, client_name, category, db, sql_server_db
+            )
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise HTTPException(
+                status_code=500,
+                detail=f"Error processing request: {str(e)}"
+            )
+    
+    # Handle multipart/form-data (original implementation)
+    # For multipart, we need to use the original FastAPI dependency injection
+    # This is a fallback - ideally use the endpoint with File() and Form() dependencies
+    # But we'll parse manually here for compatibility
+    try:
+        form_data = await request.form()
+        
+        # Get files and categories from form
+        tob_files_list = []
+        tob_categories_str = None
+        
+        # Extract files (can be multiple with same key name)
+        if "tob_files" in form_data:
+            files = form_data.getlist("tob_files")
+            for file_item in files:
+                if hasattr(file_item, 'filename'):  # It's an UploadFile
+                    tob_files_list.append(file_item)
+        
+        # Also check for multiple files with indexed keys
+        for key in form_data.keys():
+            if key.startswith("tob_files[") or (key == "tob_files" and hasattr(form_data[key], 'filename')):
+                file_item = form_data[key]
+                if hasattr(file_item, 'filename'):
+                    tob_files_list.append(file_item)
+        
+        # Handle current_tob field (single PDF file)
+        current_tob_file = form_data.get("current_tob")
+        if current_tob_file and hasattr(current_tob_file, 'filename'):
+            tob_files_list.append(current_tob_file)
+        
+        tob_categories_str = form_data.get("tob_categories")
+        
+        if not tob_files_list:
+            raise HTTPException(
+                status_code=400,
+                detail="No files provided. For multipart/form-data, use 'tob_files' or 'current_tob' field. For JSON, send JSON body with 'tobFiles' array containing base64 data URLs."
+            )
+        
+        # If only current_tob is provided without tob_categories, create a default category mapping
+        if not tob_categories_str and current_tob_file and hasattr(current_tob_file, 'filename') and len(tob_files_list) == 1:
+            # Default category for current_tob is "A" if not specified
+            default_category = form_data.get("category", "A")
+            category_mapping = [{"filename": current_tob_file.filename, "category": default_category}]
+            tob_categories_str = json.dumps(category_mapping)
+        elif not tob_categories_str:
+            raise HTTPException(
+                status_code=400,
+                detail="'tob_categories' field is required for multipart/form-data requests with multiple files, or provide 'category' field when using 'current_tob'"
+            )
+        
+        tob_files = tob_files_list
+    except Exception as e:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Error parsing multipart/form-data: {str(e)}. Make sure to send files as multipart/form-data with 'tob_files' and 'tob_categories' fields, or send JSON with base64 data URLs."
+        )
+    
     from app.services.product_service import ProductService
     from app.services.recommendation_service import RecommendationService
     from app.services.tob_service import TOBService
@@ -227,18 +707,46 @@ async def get_products_with_recommendation(
             detail="Invalid gender. Must be 'male' or 'female'"
         )
     
-    # Validate files - only PDFs are accepted
-    if not current_tob.filename.lower().endswith('.pdf'):
+    # Parse category mapping
+    try:
+        category_mapping = json.loads(tob_categories_str)
+        if not isinstance(category_mapping, list):
+            raise ValueError("tob_categories must be a JSON array")
+    except json.JSONDecodeError as e:
         raise HTTPException(
             status_code=400,
-            detail="Only PDF files are accepted. Please upload a valid PDF file."
+            detail=f"Invalid JSON in tob_categories: {str(e)}"
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Error parsing tob_categories: {str(e)}"
         )
     
-    if competitor_tob and not competitor_tob.filename.lower().endswith('.pdf'):
-        raise HTTPException(
-            status_code=400,
-            detail="Only PDF files are accepted. Please upload a valid PDF file."
-        )
+    # Create filename to category mapping
+    filename_to_category = {}
+    for item in category_mapping:
+        if not isinstance(item, dict) or "filename" not in item or "category" not in item:
+            raise HTTPException(
+                status_code=400,
+                detail="Each item in tob_categories must have 'filename' and 'category' fields"
+            )
+        filename_to_category[item["filename"]] = item["category"]
+    
+    # Validate files - only PDFs are accepted
+    for tob_file in tob_files:
+        if not tob_file.filename.lower().endswith('.pdf'):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Only PDF files are accepted. File '{tob_file.filename}' is not a PDF."
+            )
+        
+        # Check if file has a category mapping
+        if tob_file.filename not in filename_to_category:
+            raise HTTPException(
+                status_code=400,
+                detail=f"File '{tob_file.filename}' does not have a category mapping in tob_categories"
+            )
     
     try:
         # Step 1: Create case
@@ -250,83 +758,58 @@ async def get_products_with_recommendation(
         case = CaseService.create_case(db, case_data)
         case_id = case.id
         
-        # Step 2: Upload and process current TOB
+        # Step 2: Upload and process all TOB files with categories
         tob_service = TOBService()
-        
-        # Save current TOB file
-        current_file_path, current_filename = await FileHandler.save_uploaded_file(
-            current_tob, case_id, "existing"
-        )
-        current_file_size = FileHandler.get_file_size(current_file_path)
-        
-        # Validate PDF is text-based (reject image-based PDFs)
         from app.utils.pdf_validator import validate_pdf_for_textract
-        is_valid, error_message = validate_pdf_for_textract(current_file_path)
-        if not is_valid:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Invalid PDF file: {error_message}"
-            )
         
-        # Create current TOB record
-        current_tob_record = tob_service.create_tob(
-            db=db,
-            case_id=case_id,
-            tob_type=TOBType.EXISTING,
-            file_name=current_filename,
-            file_path=current_file_path,
-            file_size=current_file_size
-        )
+        # Store TOB records by category
+        tob_records_by_category = {}  # {category: [tob_records]}
         
-        # Parse and process current TOB with gender-aware extraction
-        try:
-            current_tob_record = tob_service.parse_and_process_tob(
-                db,
-                current_tob_record.id,
-                gender=gender_lower
-            )
-        except Exception as e:
-            raise HTTPException(
-                status_code=500,
-                detail=f"Failed to parse current TOB: {str(e)}"
-            )
-        
-        # Step 3: Upload and process competitor TOB (if provided)
-        if competitor_tob:
-            # Save competitor TOB file
-            competitor_file_path, competitor_filename = await FileHandler.save_uploaded_file(
-                competitor_tob, case_id, "competitor"
-            )
-            competitor_file_size = FileHandler.get_file_size(competitor_file_path)
+        for tob_file in tob_files:
+            category = filename_to_category[tob_file.filename]
             
-            # Validate competitor PDF is text-based (reject image-based PDFs)
-            is_valid, error_message = validate_pdf_for_textract(competitor_file_path)
+            # Save TOB file
+            file_path, filename = await FileHandler.save_uploaded_file(
+                tob_file, case_id, f"existing_{category.lower()}"
+            )
+            file_size = FileHandler.get_file_size(file_path)
+            
+            # Validate PDF is text-based (reject image-based PDFs)
+            is_valid, error_message = validate_pdf_for_textract(file_path)
             if not is_valid:
                 raise HTTPException(
                     status_code=400,
-                    detail=f"Invalid competitor PDF file: {error_message}"
+                    detail=f"Invalid PDF file '{tob_file.filename}': {error_message}"
                 )
             
-            # Create competitor TOB record
-            competitor_tob_record = tob_service.create_tob(
+            # Create TOB record
+            tob_record = tob_service.create_tob(
                 db=db,
                 case_id=case_id,
-                tob_type=TOBType.COMPETITOR,
-                file_name=competitor_filename,
-                file_path=competitor_file_path,
-                file_size=competitor_file_size
+                tob_type=TOBType.EXISTING,
+                file_name=filename,
+                file_path=file_path,
+                file_size=file_size
             )
             
-            # Parse and process competitor TOB with gender-aware extraction
+            # Parse and process TOB with gender-aware extraction
             try:
-                competitor_tob_record = tob_service.parse_and_process_tob(
+                tob_record = tob_service.parse_and_process_tob(
                     db,
-                    competitor_tob_record.id,
+                    tob_record.id,
                     gender=gender_lower
                 )
+                
+                # Store TOB record by category
+                if category not in tob_records_by_category:
+                    tob_records_by_category[category] = []
+                tob_records_by_category[category].append(tob_record)
+                
             except Exception as e:
-                # Log error but continue - competitor TOB is optional
-                print(f"Warning: Failed to parse competitor TOB: {e}")
+                raise HTTPException(
+                    status_code=500,
+                    detail=f"Failed to parse TOB file '{tob_file.filename}' for category '{category}': {str(e)}"
+                )
         
         # Step 4: Get network ID
         network_id = ProductService.get_network_id_by_name(sql_server_db, network.upper())
@@ -345,72 +828,87 @@ async def get_products_with_recommendation(
                 detail=f"No products found for network '{network}'"
             )
         
-        # Step 6: Extract benefits from current TOB for LLM matching
-        user_inpatient_benefits = []
-        user_outpatient_benefits = []
+        # Step 6: Extract benefits from each category's TOB files for LLM matching
+        # Store benefits by category: {category: {inpatient: [], outpatient: []}}
+        benefits_by_category = {}
         
-        try:
-            # Get extracted benefits from current TOB
-            current_tob_record = tob_service.get_tob_by_id(db, current_tob_record.id)
-            if current_tob_record:
-                parsed_data = current_tob_record.parsed_data or {}
-                structured_benefits = parsed_data.get("structured_benefits", {})
-                
-                # Convert to format expected by BenefitLLMMatchingService
-                for benefit in structured_benefits.get("inpatient", []):
-                    user_inpatient_benefits.append({
-                        "benefit_name": benefit.get("benefit_name", ""),
-                        "benefit_category": benefit.get("benefit_category", "INPATIENT"),
-                        "limit": benefit.get("limit"),
-                        "co_pay": benefit.get("co_pay"),
-                        "deductible": benefit.get("deductible"),
-                        "area_of_coverage": benefit.get("area_of_coverage"),
-                        "details": benefit.get("details")
-                    })
-                
-                for benefit in structured_benefits.get("outpatient", []):
-                    user_outpatient_benefits.append({
-                        "benefit_name": benefit.get("benefit_name", ""),
-                        "benefit_category": benefit.get("benefit_category", "OUTPATIENT"),
-                        "limit": benefit.get("limit"),
-                        "co_pay": benefit.get("co_pay"),
-                        "deductible": benefit.get("deductible"),
-                        "area_of_coverage": benefit.get("area_of_coverage"),
-                        "details": benefit.get("details")
-                    })
-        except Exception as e:
-            print(f"Warning: Could not extract benefits for matching: {e}")
+        for category, tob_records in tob_records_by_category.items():
+            category_inpatient = []
+            category_outpatient = []
+            
+            # Combine benefits from all TOB files in this category
+            for tob_record in tob_records:
+                try:
+                    tob_record = tob_service.get_tob_by_id(db, tob_record.id)
+                    if tob_record:
+                        parsed_data = tob_record.parsed_data or {}
+                        structured_benefits = parsed_data.get("structured_benefits", {})
+                        
+                        # Convert to format expected by BenefitLLMMatchingService
+                        for benefit in structured_benefits.get("inpatient", []):
+                            category_inpatient.append({
+                                "benefit_name": benefit.get("benefit_name", ""),
+                                "benefit_category": benefit.get("benefit_category", "INPATIENT"),
+                                "limit": benefit.get("limit"),
+                                "co_pay": benefit.get("co_pay"),
+                                "deductible": benefit.get("deductible"),
+                                "area_of_coverage": benefit.get("area_of_coverage"),
+                                "details": benefit.get("details")
+                            })
+                        
+                        for benefit in structured_benefits.get("outpatient", []):
+                            category_outpatient.append({
+                                "benefit_name": benefit.get("benefit_name", ""),
+                                "benefit_category": benefit.get("benefit_category", "OUTPATIENT"),
+                                "limit": benefit.get("limit"),
+                                "co_pay": benefit.get("co_pay"),
+                                "deductible": benefit.get("deductible"),
+                                "area_of_coverage": benefit.get("area_of_coverage"),
+                                "details": benefit.get("details")
+                            })
+                except Exception as e:
+                    print(f"Warning: Could not extract benefits for category '{category}': {e}")
+            
+            benefits_by_category[category] = {
+                "inpatient": category_inpatient,
+                "outpatient": category_outpatient
+            }
         
-        # Step 7: Generate LLM-based recommendations
-        product_recommendations_map = {}
-        plan_recommendations_map = {}
+        # Step 7: Generate LLM-based recommendations for each category
+        # Store recommendations by category: {category: {product_recommendations_map: {}, plan_recommendations_map: {}}}
+        recommendations_by_category = {}
         
         # Get threshold from settings (default 0.1 = 10%)
         matching_threshold = getattr(settings, 'BENEFIT_MATCHING_THRESHOLD', 0.1)
         
         try:
             from app.services.benefit_llm_matching_service import BenefitLLMMatchingService
+            matching_service = BenefitLLMMatchingService()
             
-            if user_inpatient_benefits or user_outpatient_benefits:
-                matching_service = BenefitLLMMatchingService()
+            for category, benefits in benefits_by_category.items():
+                category_inpatient = benefits["inpatient"]
+                category_outpatient = benefits["outpatient"]
                 
-                # Get LLM-based recommendations
+                if not category_inpatient and not category_outpatient:
+                    print(f"Warning: No benefits found for category '{category}', skipping matching")
+                    continue
+                
+                # Get LLM-based recommendations for this category
                 llm_recommendations = matching_service.match_and_recommend(
                     sql_server_db=sql_server_db,
-                    user_inpatient_benefits=user_inpatient_benefits,
-                    user_outpatient_benefits=user_outpatient_benefits,
+                    user_inpatient_benefits=category_inpatient,
+                    user_outpatient_benefits=category_outpatient,
                     network_id=network_id,
                     limit_plans=50  # Analyze more plans to get better recommendations
                 )
                 
-                # Collect all match scores to determine dynamic threshold
-                all_scores = []
+                # Process recommendations and map to products/plans for this category
+                category_product_map = {}
+                category_plan_map = {}
                 
-                # Process recommendations and map to products/plans
                 for rec in llm_recommendations.get("recommendations", []):
                     plan_id = rec.get("plan_id")
                     match_score = rec.get("overall_match_score", 0.0) / 100.0  # Convert to 0-1 scale
-                    all_scores.append(match_score)
                     
                     # Get plan details to find product
                     plan_details = ProductService.get_plan_with_details(sql_server_db, plan_id)
@@ -421,8 +919,8 @@ async def get_products_with_recommendation(
                         if product:
                             product_id = product.ID
                             
-                            # Store plan recommendation
-                            plan_recommendations_map[plan_id] = {
+                            # Store plan recommendation for this category
+                            category_plan_map[plan_id] = {
                                 "plan_id": plan_id,
                                 "plan_name": rec.get("plan_name", ""),
                                 "match_score": match_score,
@@ -438,8 +936,8 @@ async def get_products_with_recommendation(
                             }
                             
                             # Update product recommendation if this plan has better score
-                            if product_id not in product_recommendations_map:
-                                product_recommendations_map[product_id] = {
+                            if product_id not in category_product_map:
+                                category_product_map[product_id] = {
                                     "product_id": product_id,
                                     "similarity_score": match_score,
                                     "best_plan_id": plan_id,
@@ -448,54 +946,35 @@ async def get_products_with_recommendation(
                                 }
                             else:
                                 # Update if this plan has better score
-                                current_score = product_recommendations_map[product_id]["similarity_score"]
+                                current_score = category_product_map[product_id]["similarity_score"]
                                 if match_score > current_score:
-                                    product_recommendations_map[product_id].update({
+                                    category_product_map[product_id].update({
                                         "similarity_score": match_score,
                                         "best_plan_id": plan_id,
                                         "recommendation_reason": rec.get("recommendation_reason", ""),
                                         "recommendation_confidence": match_score
                                     })
                 
-                # Use configured threshold (default 0.1 = 10%)
-                # Any plan with similarity score >= 0.1 will be marked as recommended
-                dynamic_threshold = matching_threshold
+                # Apply threshold to determine recommendations for this category
+                for product_id, rec_data in category_product_map.items():
+                    rec_data["is_recommended"] = rec_data["similarity_score"] >= matching_threshold
                 
-                # Apply dynamic threshold to determine recommendations
-                for product_id, rec_data in product_recommendations_map.items():
-                    rec_data["is_recommended"] = rec_data["similarity_score"] >= dynamic_threshold
+                for plan_id, plan_rec in category_plan_map.items():
+                    plan_rec["is_recommended"] = plan_rec["match_score"] >= matching_threshold
                 
-                # Also apply to plan recommendations
-                for plan_id, plan_rec in plan_recommendations_map.items():
-                    plan_rec["is_recommended"] = plan_rec["match_score"] >= dynamic_threshold
-                
-                # If no LLM recommendations, try fallback to old system
-                if not product_recommendations_map:
-                    raise ValueError("No LLM recommendations generated")
+                # Store recommendations for this category
+                recommendations_by_category[category] = {
+                    "product_recommendations": category_product_map,
+                    "plan_recommendations": category_plan_map
+                }
         
         except Exception as e:
-            # Fallback to old recommendation system if LLM fails
-            print(f"Warning: LLM matching failed, using fallback: {e}")
-            try:
-                recommendation_service = RecommendationService(tob_service)
-                
-                # Get multiple product recommendations with gender-aware filtering
-                product_recommendations = recommendation_service.get_multiple_product_recommendations(
-                    db=db,
-                    sql_server_db=sql_server_db,
-                    case_id=case_id,
-                    network_id=network_id,
-                    gender=gender_lower,
-                    similarity_threshold=0.6
-                )
-                
-                # Create a map for quick lookup
-                for rec in product_recommendations:
-                    product_recommendations_map[rec["product_id"]] = rec
-            except Exception as e2:
-                print(f"Warning: Fallback recommendation also failed: {e2}")
+            # Log error but continue - recommendations_by_category will be empty
+            print(f"Warning: LLM matching failed for some categories: {e}")
+            import traceback
+            traceback.print_exc()
         
-        # Step 8: Build response with recommendation flags and plans
+        # Step 8: Build response with recommendation flags and plans, combining all categories
         # Preload all plans for products to avoid N+1 queries
         product_ids = [product.ID for product in products]
         plans_by_product = ProductService.get_plans_by_product_ids(
@@ -505,52 +984,121 @@ async def get_products_with_recommendation(
             include_archived=False
         )
 
+        # Combine recommendations from all categories
+        # Track which categories recommend each product/plan
+        combined_product_recs = {}  # {product_id: {best_score, best_plan_id, categories: [], ...}}
+        combined_plan_recs = {}  # {plan_id: {best_score, categories: [], ...}}
+        
+        for category, recs in recommendations_by_category.items():
+            product_recs = recs.get("product_recommendations", {})
+            plan_recs = recs.get("plan_recommendations", {})
+            
+            # Process product recommendations
+            for product_id, rec_data in product_recs.items():
+                if product_id not in combined_product_recs:
+                    combined_product_recs[product_id] = {
+                        "similarity_score": rec_data.get("similarity_score", 0.0),
+                        "best_plan_id": rec_data.get("best_plan_id"),
+                        "recommendation_reason": rec_data.get("recommendation_reason", ""),
+                        "recommendation_confidence": rec_data.get("recommendation_confidence", 0.0),
+                        "is_recommended": rec_data.get("is_recommended", False),
+                        "categories": []
+                    }
+                
+                # Add category if recommended
+                if rec_data.get("is_recommended", False):
+                    combined_product_recs[product_id]["categories"].append(category)
+                
+                # Update if this category has better score
+                if rec_data.get("similarity_score", 0.0) > combined_product_recs[product_id]["similarity_score"]:
+                    combined_product_recs[product_id].update({
+                        "similarity_score": rec_data.get("similarity_score", 0.0),
+                        "best_plan_id": rec_data.get("best_plan_id"),
+                        "recommendation_reason": rec_data.get("recommendation_reason", ""),
+                        "recommendation_confidence": rec_data.get("recommendation_confidence", 0.0)
+                    })
+            
+            # Process plan recommendations
+            for plan_id, plan_rec in plan_recs.items():
+                if plan_id not in combined_plan_recs:
+                    combined_plan_recs[plan_id] = {
+                        "match_score": plan_rec.get("match_score", 0.0),
+                        "recommendation_reason": plan_rec.get("recommendation_reason", ""),
+                        "is_recommended": plan_rec.get("is_recommended", False),
+                        "categories": []
+                    }
+                
+                # Add category if recommended
+                if plan_rec.get("is_recommended", False):
+                    combined_plan_recs[plan_id]["categories"].append(category)
+                
+                # Update if this category has better score
+                if plan_rec.get("match_score", 0.0) > combined_plan_recs[plan_id]["match_score"]:
+                    combined_plan_recs[plan_id].update({
+                        "match_score": plan_rec.get("match_score", 0.0),
+                        "recommendation_reason": plan_rec.get("recommendation_reason", "")
+                    })
+
         result = []
         for product in products:
             product_response = ProductWithRecommendationResponse.model_validate(product)
             
-            # Get recommendation data for this product
-            rec_data = product_recommendations_map.get(product.ID, {})
+            # Get combined recommendation data for this product
+            rec_data = combined_product_recs.get(product.ID, {})
             similarity_score = rec_data.get("similarity_score", 0.0)
             best_plan_id = rec_data.get("best_plan_id")
             recommendation_reason = rec_data.get("recommendation_reason")
-            # Check if recommended: use is_recommended flag OR check if similarity_score >= threshold
-            is_recommended = rec_data.get("is_recommended", False) or (similarity_score >= matching_threshold)
+            recommended_categories = rec_data.get("categories", [])
+            is_recommended = len(recommended_categories) > 0 or rec_data.get("is_recommended", False)
             
             # Get ALL plans for this product from the preloaded map
             product_plans = plans_by_product.get(product.ID, [])
             
-            # Convert all plans to response format (no limits - get everything)
+            # Convert all plans to response format
             plan_responses = []
             for plan in product_plans:
                 plan_response = PlanSummaryResponse.model_validate(plan)
                 
-                # Check if this plan has LLM recommendation data
-                plan_rec = plan_recommendations_map.get(plan.ID)
+                # Check if this plan has recommendation data
+                plan_rec = combined_plan_recs.get(plan.ID)
                 if plan_rec:
-                    # Use the is_recommended flag from plan_rec OR check if match_score >= threshold
                     plan_match_score = plan_rec.get("match_score", 0.0)
-                    plan_response.is_ai_recommended = plan_rec.get("is_recommended", False) or (plan_match_score >= matching_threshold)
+                    plan_categories = plan_rec.get("categories", [])
+                    plan_response.is_ai_recommended = len(plan_categories) > 0 or plan_rec.get("is_recommended", False)
                     plan_response.recommendation_reason = plan_rec.get("recommendation_reason", "")
-                    # Add additional recommendation details if available
-                    if hasattr(plan_response, 'recommendation_confidence'):
-                        plan_response.recommendation_confidence = plan_match_score
+                    plan_response.recommended_for_categories = plan_categories if plan_categories else None
                 elif best_plan_id and plan.ID == best_plan_id:
                     # Fallback to product-level recommendation
                     plan_response.is_ai_recommended = is_recommended
                     if recommendation_reason:
                         plan_response.recommendation_reason = recommendation_reason
+                    plan_response.recommended_for_categories = recommended_categories if recommended_categories else None
                 else:
                     plan_response.is_ai_recommended = False
+                    plan_response.recommended_for_categories = None
+                
+                # Filter by category if category parameter is provided
+                if category:
+                    # Only include plans recommended for this category
+                    plan_cats = plan_response.recommended_for_categories or []
+                    if category.upper() not in [cat.upper() for cat in plan_cats]:
+                        # Skip this plan if it's not recommended for the requested category
+                        continue
+                
                 plan_responses.append(plan_response)
             
             product_response.plans = plan_responses
             
+            # Skip products with no plans if category filter is applied
+            if category and len(plan_responses) == 0:
+                continue
+            
             # Set AI recommendation flag and similarity score for product
             product_response.is_ai_recommended = is_recommended
             product_response.similarity_score = similarity_score
-            product_response.recommendation_confidence = similarity_score
+            product_response.recommendation_confidence = rec_data.get("recommendation_confidence", similarity_score)
             product_response.recommendation_reason = recommendation_reason
+            product_response.recommended_for_categories = recommended_categories if recommended_categories else None
             if best_plan_id:
                 product_response.recommended_plan_id = best_plan_id
             
@@ -559,119 +1107,70 @@ async def get_products_with_recommendation(
         # Sort by similarity score (descending) - best matches first
         result.sort(key=lambda x: x.similarity_score or 0.0, reverse=True)
         
-        # Get extracted TOB data for verification
+        # Get extracted TOB data for verification (combine from all categories)
         extracted_tob_data = None
         try:
-            # Get the current TOB record
-            current_tob_record = tob_service.get_tob_by_id(db, current_tob_record.id)
-            if current_tob_record:
-                parsed_data = current_tob_record.parsed_data or {}
-                structured_benefits = parsed_data.get("structured_benefits")
-                
-                # Also get benefits from database
-                db_benefits = tob_service.get_tob_benefits(db, current_tob_record.id)
-                
-                # Convert structured benefits to response format
-                from app.schemas.product import ExtractedTOBDataResponse, TOBBenefitResponse
-                
-                def convert_benefits_to_response(benefits_list):
-                    """Convert benefit dicts to TOBBenefitResponse"""
-                    result_list = []
-                    for idx, benefit in enumerate(benefits_list):
-                        # Get additional_details if it's a dict
-                        additional_details = benefit.get("additional_details", {})
-                        if isinstance(additional_details, dict):
-                            details_text = additional_details.get("details") or additional_details.get("text")
-                        else:
-                            details_text = str(additional_details) if additional_details else None
-                        
-                        # Use ID if available, otherwise use index (for structured benefits not yet saved to DB)
-                        benefit_id = benefit.get("id")
-                        if benefit_id is None:
-                            benefit_id = idx + 1  # Temporary ID for display
-                        
-                        result_list.append(TOBBenefitResponse(
-                            id=benefit_id,
-                            benefit_name=benefit.get("benefit_name", ""),
-                            benefit_category=benefit.get("benefit_category"),
-                            limit=benefit.get("limit"),
-                            co_pay=benefit.get("co_pay"),
-                            deductible=benefit.get("deductible"),
-                            area_of_coverage=benefit.get("area_of_coverage"),
-                            details=benefit.get("details") or details_text
-                        ))
-                    return result_list
-                
-                # If structured_benefits exists, use it; otherwise organize DB benefits by category
-                if structured_benefits:
-                    extracted_tob_data = ExtractedTOBDataResponse(
-                        inpatient=convert_benefits_to_response(structured_benefits.get("inpatient", [])),
-                        outpatient=convert_benefits_to_response(structured_benefits.get("outpatient", [])),
-                        maternity=convert_benefits_to_response(structured_benefits.get("maternity", [])),
-                        other=convert_benefits_to_response(structured_benefits.get("other", [])),
-                        extraction_method=parsed_data.get("extraction_method"),
-                        total_benefits=len(parsed_data.get("benefits", []))
-                    )
-                elif db_benefits:
-                    # Organize DB benefits by category
-                    from collections import defaultdict
-                    benefits_by_category = defaultdict(list)
+            # Combine TOB data from all categories
+            from app.schemas.product import ExtractedTOBDataResponse, TOBBenefitResponse
+            from collections import defaultdict
+            
+            all_inpatient = []
+            all_outpatient = []
+            all_maternity = []
+            all_other = []
+            
+            # Collect benefits from all TOB records
+            def convert_benefits_to_response(benefits_list):
+                """Convert benefit dicts to TOBBenefitResponse"""
+                result_list = []
+                for idx, benefit in enumerate(benefits_list):
+                    # Get additional_details if it's a dict
+                    additional_details = benefit.get("additional_details", {})
+                    if isinstance(additional_details, dict):
+                        details_text = additional_details.get("details") or additional_details.get("text")
+                    else:
+                        details_text = str(additional_details) if additional_details else None
                     
-                    for db_benefit in db_benefits:
-                        category = (db_benefit.benefit_category or "OTHER").upper()
-                        if "INPATIENT" in category or category == "INPATIENT":
-                            benefits_by_category["inpatient"].append({
-                                "id": db_benefit.id,
-                                "benefit_name": db_benefit.benefit_name,
-                                "benefit_category": db_benefit.benefit_category,
-                                "limit": db_benefit.limit,
-                                "co_pay": db_benefit.co_pay,
-                                "deductible": db_benefit.deductible,
-                                "area_of_coverage": db_benefit.area_of_coverage,
-                                "details": str(db_benefit.additional_details) if db_benefit.additional_details else None
-                            })
-                        elif "OUTPATIENT" in category or category == "OUTPATIENT":
-                            benefits_by_category["outpatient"].append({
-                                "id": db_benefit.id,
-                                "benefit_name": db_benefit.benefit_name,
-                                "benefit_category": db_benefit.benefit_category,
-                                "limit": db_benefit.limit,
-                                "co_pay": db_benefit.co_pay,
-                                "deductible": db_benefit.deductible,
-                                "area_of_coverage": db_benefit.area_of_coverage,
-                                "details": str(db_benefit.additional_details) if db_benefit.additional_details else None
-                            })
-                        elif "MATERNITY" in category or category == "MATERNITY":
-                            benefits_by_category["maternity"].append({
-                                "id": db_benefit.id,
-                                "benefit_name": db_benefit.benefit_name,
-                                "benefit_category": db_benefit.benefit_category,
-                                "limit": db_benefit.limit,
-                                "co_pay": db_benefit.co_pay,
-                                "deductible": db_benefit.deductible,
-                                "area_of_coverage": db_benefit.area_of_coverage,
-                                "details": str(db_benefit.additional_details) if db_benefit.additional_details else None
-                            })
-                        else:
-                            benefits_by_category["other"].append({
-                                "id": db_benefit.id,
-                                "benefit_name": db_benefit.benefit_name,
-                                "benefit_category": db_benefit.benefit_category,
-                                "limit": db_benefit.limit,
-                                "co_pay": db_benefit.co_pay,
-                                "deductible": db_benefit.deductible,
-                                "area_of_coverage": db_benefit.area_of_coverage,
-                                "details": str(db_benefit.additional_details) if db_benefit.additional_details else None
-                            })
+                    # Use ID if available, otherwise use index (for structured benefits not yet saved to DB)
+                    benefit_id = benefit.get("id")
+                    if benefit_id is None:
+                        benefit_id = idx + 1  # Temporary ID for display
                     
-                    extracted_tob_data = ExtractedTOBDataResponse(
-                        inpatient=convert_benefits_to_response(benefits_by_category.get("inpatient", [])),
-                        outpatient=convert_benefits_to_response(benefits_by_category.get("outpatient", [])),
-                        maternity=convert_benefits_to_response(benefits_by_category.get("maternity", [])),
-                        other=convert_benefits_to_response(benefits_by_category.get("other", [])),
-                        extraction_method=parsed_data.get("extraction_method", "database"),
-                        total_benefits=len(db_benefits)
-                    )
+                    result_list.append(TOBBenefitResponse(
+                        id=benefit_id,
+                        benefit_name=benefit.get("benefit_name", ""),
+                        benefit_category=benefit.get("benefit_category"),
+                        limit=benefit.get("limit"),
+                        co_pay=benefit.get("co_pay"),
+                        deductible=benefit.get("deductible"),
+                        area_of_coverage=benefit.get("area_of_coverage"),
+                        details=benefit.get("details") or details_text
+                    ))
+                return result_list
+            
+            for category, tob_records in tob_records_by_category.items():
+                for tob_record in tob_records:
+                    tob_record = tob_service.get_tob_by_id(db, tob_record.id)
+                    if tob_record:
+                        parsed_data = tob_record.parsed_data or {}
+                        structured_benefits = parsed_data.get("structured_benefits", {})
+                        
+                        # Add benefits to combined lists
+                        all_inpatient.extend(structured_benefits.get("inpatient", []))
+                        all_outpatient.extend(structured_benefits.get("outpatient", []))
+                        all_maternity.extend(structured_benefits.get("maternity", []))
+                        all_other.extend(structured_benefits.get("other", []))
+            
+            # Create combined TOB data response
+            if all_inpatient or all_outpatient or all_maternity or all_other:
+                extracted_tob_data = ExtractedTOBDataResponse(
+                    inpatient=convert_benefits_to_response(all_inpatient),
+                    outpatient=convert_benefits_to_response(all_outpatient),
+                    maternity=convert_benefits_to_response(all_maternity),
+                    other=convert_benefits_to_response(all_other),
+                    extraction_method="combined_categories",
+                    total_benefits=len(all_inpatient) + len(all_outpatient) + len(all_maternity) + len(all_other)
+                )
         except Exception as e:
             print(f"Warning: Could not get extracted TOB data: {e}")
             import traceback
@@ -860,3 +1359,552 @@ def get_products_with_recommendation_by_case(
         result.append(product_response)
     
     return result
+
+
+@router.post("/plans/recommend-by-category", response_model=PlanRecommendationsResponse)
+async def recommend_plans_by_category(
+    request: Request,
+    network: int = Query(..., description="Network ID (e.g., 1 for MEDNET, 2 for NAS, etc.)"),
+    product: Optional[int] = Query(None, description="Optional: Product ID to filter plans. If provided, only returns plans from this product. If not provided, returns plans from all products in the network."),
+    db: Session = Depends(get_db),
+    sql_server_db: Session = Depends(get_sql_server_db)
+):
+    """
+    Upload TOB files with categories and get AI-recommended plans based on TOB benefits analysis.
+    
+    AI analyzes uploaded TOBs (inpatient/outpatient benefits, annual limits) and recommends the best matching
+    plans across all products in the specified network.
+    
+    **Supports both multipart/form-data (file uploads) and JSON (with base64 encoded files) requests.**
+    
+    **For JSON requests:**
+    - Send JSON body with structure: {"tobFiles": [{"path": "file.pdf", "preview": "data:application/pdf;base64,...", "category": "A", "gender": "male"}]}
+    - Each TOB file can have its own gender (e.g., Category A with females, Category B with males)
+    - The 'preview' field should be a data URL (data:application/pdf;base64,...) or use 'base64_data' field
+    - The 'gender' field is optional (defaults to "male" if not provided)
+    - Blob URLs are not supported - convert to base64 data URL first
+    
+    **For multipart/form-data requests:**
+    - Option 1: Send files as multipart/form-data with 'tob_files', 'tob_categories', and 'tob_genders' fields
+    - Option 2: Send a single PDF file with 'current_tob' field (optionally include 'category' and 'gender' fields, defaults to "A" and "male")
+    - Can combine both: use 'current_tob' along with 'tob_files', 'tob_categories', and 'tob_genders'
+    
+    **Query Parameters:**
+    - `network`: Network ID (integer) - Required
+    - `product`: Optional Product ID (integer). If provided, filters plans to only this product. If not provided, returns plans from all products in the network.
+    
+    **Response:**
+    - Returns list of plan recommendations with:
+      - **plan_id**: Plan ID - **USE THIS ID TO FETCH PLAN BENEFITS FROM DATABASE**
+        - Database Query: `SELECT * FROM dbo.HealthInsurancePlanBenefit WHERE HealthInsurancePlanID = {plan_id} AND IsArchived = 0`
+        - API Endpoint: `GET /api/v1/plans/{plan_id}` (returns full plan details including benefits)
+      - plan_name: Plan name
+      - category: Category (A, B, C, etc.) for which this plan is recommended
+      - similarity_score: Match score (0.0 to 1.0) based on benefit matching
+      - recommendation_reason: Explanation for recommendation
+      - product_id: Product ID that contains this plan
+      - product_name: Product name
+    """
+    # Detect content type and handle JSON vs multipart/form-data
+    content_type = request.headers.get("content-type", "").lower()
+    
+    # Validate network ID exists
+    network_id = network
+    network_obj = sql_server_db.query(HealthInsurancePlanNetwork).filter(
+        HealthInsurancePlanNetwork.ID == network_id,
+        HealthInsurancePlanNetwork.IsArchived == False
+    ).first()
+    
+    if not network_obj:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Network with ID '{network_id}' not found or is archived."
+        )
+    
+    # Validate and get product ID if product parameter is provided
+    product_id = None
+    product_name = None
+    if product:
+        # Validate product ID exists and belongs to the network
+        product_obj = ProductService.get_product_by_id(sql_server_db, product)
+        
+        if not product_obj:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Product with ID '{product}' not found or is archived."
+            )
+        
+        # Verify product belongs to the specified network
+        if product_obj.HealthInsurancePlanNetworkID != network_id:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Product ID '{product}' does not belong to network ID '{network_id}'."
+            )
+        
+        product_id = product_obj.ID
+        product_name = product_obj.Name
+        print(f"DEBUG: Filtering plans for product '{product_name}' (ID: {product_id}) in network ID '{network_id}'")
+    
+    # Parse TOB files (similar to existing endpoint)
+    tob_files = []
+    filename_to_category = {}
+    filename_to_gender = {}  # Store gender per file/category - each TOB can have its own gender
+    
+    if "application/json" in content_type:
+        # Handle JSON request
+        try:
+            body = await request.json()
+        except json.JSONDecodeError as e:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid JSON format: {str(e)}"
+            )
+        
+        if "tobFiles" not in body:
+            raise HTTPException(
+                status_code=400,
+                detail="Missing 'tobFiles' field in request body"
+            )
+        
+        try:
+            json_request = ProductsWithRecommendationJSONRequest(**body)
+        except Exception as e:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid request structure: {str(e)}"
+            )
+        
+        # Convert JSON file data to UploadFile objects
+        for file_data in json_request.tobFiles:
+            filename = file_data.path
+            
+            if not filename.lower().endswith('.pdf'):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Only PDF files are accepted. File '{filename}' is not a PDF."
+                )
+            
+            upload_file = None
+            if file_data.base64_data:
+                upload_file = _create_upload_file_from_base64(file_data.base64_data, filename)
+            elif file_data.preview:
+                if file_data.preview.startswith('data:'):
+                    upload_file = _create_upload_file_from_base64(file_data.preview, filename)
+                elif file_data.preview.startswith('http://') or file_data.preview.startswith('https://'):
+                    upload_file = await _fetch_file_from_url(file_data.preview, filename)
+                elif file_data.preview.startswith('blob:'):
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Blob URLs are not supported. Please convert to base64 data URL."
+                    )
+                else:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Invalid preview URL for file '{filename}'"
+                    )
+            else:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"File '{filename}' must have either 'base64_data' or 'preview' field"
+                )
+            
+            tob_files.append(upload_file)
+            filename_to_category[filename] = file_data.category
+            
+            # Validate and store gender per file
+            file_gender = (file_data.gender or "male").lower()
+            if file_gender not in ['male', 'female']:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Invalid gender '{file_data.gender}' for file '{filename}'. Must be 'male' or 'female'"
+                )
+            filename_to_gender[filename] = file_gender
+    
+    else:
+        # Handle multipart/form-data
+        try:
+            form_data = await request.form()
+            
+            tob_files_list = []
+            current_tob_file = form_data.get("current_tob")
+            if current_tob_file and hasattr(current_tob_file, 'filename'):
+                tob_files_list.append(current_tob_file)
+            
+            if "tob_files" in form_data:
+                files = form_data.getlist("tob_files")
+                for file_item in files:
+                    if hasattr(file_item, 'filename'):
+                        tob_files_list.append(file_item)
+            
+            for key in form_data.keys():
+                if key.startswith("tob_files[") or (key == "tob_files" and hasattr(form_data[key], 'filename')):
+                    file_item = form_data[key]
+                    if hasattr(file_item, 'filename'):
+                        tob_files_list.append(file_item)
+            
+            tob_categories_str = form_data.get("tob_categories")
+            
+            if not tob_files_list:
+                raise HTTPException(
+                    status_code=400,
+                    detail="No files provided"
+                )
+            
+            if not tob_categories_str and current_tob_file and hasattr(current_tob_file, 'filename') and len(tob_files_list) == 1:
+                default_category = form_data.get("category", "A")
+                default_gender = form_data.get("gender", "male")
+                category_mapping = [{"filename": current_tob_file.filename, "category": default_category, "gender": default_gender}]
+                tob_categories_str = json.dumps(category_mapping)
+            elif not tob_categories_str:
+                raise HTTPException(
+                    status_code=400,
+                    detail="'tob_categories' field is required for multipart/form-data requests"
+                )
+            
+            tob_files = tob_files_list
+            
+            # Parse category mapping
+            try:
+                category_mapping = json.loads(tob_categories_str)
+                if not isinstance(category_mapping, list):
+                    raise ValueError("tob_categories must be a JSON array")
+            except json.JSONDecodeError as e:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Invalid JSON in tob_categories: {str(e)}"
+                )
+            
+            for item in category_mapping:
+                if not isinstance(item, dict) or "filename" not in item or "category" not in item:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Each item in tob_categories must have 'filename' and 'category' fields"
+                    )
+                filename_to_category[item["filename"]] = item["category"]
+                
+                # Get gender for this file (optional, defaults to "male")
+                file_gender = (item.get("gender", "male") or "male").lower()
+                if file_gender not in ['male', 'female']:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Invalid gender '{item.get('gender')}' for file '{item['filename']}'. Must be 'male' or 'female'"
+                    )
+                filename_to_gender[item["filename"]] = file_gender
+        
+        except Exception as e:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Error parsing multipart/form-data: {str(e)}"
+            )
+    
+    if not tob_files:
+        raise HTTPException(
+            status_code=400,
+            detail="No TOB files provided"
+        )
+    
+    # Validate files
+    for tob_file in tob_files:
+        if not tob_file.filename.lower().endswith('.pdf'):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Only PDF files are accepted. File '{tob_file.filename}' is not a PDF."
+            )
+        
+        if tob_file.filename not in filename_to_category:
+            raise HTTPException(
+                status_code=400,
+                detail=f"File '{tob_file.filename}' does not have a category mapping"
+            )
+    
+    # Process TOB files and extract benefits by category
+    from app.services.tob_service import TOBService
+    from app.services.case_service import CaseService
+    from app.schemas.case import CaseCreate, PreferredNetwork
+    from app.schemas.tob import TOBType
+    from app.utils.file_handler import FileHandler
+    from app.utils.pdf_validator import validate_pdf_for_textract
+    
+    # Create a temporary case
+    # Map network ID to PreferredNetwork enum (assuming: 1=MEDNET, 2=NAS, 3=NEURON, 4=MAXNET)
+    network_name_mapping = {
+        1: "MEDNET",
+        2: "NAS", 
+        3: "NEURON",
+        4: "MAXNET"
+    }
+    network_name = network_name_mapping.get(network_id, "MEDNET")
+    case_data = CaseCreate(
+        client_name="Temp",
+        preferred_network=PreferredNetwork[network_name] if network_name in PreferredNetwork.__members__ else PreferredNetwork.MEDNET
+    )
+    case = CaseService.create_case(db, case_data)
+    case_id = case.id
+    
+    # Process TOB files
+    tob_service = TOBService()
+    tob_records_by_category = {}
+    
+    for tob_file in tob_files:
+        category = filename_to_category[tob_file.filename]
+        
+        # Save TOB file
+        file_path, filename = await FileHandler.save_uploaded_file(
+            tob_file, case_id, f"existing_{category.lower()}"
+        )
+        file_size = FileHandler.get_file_size(file_path)
+        
+        # Validate PDF
+        is_valid, error_message = validate_pdf_for_textract(file_path)
+        if not is_valid:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid PDF file '{tob_file.filename}': {error_message}"
+            )
+        
+        # Create TOB record
+        tob_record = tob_service.create_tob(
+            db=db,
+            case_id=case_id,
+            tob_type=TOBType.EXISTING,
+            file_name=filename,
+            file_path=file_path,
+            file_size=file_size
+        )
+        
+        # Parse and process TOB with gender-specific to this file/category
+        try:
+            file_gender = filename_to_gender.get(tob_file.filename, "male")  # Get gender for this specific file
+            tob_record = tob_service.parse_and_process_tob(
+                db, tob_record.id, gender=file_gender
+            )
+            
+            if category not in tob_records_by_category:
+                tob_records_by_category[category] = []
+            tob_records_by_category[category].append(tob_record)
+        except Exception as e:
+            raise HTTPException(
+                status_code=500,
+                detail=f"Failed to parse TOB file '{tob_file.filename}': {str(e)}"
+            )
+    
+    # Extract benefits by category
+    benefits_by_category = {}
+    
+    for category, tob_records in tob_records_by_category.items():
+        category_inpatient = []
+        category_outpatient = []
+        
+        for tob_record in tob_records:
+            try:
+                tob_record = tob_service.get_tob_by_id(db, tob_record.id)
+                if tob_record:
+                    parsed_data = tob_record.parsed_data or {}
+                    structured_benefits = parsed_data.get("structured_benefits", {})
+                    
+                    for benefit in structured_benefits.get("inpatient", []):
+                        category_inpatient.append({
+                            "benefit_name": benefit.get("benefit_name", ""),
+                            "benefit_category": benefit.get("benefit_category", "INPATIENT"),
+                            "limit": benefit.get("limit"),
+                            "co_pay": benefit.get("co_pay"),
+                            "deductible": benefit.get("deductible"),
+                            "area_of_coverage": benefit.get("area_of_coverage"),
+                            "details": benefit.get("details")
+                        })
+                    
+                    for benefit in structured_benefits.get("outpatient", []):
+                        category_outpatient.append({
+                            "benefit_name": benefit.get("benefit_name", ""),
+                            "benefit_category": benefit.get("benefit_category", "OUTPATIENT"),
+                            "limit": benefit.get("limit"),
+                            "co_pay": benefit.get("co_pay"),
+                            "deductible": benefit.get("deductible"),
+                            "area_of_coverage": benefit.get("area_of_coverage"),
+                            "details": benefit.get("details")
+                        })
+            except Exception as e:
+                print(f"Warning: Could not extract benefits for category '{category}': {e}")
+        
+        benefits_by_category[category] = {
+            "inpatient": category_inpatient,
+            "outpatient": category_outpatient
+        }
+    
+    # Step 1: Pre-filter plans by product_id if specified (OPTIMIZATION: Filter at DB level)
+    # This reduces the number of plans analyzed by LLM, making it much faster
+    all_plans = ProductService.get_all_plans(
+        sql_server_db,
+        product_id=product_id,  # Filter by product at DB level if specified
+        network_id=network_id,
+        include_archived=False,
+        load_relationships=False  # OPTIMIZATION: Don't load relationships yet (saves time)
+    )
+    
+    if not all_plans:
+        return PlanRecommendationsResponse(
+            recommendations=[],
+            total_recommendations=0
+        )
+    
+    print(f"DEBUG: Found {len(all_plans)} plans for network ID '{network_id}'" + (f" and product '{product_name}'" if product_id else ""))
+    
+    # Step 2: Pre-cache plan details and product info (OPTIMIZATION: Bulk load instead of per-plan queries)
+    # This avoids repeated database queries in the loop
+    plan_cache = {}  # {plan_id: {"plan": plan_obj, "product": product_obj, "plan_name": name}}
+    
+    # Get unique product IDs and bulk load products
+    product_ids = list(set([plan.HealthInsuranceProductID for plan in all_plans if hasattr(plan, 'HealthInsuranceProductID')]))
+    products_dict = {}
+    if product_ids:
+        products = ProductService.get_all_products(sql_server_db, include_archived=False)
+        products_dict = {p.ID: p for p in products if p.ID in product_ids}
+    
+    for plan in all_plans:
+        plan_product = None
+        if hasattr(plan, 'HealthInsuranceProductID'):
+            plan_product = products_dict.get(plan.HealthInsuranceProductID)
+        
+        plan_cache[plan.ID] = {
+            "plan": plan,
+            "product": plan_product,
+            "plan_name": plan.Name
+        }
+    
+    # Step 3: Generate recommendations using LLM matching service
+    # This will match TOB benefits (extracted with gender-awareness) against plan benefits
+    from app.services.benefit_llm_matching_service import BenefitLLMMatchingService
+    matching_service = BenefitLLMMatchingService()
+    matching_threshold = getattr(settings, 'BENEFIT_MATCHING_THRESHOLD', 0.1)
+    
+    # OPTIMIZATION: Further reduce limit_plans for faster processing
+    # Most relevant plans will be in top 10-15 anyway
+    limit_plans_for_llm = 15 if product_id else 20  # Much fewer plans for faster LLM processing
+    
+    # Store similarity scores per plan per category
+    plan_scores_by_category = {}  # {category: {plan_id: {score, reason}}}
+    
+    for category, benefits in benefits_by_category.items():
+        category_inpatient = benefits["inpatient"]
+        category_outpatient = benefits["outpatient"]
+        
+        if not category_inpatient and not category_outpatient:
+            print(f"Warning: No benefits found for category '{category}', skipping matching")
+            continue
+        
+        print(f"DEBUG: Processing category '{category}' with {len(category_inpatient)} inpatient and {len(category_outpatient)} outpatient benefits")
+        
+        # Get LLM-based recommendations for this category
+        # This analyzes plans from the network and matches them against TOB benefits
+        try:
+            llm_recommendations = matching_service.match_and_recommend(
+                sql_server_db=sql_server_db,
+                user_inpatient_benefits=category_inpatient,
+                user_outpatient_benefits=category_outpatient,
+                network_id=network_id,
+                limit_plans=limit_plans_for_llm  # OPTIMIZATION: Reduced from 100
+            )
+            
+            print(f"DEBUG: LLM matching returned {len(llm_recommendations.get('recommendations', []))} recommendations for category '{category}'")
+            
+            # Store scores for all plans returned by LLM matching
+            plan_scores_by_category[category] = {}
+            for rec in llm_recommendations.get("recommendations", []):
+                plan_id = rec.get("plan_id")
+                match_score = rec.get("overall_match_score", 0.0) / 100.0  # Convert to 0-1 scale
+                
+                # Store score for plans analyzed by LLM (even if below threshold)
+                plan_scores_by_category[category][plan_id] = {
+                    "score": match_score,
+                    "reason": rec.get("recommendation_reason", "")
+                }
+            
+            print(f"DEBUG: Stored scores for {len(plan_scores_by_category[category])} plans in category '{category}'")
+        except Exception as e:
+            print(f"Warning: LLM matching failed for category '{category}': {e}")
+            import traceback
+            traceback.print_exc()
+            plan_scores_by_category[category] = {}
+    
+    # Step 4: Build response with ALL plans, marking only the best match as AI recommended
+    all_recommendations = []
+    
+    # Process each category
+    for category in benefits_by_category.keys():
+        category_scores = plan_scores_by_category.get(category, {})
+        
+        # First, collect all plans with their scores for this category
+        plans_with_scores = []
+        for plan in all_plans:
+            cached_plan = plan_cache.get(plan.ID)
+            if cached_plan:
+                plan_obj = cached_plan["plan"]
+                plan_product = cached_plan["product"]
+                plan_name = cached_plan["plan_name"]
+                
+                if plan_obj and plan_product:
+                    # Double-check product filter
+                    if product_id is not None and plan_product.ID != product_id:
+                        continue
+                    
+                    # Get score for this plan in this category (0.0 if not found)
+                    score_data = category_scores.get(plan.ID, {"score": 0.0, "reason": None})
+                    similarity_score = score_data["score"]
+                    recommendation_reason = score_data["reason"]
+                    
+                    plans_with_scores.append({
+                        "plan_id": plan.ID,
+                        "plan_name": plan_name,
+                        "similarity_score": similarity_score,
+                        "recommendation_reason": recommendation_reason,
+                        "product_id": plan_product.ID,
+                        "product_name": plan_product.Name
+                    })
+        
+        # Find the highest score among all plans
+        if plans_with_scores:
+            highest_score = max(p["similarity_score"] for p in plans_with_scores)
+            
+            # Find the FIRST plan with the highest score (in case of ties)
+            best_plan_id = None
+            for plan_data in plans_with_scores:
+                if plan_data["similarity_score"] == highest_score:
+                    best_plan_id = plan_data["plan_id"]
+                    break  # Take the first one with highest score
+            
+            print(f"DEBUG: Category '{category}' - Best plan ID: {best_plan_id}, Best score: {highest_score}")
+            
+            # Build recommendations, marking only the best plan as AI recommended
+            for plan_data in plans_with_scores:
+                is_ai_recommended = (plan_data["plan_id"] == best_plan_id and highest_score > 0.0)
+                
+                all_recommendations.append(PlanRecommendationByCategoryResponse(
+                    plan_id=plan_data["plan_id"],
+                    plan_name=plan_data["plan_name"],
+                    category=category,
+                    similarity_score=plan_data["similarity_score"],
+                    recommendation_reason=plan_data["recommendation_reason"],
+                    product_id=plan_data["product_id"],
+                    product_name=plan_data["product_name"],
+                    is_ai_recommended=is_ai_recommended
+                ))
+    
+    # Sort by similarity score (descending) within each category
+    # Group by category first, then sort within each group
+    recommendations_by_category = {}
+    for rec in all_recommendations:
+        if rec.category not in recommendations_by_category:
+            recommendations_by_category[rec.category] = []
+        recommendations_by_category[rec.category].append(rec)
+    
+    # Sort each category's recommendations by score
+    sorted_recommendations = []
+    for category in sorted(recommendations_by_category.keys()):
+        category_recs = recommendations_by_category[category]
+        category_recs.sort(key=lambda x: x.similarity_score, reverse=True)
+        sorted_recommendations.extend(category_recs)
+    
+    return PlanRecommendationsResponse(
+        recommendations=sorted_recommendations,
+        total_recommendations=len(sorted_recommendations)
+    )
