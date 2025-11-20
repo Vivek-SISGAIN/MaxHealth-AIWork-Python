@@ -2220,6 +2220,12 @@ async def calculate_target_premium(
     elif request.premium_frequency == "quarterly":
         frequency_multiplier = 1.0 / 4.0
     
+    # Apply frequency multiplier to individual member premiums
+    for member_premium in member_premiums:
+        member_premium.premium = round(member_premium.premium * frequency_multiplier, 2)
+        if member_premium.net_premium is not None:
+            member_premium.net_premium = round(member_premium.net_premium * frequency_multiplier, 2)
+    
     total_premium_adjusted = total_premium * frequency_multiplier
     total_net_premium_adjusted = total_net_premium * frequency_multiplier if total_net_premium > 0 else None
     
