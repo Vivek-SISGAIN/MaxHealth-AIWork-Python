@@ -38,6 +38,8 @@ wheels/
 *.egg-info/
 .installed.cfg
 *.egg
+*.md
+
 
 # Environment
 .env

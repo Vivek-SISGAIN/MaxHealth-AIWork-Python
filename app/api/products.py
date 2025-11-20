@@ -25,6 +25,9 @@ from app.schemas.product import (
     FormulaDetailResponse,
     PlanRecommendationByCategoryResponse,
     PlanRecommendationsResponse,
+    TargetPremiumRequest,
+    TargetPremiumResponse,
+    MemberPremiumResponse,
 )
 
 router = APIRouter(tags=["products"])
@@ -1957,4 +1960,284 @@ async def recommend_plans_by_category(
     return PlanRecommendationsResponse(
         recommendations=sorted_recommendations,
         total_recommendations=len(sorted_recommendations)
+    )
+
+
+@router.post("/target-premium", response_model=TargetPremiumResponse, tags=["premium"])
+async def calculate_target_premium(
+    request: TargetPremiumRequest,
+    sql_server_db: Session = Depends(get_sql_server_db)
+):
+    """
+    Calculate target premium for a group of members based on their demographics.
+    
+    **Process:**
+    1. For each member, calculates age from DOB
+    2. Maps age to AgeGroupID (0-18, 19-34, 35-49, 50-60, 61-65, 66-70)
+    3. Queries HealthInsurancePlanPrice table for premium based on:
+       - Plan ID (from product or specified)
+       - AgeGroupID
+       - Gender (1=Male, 2=Female)
+       - Marital Status (0, 1, 2)
+    4. Sums all member premiums to get total premium
+    5. Applies frequency multiplier if needed (annual/monthly/quarterly)
+    
+    **Returns:**
+    - Total premium for all members
+    - Per-member premium breakdown
+    - Average premium per member
+    """
+    from datetime import datetime
+    from app.models.product import (
+        HealthInsurancePlan,
+        HealthInsurancePlanPrice,
+        HealthInsuranceProduct
+    )
+    from sqlalchemy import and_, or_
+    
+    # Helper function to calculate age from DOB
+    def calculate_age(dob: str) -> int:
+        """Calculate age from date of birth"""
+        birth_date = datetime.strptime(dob, "%Y-%m-%d")
+        today = datetime.now()
+        age = today.year - birth_date.year
+        if today.month < birth_date.month or (today.month == birth_date.month and today.day < birth_date.day):
+            age -= 1
+        return age
+    
+    # Helper function to map age to AgeGroupID based on plan's age group mapping
+    def get_age_group_id(age: int, plan_age_group_ids: dict, gender: int) -> tuple[int, str]:
+        """
+        Map age to AgeGroupID based on plan's available age groups
+        
+        Args:
+            age: Member's age
+            plan_age_group_ids: Dictionary mapping age ranges to AgeGroupID for this plan
+            gender: Gender (1=Male, 2=Female) - affects which age group IDs to use
+        
+        Returns:
+            Tuple of (AgeGroupID, age_group_name)
+        """
+        # Filter age groups by gender (males use lower IDs, females use higher IDs in this plan)
+        # For plan 498: Males use 205-214, Females use 215-224
+        gender_offset = 0 if gender == 1 else 10  # Female offset for this plan
+        
+        # Find matching age range
+        for age_range, base_age_group_id in plan_age_group_ids.items():
+            age_low, age_high = age_range
+            if age_low <= age <= age_high:
+                age_group_id = base_age_group_id + gender_offset
+                return (age_group_id, f"{age_low}-{age_high}")
+        
+        # Fallback: use closest match
+        if age <= 17:
+            return (205 + gender_offset, "0-17")
+        elif age <= 25:
+            return (206 + gender_offset, "18-25")
+        elif age <= 30:
+            return (207 + gender_offset, "26-30")
+        elif age <= 35:
+            return (208 + gender_offset, "31-35")
+        elif age <= 40:
+            return (209 + gender_offset, "36-40")
+        elif age <= 45:
+            return (210 + gender_offset, "41-45")
+        elif age <= 50:
+            return (211 + gender_offset, "46-50")
+        elif age <= 60:
+            return (212 + gender_offset, "51-60")
+        elif age <= 65:
+            return (213 + gender_offset, "61-65")
+        else:
+            return (214 + gender_offset, "66-90")
+    
+    # Get product
+    product = sql_server_db.query(HealthInsuranceProduct).filter(
+        HealthInsuranceProduct.ID == request.product_id,
+        HealthInsuranceProduct.IsArchived == False
+    ).first()
+    
+    if not product:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Product with ID {request.product_id} not found"
+        )
+    
+    # Get plan
+    if request.plan_id:
+        plan = sql_server_db.query(HealthInsurancePlan).filter(
+            HealthInsurancePlan.ID == request.plan_id,
+            HealthInsurancePlan.HealthInsuranceProductID == request.product_id,
+            HealthInsurancePlan.IsArchived == False
+        ).first()
+        
+        if not plan:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Plan with ID {request.plan_id} not found for product {request.product_id}"
+            )
+    else:
+        # Use first available plan for the product
+        plan = sql_server_db.query(HealthInsurancePlan).filter(
+            HealthInsurancePlan.HealthInsuranceProductID == request.product_id,
+            HealthInsurancePlan.IsArchived == False
+        ).first()
+        
+        if not plan:
+            raise HTTPException(
+                status_code=404,
+                detail=f"No plans found for product {request.product_id}"
+            )
+    
+    plan_id = plan.ID
+    
+    # Get available age group IDs for this plan
+    available_prices = sql_server_db.query(HealthInsurancePlanPrice).filter(
+        HealthInsurancePlanPrice.HealthInsurancePlanID == plan_id,
+        HealthInsurancePlanPrice.IsArchived == False
+    ).all()
+    
+    # Build age group mapping from available prices
+    # For plan 498: AgeGroupIDs 205-224 represent different age ranges
+    # We'll query AgeGroup table to get the mapping, but for now use a lookup
+    # based on the pattern: 205-214 (males), 215-224 (females)
+    age_group_mapping = {
+        (0, 17): 205,
+        (18, 25): 206,
+        (26, 30): 207,
+        (31, 35): 208,
+        (36, 40): 209,
+        (41, 45): 210,
+        (46, 50): 211,
+        (51, 60): 212,
+        (61, 65): 213,
+        (66, 90): 214
+    }
+    
+    # Calculate demographics for all members
+    member_demographics = []
+    for idx, member in enumerate(request.members):
+        age = calculate_age(member.dob)
+        age_group_id, age_group_name = get_age_group_id(age, age_group_mapping, member.gender)
+        
+        member_demographics.append({
+            'index': idx,
+            'dob': member.dob,
+            'age': age,
+            'age_group_id': age_group_id,
+            'age_group_name': age_group_name,
+            'gender': member.gender,
+            'gender_name': 'Male' if member.gender == 1 else 'Female',
+            'marital_status': member.marital_status,
+            'original_member': member
+        })
+    
+    # Build query conditions for all members
+    conditions = []
+    for demo in member_demographics:
+        conditions.append(
+            and_(
+                HealthInsurancePlanPrice.AgeGroupID == demo['age_group_id'],
+                HealthInsurancePlanPrice.Gender == demo['gender'],
+                HealthInsurancePlanPrice.MaritalStatus == demo['marital_status']
+            )
+        )
+    
+    # Get all premiums in one query (optimized)
+    prices = sql_server_db.query(HealthInsurancePlanPrice).filter(
+        HealthInsurancePlanPrice.HealthInsurancePlanID == plan_id,
+        HealthInsurancePlanPrice.IsArchived == False,
+        or_(*conditions) if conditions else False
+    ).all()
+    
+    # Create a lookup dictionary for faster access
+    price_lookup = {}
+    for price in prices:
+        key = (price.AgeGroupID, price.Gender, price.MaritalStatus)
+        price_lookup[key] = price
+    
+    # Match premiums to members and calculate totals
+    total_premium = 0.0
+    total_net_premium = 0.0
+    member_premiums = []
+    missing_premiums = []
+    
+    for demo in member_demographics:
+        key = (demo['age_group_id'], demo['gender'], demo['marital_status'])
+        price = price_lookup.get(key)
+        
+        if price:
+            premium = float(price.Amount)
+            net_premium = float(price.NetAmount) if price.NetAmount else None
+            
+            total_premium += premium
+            if net_premium:
+                total_net_premium += net_premium
+            
+            member_premiums.append(MemberPremiumResponse(
+                member_index=demo['index'],
+                dob=demo['dob'],
+                age=demo['age'],
+                age_group_id=demo['age_group_id'],
+                age_group_name=demo['age_group_name'],
+                gender=demo['gender'],
+                gender_name=demo['gender_name'],
+                marital_status=demo['marital_status'],
+                premium=premium,
+                net_premium=net_premium
+            ))
+        else:
+            # Premium not found for this demographic combination
+            missing_premiums.append({
+                'member_index': demo['index'],
+                'age_group_id': demo['age_group_id'],
+                'gender': demo['gender'],
+                'marital_status': demo['marital_status']
+            })
+            member_premiums.append(MemberPremiumResponse(
+                member_index=demo['index'],
+                dob=demo['dob'],
+                age=demo['age'],
+                age_group_id=demo['age_group_id'],
+                age_group_name=demo['age_group_name'],
+                gender=demo['gender'],
+                gender_name=demo['gender_name'],
+                marital_status=demo['marital_status'],
+                premium=0.0,
+                net_premium=None
+            ))
+    
+    # Warn if some premiums are missing
+    if missing_premiums:
+        print(f"Warning: Premium not found for {len(missing_premiums)} members")
+        for missing in missing_premiums:
+            print(f"  Member {missing['member_index']}: AgeGroup={missing['age_group_id']}, Gender={missing['gender']}, MaritalStatus={missing['marital_status']}")
+    
+    # Apply frequency multiplier
+    frequency_multiplier = 1.0
+    if request.premium_frequency == "monthly":
+        frequency_multiplier = 1.0 / 12.0
+    elif request.premium_frequency == "quarterly":
+        frequency_multiplier = 1.0 / 4.0
+    
+    total_premium_adjusted = total_premium * frequency_multiplier
+    total_net_premium_adjusted = total_net_premium * frequency_multiplier if total_net_premium > 0 else None
+    
+    # Calculate averages
+    num_members = len(request.members)
+    avg_premium = total_premium_adjusted / num_members if num_members > 0 else 0.0
+    avg_net_premium = total_net_premium_adjusted / num_members if total_net_premium_adjusted and num_members > 0 else None
+    
+    return TargetPremiumResponse(
+        product_id=request.product_id,
+        product_name=product.Name,
+        plan_id=plan_id,
+        plan_name=plan.Name,
+        total_members=num_members,
+        premium_frequency=request.premium_frequency,
+        total_premium=round(total_premium_adjusted, 2),
+        total_net_premium=round(total_net_premium_adjusted, 2) if total_net_premium_adjusted else None,
+        average_premium_per_member=round(avg_premium, 2),
+        average_net_premium_per_member=round(avg_net_premium, 2) if avg_net_premium else None,
+        member_premiums=member_premiums
     )

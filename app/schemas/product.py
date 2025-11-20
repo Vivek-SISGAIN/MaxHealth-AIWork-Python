@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import List, Optional
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, field_validator
 
 
 class NetworkResponse(BaseModel):
@@ -214,3 +214,92 @@ class PlanRecommendationsResponse(BaseModel):
     total_recommendations: int = 0
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+
+
+# Target Premium Calculation Schemas
+class MemberPremiumRequest(BaseModel):
+    """Member data for premium calculation"""
+    dob: str = Field(..., description="Date of birth in format YYYY-MM-DD")
+    gender: int = Field(..., description="Gender: 1=Male, 2=Female")
+    marital_status: int = Field(..., description="Marital status: 0, 1, or 2")
+    
+    @field_validator('dob')
+    @classmethod
+    def validate_dob(cls, v: str) -> str:
+        """Validate date format"""
+        try:
+            datetime.strptime(v, "%Y-%m-%d")
+        except ValueError:
+            raise ValueError("Date must be in format YYYY-MM-DD")
+        return v
+    
+    @field_validator('gender')
+    @classmethod
+    def validate_gender(cls, v: int) -> int:
+        """Validate gender value"""
+        if v not in [1, 2]:
+            raise ValueError("Gender must be 1 (Male) or 2 (Female)")
+        return v
+    
+    @field_validator('marital_status')
+    @classmethod
+    def validate_marital_status(cls, v: int) -> int:
+        """Validate marital status value"""
+        if v not in [0, 1, 2]:
+            raise ValueError("Marital status must be 0, 1, or 2")
+        return v
+
+
+class TargetPremiumRequest(BaseModel):
+    """Request model for target premium calculation"""
+    product_id: int = Field(..., description="Product ID")
+    plan_id: Optional[int] = Field(None, description="Optional: Specific Plan ID. If not provided, uses first available plan for the product")
+    members: List[MemberPremiumRequest] = Field(..., description="List of members with DOB, gender, and marital status")
+    premium_frequency: Optional[str] = Field("annual", description="Premium frequency: 'annual', 'monthly', or 'quarterly'. Default: 'annual'")
+    
+    @field_validator('members')
+    @classmethod
+    def validate_members(cls, v: List[MemberPremiumRequest]) -> List[MemberPremiumRequest]:
+        """Validate members list"""
+        if not v:
+            raise ValueError("Members list cannot be empty")
+        if len(v) > 1000:
+            raise ValueError("Maximum 1000 members allowed per request")
+        return v
+    
+    @field_validator('premium_frequency')
+    @classmethod
+    def validate_frequency(cls, v: Optional[str]) -> str:
+        """Validate premium frequency"""
+        if v and v not in ['annual', 'monthly', 'quarterly']:
+            raise ValueError("Premium frequency must be 'annual', 'monthly', or 'quarterly'")
+        return v or 'annual'
+
+
+class MemberPremiumResponse(BaseModel):
+    """Individual member premium calculation result"""
+    member_index: int
+    dob: str
+    age: int
+    age_group_id: int
+    age_group_name: str
+    gender: int
+    gender_name: str
+    marital_status: int
+    premium: float
+    net_premium: Optional[float] = None
+
+
+class TargetPremiumResponse(BaseModel):
+    """Response model for target premium calculation"""
+    product_id: int
+    product_name: Optional[str] = None
+    plan_id: int
+    plan_name: Optional[str] = None
+    total_members: int
+    premium_frequency: str
+    total_premium: float
+    total_net_premium: Optional[float] = None
+    average_premium_per_member: float
+    average_net_premium_per_member: Optional[float] = None
+    member_premiums: List[MemberPremiumResponse]
