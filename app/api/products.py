@@ -1,7 +1,7 @@
-from typing import List, Optional, Union, Dict
+from typing import List, Optional, Union, Dict, Any
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, Form, Request, Body
 from sqlalchemy.orm import Session
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_serializer
 import json
 import base64
 import io
@@ -2253,22 +2253,39 @@ async def calculate_target_premium(
 
 # Schema for TOB benefit extraction endpoint
 class BenefitPointersResponse(BaseModel):
-    """Response model for extracted benefit pointers"""
-    annual_limit: Optional[str] = None
-    network: Optional[str] = None
-    area_of_coverage: Optional[str] = None
-    deductible_excess_on_consultation: Optional[str] = None
-    co_payment_on_out_patient: Optional[str] = None
-    co_payment_on_pharmacy: Optional[str] = None
-    pharmaceuticals_drugs_sublimit: Optional[str] = None
-    hospital_accommodation: Optional[str] = None
-    hospital_charges: Optional[str] = None
-    health_check: Optional[str] = None
-    health_check_co_payment: Optional[str] = None
-    dental: Optional[str] = None
-    dental_co_payment: Optional[str] = None
-    dental_major: Optional[str] = None
-    alternative_medicine: Optional[str] = None
+    """Response model for extracted benefit pointers with exact key names"""
+    model_config = {
+        "populate_by_name": True,
+        "json_schema_extra": {
+            "example": {
+                "Annual Limit": "AED 500,000",
+                "Network": "MEDNET",
+                "Area of Coverage": "Worldwide"
+            }
+        }
+    }
+    
+    # Internal field names (snake_case) with serialization aliases for display names
+    annual_limit: Optional[str] = Field(None, serialization_alias="Annual Limit")
+    network: Optional[str] = Field(None, serialization_alias="Network")
+    area_of_coverage: Optional[str] = Field(None, serialization_alias="Area of Coverage")
+    deductible_excess_on_consultation: Optional[str] = Field(None, serialization_alias="Deductible / Excess on Consultation")
+    co_payment_on_out_patient: Optional[str] = Field(None, serialization_alias="Co-Payment on Out Patient")
+    co_payment_on_pharmacy: Optional[str] = Field(None, serialization_alias="Co-Payment on Pharmacy")
+    pharmaceuticals_drugs_sublimit: Optional[str] = Field(None, serialization_alias="Pharmaceuticals/Drugs Sublimit")
+    hospital_accommodation: Optional[str] = Field(None, serialization_alias="Hospital Accommodation")
+    hospital_charges: Optional[str] = Field(None, serialization_alias="Hospital Charges")
+    health_check: Optional[str] = Field(None, serialization_alias="Health Check")
+    health_check_co_payment: Optional[str] = Field(None, serialization_alias="Health Check - Co-Payment")
+    dental: Optional[str] = Field(None, serialization_alias="Dental")
+    dental_co_payment: Optional[str] = Field(None, serialization_alias="Dental - Co-Payment")
+    dental_major: Optional[str] = Field(None, serialization_alias="Dental - Major")
+    alternative_medicine: Optional[str] = Field(None, serialization_alias="Alternative Medicine")
+    
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "BenefitPointersResponse":
+        """Create BenefitPointersResponse from dictionary with snake_case keys"""
+        return cls(**data)
 
 
 class TOBBenefitExtractionItem(BaseModel):
@@ -2510,7 +2527,7 @@ async def extract_tob_benefits(
             return TOBBenefitExtractionItem(
                 filename=filename,
                 category=file_data.category,
-                benefit_pointers=BenefitPointersResponse(**benefit_pointers)
+                benefit_pointers=BenefitPointersResponse.from_dict(benefit_pointers)
             )
         except HTTPException:
             raise
