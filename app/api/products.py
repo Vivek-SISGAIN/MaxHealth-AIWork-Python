@@ -1,4 +1,4 @@
-from typing import List, Optional, Union
+from typing import List, Optional, Union, Dict
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, Form, Request, Body
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
@@ -6,6 +6,8 @@ import json
 import base64
 import io
 import httpx
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
 
 from app.database import get_db, get_sql_server_db
 from app.config import settings
@@ -2246,4 +2248,328 @@ async def calculate_target_premium(
         average_premium_per_member=round(avg_premium, 2),
         average_net_premium_per_member=round(avg_net_premium, 2) if avg_net_premium else None,
         member_premiums=member_premiums
+    )
+
+
+# Schema for TOB benefit extraction endpoint
+class BenefitPointersResponse(BaseModel):
+    """Response model for extracted benefit pointers"""
+    annual_limit: Optional[str] = None
+    network: Optional[str] = None
+    area_of_coverage: Optional[str] = None
+    deductible_excess_on_consultation: Optional[str] = None
+    co_payment_on_out_patient: Optional[str] = None
+    co_payment_on_pharmacy: Optional[str] = None
+    pharmaceuticals_drugs_sublimit: Optional[str] = None
+    hospital_accommodation: Optional[str] = None
+    hospital_charges: Optional[str] = None
+    health_check: Optional[str] = None
+    health_check_co_payment: Optional[str] = None
+    dental: Optional[str] = None
+    dental_co_payment: Optional[str] = None
+    dental_major: Optional[str] = None
+    alternative_medicine: Optional[str] = None
+
+
+class TOBBenefitExtractionItem(BaseModel):
+    """Single TOB file with extracted benefit pointers"""
+    filename: str
+    category: str
+    benefit_pointers: BenefitPointersResponse
+
+
+class TOBBenefitExtractionResponse(BaseModel):
+    """Response model for TOB benefit extraction endpoint"""
+    current_tobs: List[TOBBenefitExtractionItem]
+    other_tobs: List[TOBBenefitExtractionItem]
+
+
+class TOBFileWithCategory(BaseModel):
+    """TOB file data with category"""
+    path: Optional[str] = None  # filename
+    preview: Optional[str] = None  # base64 data URL
+    base64_data: Optional[str] = None  # direct base64 data
+    category: str  # Category: A, B, C, etc.
+    gender: Optional[str] = "male"  # Gender: 'male' or 'female'
+
+
+class ExtractTOBBenefitsRequest(BaseModel):
+    """Request model for TOB benefit extraction - supports both old and new formats"""
+    # New format: tobFiles with arrays
+    tobFiles: Optional[Dict[str, List[TOBFileWithCategory]]] = None
+    # Old format: direct arrays (for backward compatibility)
+    currentTobs: Optional[List[TOBFileData]] = None
+    otherTobs: Optional[List[TOBFileData]] = None
+
+
+@router.post("/tobs/extract-benefits", response_model=TOBBenefitExtractionResponse)
+async def extract_tob_benefits(
+    request: Request,
+    db: Session = Depends(get_db)
+):
+    """
+    Extract specific benefit pointers from current TOBs and other TOBs using LLM.
+    
+    This endpoint accepts multiple TOB files (current and other) with categories,
+    extracts text from each PDF, and uses LLM to extract 16 specific benefit pointers:
+    
+    1. Annual Limit
+    2. Network
+    3. Area of Coverage
+    4. Deductible / Excess on Consultation
+    5. Co-Payment on Out Patient
+    6. Co-Payment on Pharmacy
+    7. Pharmaceuticals/Drugs Sublimit
+    8. Hospital Accommodation
+    9. Hospital Charges
+    10. Health Check
+    11. Health Check - Co-Payment
+    12. Dental
+    13. Dental - Co-Payment
+    14. Dental - Major
+    15. Alternative Medicine
+    
+    **Supports JSON requests only:**
+    
+    **New Format (Recommended):**
+    ```json
+    {
+      "tobFiles": {
+        "current_tob": [
+          {
+            "path": "file.pdf",
+            "preview": "data:application/pdf;base64,...",
+            "category": "A",
+            "gender": "male"
+          }
+        ],
+        "other_tob": [
+          {
+            "path": "file2.pdf",
+            "preview": "data:application/pdf;base64,...",
+            "category": "B"
+          }
+        ]
+      }
+    }
+    ```
+    
+    **Old Format (Backward Compatible):**
+    ```json
+    {
+      "currentTobs": [{"path": "file.pdf", "preview": "data:application/pdf;base64,...", "category": "A"}],
+      "otherTobs": [{"path": "file2.pdf", "preview": "data:application/pdf;base64,...", "category": "B"}]
+    }
+    ```
+    
+    - The 'preview' field should be a data URL (data:application/pdf;base64,...) or use 'base64_data' field
+    - Blob URLs are not supported - convert to base64 data URL first
+    
+    **Response:**
+    - Returns extracted benefit pointers for each TOB file organized by currentTobs and otherTobs
+    """
+    from app.services.tob_benefit_extraction_service import TOBBenefitExtractionService
+    import tempfile
+    import os
+    
+    # Detect content type
+    content_type = request.headers.get("content-type", "").lower()
+    
+    if "application/json" not in content_type:
+        raise HTTPException(
+            status_code=400,
+            detail="Only JSON requests are supported. Set Content-Type: application/json"
+        )
+    
+    # Parse JSON request
+    try:
+        body = await request.json()
+    except json.JSONDecodeError as e:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid JSON format: {str(e)}"
+        )
+    
+    if not isinstance(body, dict):
+        raise HTTPException(
+            status_code=400,
+            detail="Request body must be a JSON object"
+        )
+    
+    # Check if new format (tobFiles) or old format (currentTobs/otherTobs)
+    has_new_format = "tobFiles" in body and body.get("tobFiles") is not None
+    has_old_format = ("currentTobs" in body and body.get("currentTobs")) or ("otherTobs" in body and body.get("otherTobs"))
+    
+    if not has_new_format and not has_old_format:
+        raise HTTPException(
+            status_code=400,
+            detail="Request body must contain either 'tobFiles' (new format) or 'currentTobs'/'otherTobs' (old format)"
+        )
+    
+    try:
+        json_request = ExtractTOBBenefitsRequest(**body)
+    except Exception as e:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid request structure: {str(e)}"
+        )
+    
+    # Initialize extraction service
+    extraction_service = TOBBenefitExtractionService()
+    
+    # Convert new format to internal format
+    current_tobs_list = []
+    other_tobs_list = []
+    
+    if json_request.tobFiles:
+        # New format: tobFiles with arrays
+        current_tob_list = json_request.tobFiles.get("current_tob", [])
+        other_tob_list = json_request.tobFiles.get("other_tob", [])
+        
+        # Process current_tob entries
+        for tob_data in current_tob_list:
+            # Convert TOBFileWithCategory to TOBFileData format
+            file_data = TOBFileData(
+                path=tob_data.path or "file.pdf",
+                preview=tob_data.preview,
+                category=tob_data.category,
+                gender=tob_data.gender,
+                base64_data=tob_data.base64_data
+            )
+            current_tobs_list.append(file_data)
+        
+        # Process other_tob entries
+        for tob_data in other_tob_list:
+            file_data = TOBFileData(
+                path=tob_data.path or "file.pdf",
+                preview=tob_data.preview,
+                category=tob_data.category,
+                gender=tob_data.gender,
+                base64_data=tob_data.base64_data
+            )
+            other_tobs_list.append(file_data)
+    else:
+        # Old format: direct arrays
+        current_tobs_list = json_request.currentTobs or []
+        other_tobs_list = json_request.otherTobs or []
+    
+    # Helper function to process a single TOB file
+    async def process_single_tob(file_data: TOBFileData, is_current: bool) -> TOBBenefitExtractionItem:
+        """Process a single TOB file and extract benefit pointers"""
+        filename = file_data.path
+        
+        if not filename.lower().endswith('.pdf'):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Only PDF files are accepted. File '{filename}' is not a PDF."
+            )
+        
+        # Convert to UploadFile and save temporarily
+        upload_file = None
+        if file_data.base64_data:
+            upload_file = _create_upload_file_from_base64(file_data.base64_data, filename)
+        elif file_data.preview:
+            if file_data.preview.startswith('data:'):
+                upload_file = _create_upload_file_from_base64(file_data.preview, filename)
+            elif file_data.preview.startswith('http://') or file_data.preview.startswith('https://'):
+                upload_file = await _fetch_file_from_url(file_data.preview, filename)
+            elif file_data.preview.startswith('blob:'):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Blob URLs are not supported. Please convert to base64 data URL."
+                )
+            else:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Invalid preview URL for file '{filename}'"
+                )
+        else:
+            raise HTTPException(
+                status_code=400,
+                detail=f"File '{filename}' must have either 'base64_data' or 'preview' field"
+            )
+        
+        # Save file temporarily
+        temp_file_path = None
+        try:
+            content = await upload_file.read()
+            with tempfile.NamedTemporaryFile(delete=False, suffix='.pdf', mode='w+b') as temp_file:
+                temp_file.write(content)
+                temp_file.flush()
+                temp_file_path = temp_file.name
+            
+            # Extract benefit pointers using thread pool to avoid blocking
+            loop = asyncio.get_event_loop()
+            with ThreadPoolExecutor() as executor:
+                benefit_pointers = await loop.run_in_executor(
+                    executor,
+                    extraction_service.extract_benefit_pointers,
+                    temp_file_path
+                )
+            
+            return TOBBenefitExtractionItem(
+                filename=filename,
+                category=file_data.category,
+                benefit_pointers=BenefitPointersResponse(**benefit_pointers)
+            )
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise HTTPException(
+                status_code=500,
+                detail=f"Failed to extract benefits from {'current' if is_current else 'other'} TOB '{filename}': {str(e)}"
+            )
+        finally:
+            if temp_file_path and os.path.exists(temp_file_path):
+                try:
+                    os.remove(temp_file_path)
+                except:
+                    pass
+    
+    # Process all TOBs in parallel
+    all_tasks = []
+    
+    # Add current TOBs tasks
+    for file_data in current_tobs_list:
+        all_tasks.append(process_single_tob(file_data, is_current=True))
+    
+    # Add other TOBs tasks
+    for file_data in other_tobs_list:
+        all_tasks.append(process_single_tob(file_data, is_current=False))
+    
+    # Execute all tasks in parallel
+    results = await asyncio.gather(*all_tasks, return_exceptions=True)
+    
+    # Separate results by type and handle errors
+    current_tobs_results = []
+    other_tobs_results = []
+    
+    result_index = 0
+    for file_data in current_tobs_list:
+        result = results[result_index]
+        result_index += 1
+        if isinstance(result, Exception):
+            if isinstance(result, HTTPException):
+                raise result
+            raise HTTPException(
+                status_code=500,
+                detail=f"Failed to process current TOB '{file_data.path}': {str(result)}"
+            )
+        current_tobs_results.append(result)
+    
+    for file_data in other_tobs_list:
+        result = results[result_index]
+        result_index += 1
+        if isinstance(result, Exception):
+            if isinstance(result, HTTPException):
+                raise result
+            raise HTTPException(
+                status_code=500,
+                detail=f"Failed to process other TOB '{file_data.path}': {str(result)}"
+            )
+        other_tobs_results.append(result)
+    
+    return TOBBenefitExtractionResponse(
+        current_tobs=current_tobs_results,
+        other_tobs=other_tobs_results
     )
