@@ -29,7 +29,18 @@ class TOBBenefitExtractionService:
         "Dental",
         "Dental - Co-Payment",
         "Dental - Major",
-        "Alternative Medicine"
+        "Alternative Medicine",
+        "Alternative Medicine - Co-Payment",
+        "Maternity Limit",
+        "Maternity Co-Pay OP",
+        "Maternity Co-Pay IP",
+        "Psychiatry",
+        "Psychiatry - Co-Payment",
+        "Optical",
+        "Optical - Lenses",
+        "Optical - Frames & Contact Lenses",
+        "Optical - Co-Payment",
+        "Outpatient Physiotherapy"
     ]
     
     def __init__(self):
@@ -121,8 +132,9 @@ class TOBBenefitExtractionService:
         # Extract text from PDF
         pdf_text = self.extract_text_from_pdf(file_path)
         
-        # Limit text length to avoid token limits (keep first 12000 chars)
-        text_sample = pdf_text[:12000] if len(pdf_text) > 12000 else pdf_text
+        # Limit text length to avoid token limits (keep first 25000 chars for comprehensive search)
+        # Increased from 12000 to capture more content for exhaustive benefit extraction
+        text_sample = pdf_text[:25000] if len(pdf_text) > 25000 else pdf_text
         
         # Use LLM to extract benefit pointers
         llm_result = self._extract_with_llm(text_sample)
@@ -167,29 +179,134 @@ class TOBBenefitExtractionService:
         
         prompt = f"""You are an expert at extracting structured benefit information from health insurance Terms of Business (TOB) documents.
 
-Analyze the TOB document text below and extract the following benefit pointers. For each pointer, extract the actual value or information from the document. If a pointer is not found or not applicable, set it to null.
+CRITICAL EXTRACTION PRINCIPLES:
+1. EXHAUSTIVE SEARCH: Search the ENTIRE document thoroughly. Do not miss any benefits that exist.
+2. SYNONYM AWARENESS: Look for synonyms, variations, alternative names, and related terms. Benefits may be phrased differently.
+3. CONTEXT UNDERSTANDING: Understand context - a benefit might be mentioned in different sections (summary, detailed benefits, exclusions, etc.)
+4. MULTIPLE MENTIONS: If a benefit appears multiple times, extract the most comprehensive information.
+5. IMPLICIT INFORMATION: Extract information even if it's not explicitly labeled with the exact term.
+6. NO MISSING BENEFITS: If a benefit category exists in the document, you MUST extract it. Only use null if the benefit is explicitly stated as "not covered", "excluded", or truly absent.
 
 Extract these benefit pointers:
 {pointers_list}
 
-IMPORTANT INSTRUCTIONS:
-1. Do NOT use keyword matching - analyze the actual content and context
-2. Extract the real values/information from the document text
-3. For "Annual Limit" - look for overall annual limit, maximum coverage per year, or total sum insured
-4. For "Network" - identify the network name (e.g., MEDNET, NAS, MAXNET, etc.)
-5. For "Area of Coverage" - extract geographical coverage (e.g., UAE, Dubai, Abu Dhabi, Worldwide, etc.)
-6. For "Deductible / Excess on Consultation" - find deductible or excess amounts specifically for consultations
-7. For "Co-Payment on Out Patient" - find co-payment percentage or amount for outpatient services
-8. For "Co-Payment on Pharmacy" - find co-payment percentage or amount for pharmacy/drugs
-9. For "Pharmaceuticals/Drugs Sublimit" - find sublimit or limit specifically for drugs/pharmaceuticals
-10. For "Hospital Accommodation" - find accommodation type and limits (e.g., private room, semi-private, etc.)
-11. For "Hospital Charges" - find charges covered for hospital services
-12. For "Health Check" - find health check/preventive care benefits and limits
-13. For "Health Check - Co-Payment" - find co-payment for health checks
-14. For "Dental" - find dental benefits and limits
-15. For "Dental - Co-Payment" - find co-payment for dental services
-16. For "Dental - Major" - find major dental procedures coverage
-17. For "Alternative Medicine" - find alternative/complementary medicine coverage
+DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
+
+1. ANNUAL LIMIT:
+   - Look for: "Annual Limit", "Annual Maximum", "Sum Insured", "Coverage Limit", "Policy Limit", "Yearly Limit", "Per Annum Limit", "Annual Coverage", "Maximum Benefit", "Total Sum Insured", "Aggregate Limit", "Per Policy Year", "PPPY", "Per Person Per Year"
+   - Check: Overall limits, maximum coverage amounts, total benefits per year
+
+2. NETWORK:
+   - Look for: "Network", "Provider Network", "Panel", "Network Hospitals", "Network Providers", "Preferred Providers", "Panel Hospitals", "Network Name", "Insurance Network"
+   - Check: Network names like MEDNET, NAS, MAXNET, NEXTCARE, CIGNA, DAMAN, ROYAL, WW (Worldwide), etc.
+   - Extract: All network names mentioned, including different networks for different areas
+
+3. AREA OF COVERAGE:
+   - Look for: "Area of Coverage", "Geographical Coverage", "Coverage Area", "Service Area", "Territory", "Region", "Coverage Territory", "Geographic Scope", "Coverage Location"
+   - Check: UAE, Dubai, Abu Dhabi, GCC, Worldwide, Regional, International, etc.
+   - Extract: All geographical areas covered
+
+4. DEDUCTIBLE / EXCESS ON CONSULTATION:
+   - Look for: "Deductible", "Excess", "Co-insurance", "Co-pay", "Out-of-pocket", "Deductible on Consultation", "Excess on Consultation", "Consultation Deductible", "Consultation Excess", "OPD Deductible", "Outpatient Deductible"
+   - Check: Consultation-specific deductibles, excess amounts, out-of-pocket limits
+
+5. CO-PAYMENT ON OUT PATIENT:
+   - Look for: "Co-payment", "Co-pay", "Co-insurance", "Outpatient Co-pay", "OP Co-pay", "OPD Co-pay", "Outpatient Co-insurance", "Outpatient Cost Sharing", "OP Cost Share", "Outpatient Percentage", "OP Percentage"
+   - Check: Outpatient services, consultations, OPD services, clinic visits
+   - Extract: Percentage or fixed amount for outpatient services
+
+6. CO-PAYMENT ON PHARMACY:
+   - Look for: "Pharmacy Co-pay", "Drug Co-pay", "Medication Co-pay", "Pharmacy Co-insurance", "Prescription Co-pay", "Pharmaceutical Co-pay", "Medicine Co-pay", "Drug Co-insurance", "Pharmacy Cost Share"
+   - Check: Pharmacy benefits, drug coverage, medication costs, prescription drugs
+   - Extract: Co-payment for pharmacy/drug purchases
+
+7. PHARMACEUTICALS/DRUGS SUBLIMIT:
+   - Look for: "Drug Sublimit", "Pharmaceutical Sublimit", "Medicine Limit", "Drug Limit", "Pharmacy Limit", "Prescription Limit", "Medication Sublimit", "Pharmaceutical Limit", "Drug Coverage Limit", "Medicine Coverage Limit"
+   - Check: Specific limits for drugs, medications, pharmaceuticals, prescriptions
+
+8. HOSPITAL ACCOMMODATION:
+   - Look for: "Hospital Accommodation", "Room Type", "Accommodation", "Room Category", "Hospital Room", "Inpatient Room", "Room Charges", "Accommodation Charges", "Room and Board", "Private Room", "Semi-Private Room", "Standard Room", "Suite"
+   - Check: Room types covered, accommodation limits, room charges
+
+9. HOSPITAL CHARGES:
+   - Look for: "Hospital Charges", "Inpatient Charges", "Hospital Services", "Inpatient Services", "Hospital Fees", "Inpatient Fees", "Hospital Costs", "Surgery Charges", "Operating Theatre", "Surgeon Fees", "Anesthetist Fees", "Consultant Fees", "Hospital Expenses"
+   - Check: All charges covered during hospitalization, surgery, procedures
+
+10. HEALTH CHECK:
+    - Look for: "Health Check", "Health Screening", "Preventive Care", "Preventive Services", "Wellness Check", "Annual Checkup", "Routine Checkup", "Preventive Health", "Health Screening", "Preventive Examination", "Wellness Services", "Preventive Tests", "Screening Tests"
+    - Check: Preventive care benefits, health screenings, annual checkups, vaccinations
+
+11. HEALTH CHECK - CO-PAYMENT:
+    - Look for: "Health Check Co-pay", "Preventive Co-pay", "Screening Co-pay", "Wellness Co-pay", "Checkup Co-pay", "Preventive Care Co-pay", "Health Screening Co-pay"
+    - Check: Co-payment specifically for health checks/preventive services
+
+12. DENTAL:
+    - Look for: "Dental", "Dental Care", "Dental Services", "Dental Treatment", "Dental Benefits", "Oral Care", "Dental Coverage", "Dentistry", "Dental Procedures", "Dental Services Limit"
+    - Check: General dental benefits, dental coverage limits, dental services included
+
+13. DENTAL - CO-PAYMENT:
+    - Look for: "Dental Co-pay", "Dental Co-insurance", "Dental Cost Share", "Dental Co-payment", "Dental Cost Sharing"
+    - Check: Co-payment for dental services
+
+14. DENTAL - MAJOR:
+    - Look for: "Major Dental", "Major Dental Procedures", "Complex Dental", "Dental Surgery", "Major Dental Treatment", "Advanced Dental", "Dental Operations", "Major Dental Work"
+    - Check: Major/complex dental procedures, dental surgery coverage
+
+15. ALTERNATIVE MEDICINE:
+    - Look for: "Alternative Medicine", "Complementary Medicine", "Traditional Medicine", "Ayurveda", "Homeopathy", "Acupuncture", "Chiropractic", "Naturopathy", "Herbal Medicine", "Alternative Therapy", "Complementary Therapy", "Traditional Therapy"
+    - Check: All forms of alternative/complementary medicine coverage
+
+16. ALTERNATIVE MEDICINE - CO-PAYMENT:
+    - Look for: "Alternative Medicine Co-pay", "Complementary Medicine Co-pay", "Alternative Therapy Co-pay", "Traditional Medicine Co-pay"
+    - Check: Co-payment for alternative medicine services
+
+17. MATERNITY LIMIT:
+    - Look for: "Maternity Limit", "Maternity Coverage", "Maternity Benefit", "Maternity Maximum", "Pregnancy Coverage", "Maternity Services Limit", "Maternity Care Limit", "Maternity Benefit Limit", "Prenatal Coverage", "Maternity Services"
+    - Check: Maternity benefit limits, pregnancy coverage amounts, maternity care limits
+
+18. MATERNITY CO-PAY OP:
+    - Look for: "Maternity OP Co-pay", "Outpatient Maternity Co-pay", "Maternity Outpatient Co-pay", "Prenatal Co-pay", "Antenatal Co-pay", "Maternity OP Co-insurance", "Outpatient Maternity Cost Share"
+    - Check: Co-payment for outpatient maternity services, prenatal visits
+
+19. MATERNITY CO-PAY IP:
+    - Look for: "Maternity IP Co-pay", "Inpatient Maternity Co-pay", "Maternity Inpatient Co-pay", "Delivery Co-pay", "Maternity IP Co-insurance", "Inpatient Maternity Cost Share", "Delivery Cost Share"
+    - Check: Co-payment for inpatient maternity services, delivery charges
+
+20. PSYCHIATRY:
+    - Look for: "Psychiatry", "Psychiatric Services", "Mental Health", "Mental Health Services", "Psychiatric Treatment", "Psychiatric Care", "Mental Health Care", "Psychiatric Consultation", "Mental Health Treatment", "Psychiatric Therapy", "Behavioral Health"
+    - Check: Psychiatry benefits, mental health coverage, psychiatric services limits
+
+21. PSYCHIATRY - CO-PAYMENT:
+    - Look for: "Psychiatry Co-pay", "Mental Health Co-pay", "Psychiatric Co-pay", "Psychiatry Co-insurance", "Mental Health Co-insurance", "Psychiatric Cost Share"
+    - Check: Co-payment for psychiatry/mental health services
+
+22. OPTICAL:
+    - Look for: "Optical", "Vision Care", "Eye Care", "Optical Services", "Vision Services", "Eye Services", "Optical Benefits", "Vision Benefits", "Eye Care Benefits", "Optical Coverage", "Vision Coverage"
+    - Check: General optical/vision care benefits
+
+23. OPTICAL - LENSES:
+    - Look for: "Lenses", "Eyeglass Lenses", "Prescription Lenses", "Optical Lenses", "Vision Lenses", "Corrective Lenses", "Lens Coverage", "Lens Benefits"
+    - Check: Coverage for lenses specifically
+
+24. OPTICAL - FRAMES & CONTACT LENSES:
+    - Look for: "Frames", "Eyeglass Frames", "Contact Lenses", "Frames and Contact Lenses", "Eyewear", "Glasses Frames", "Contact Lens", "Frame Coverage", "Contact Lens Coverage"
+    - Check: Coverage for frames and contact lenses
+
+25. OPTICAL - CO-PAYMENT:
+    - Look for: "Optical Co-pay", "Vision Co-pay", "Eye Care Co-pay", "Optical Co-insurance", "Vision Co-insurance", "Optical Cost Share"
+    - Check: Co-payment for optical services
+
+26. OUTPATIENT PHYSIOTHERAPY:
+    - Look for: "Physiotherapy", "Physical Therapy", "Physiotherapy OP", "Outpatient Physiotherapy", "OP Physiotherapy", "Physical Therapy OP", "Outpatient Physical Therapy", "Physio OP", "Rehabilitation OP", "Physiotherapy Sessions", "Physical Therapy Sessions"
+    - Check: Outpatient physiotherapy benefits, number of sessions, coverage limits
+
+SEARCH STRATEGY:
+- Read through ALL sections: Benefits Summary, Detailed Benefits, Coverage Details, Exclusions, Limitations, etc.
+- Look for tables, lists, bullet points, and paragraphs
+- Check headers, subheaders, and footnotes
+- Look for both explicit mentions and implicit references
+- Consider abbreviations and acronyms
+- Check for benefits mentioned in different contexts (e.g., "covered", "included", "subject to", "up to", "limited to")
 
 TOB Document Text:
 {text}
@@ -210,10 +327,25 @@ Return your analysis in JSON format with the following structure:
     "dental": "value or null",
     "dental_co_payment": "value or null",
     "dental_major": "value or null",
-    "alternative_medicine": "value or null"
+    "alternative_medicine": "value or null",
+    "alternative_medicine_co_payment": "value or null",
+    "maternity_limit": "value or null",
+    "maternity_co_pay_op": "value or null",
+    "maternity_co_pay_ip": "value or null",
+    "psychiatry": "value or null",
+    "psychiatry_co_payment": "value or null",
+    "optical": "value or null",
+    "optical_lenses": "value or null",
+    "optical_frames_contact_lenses": "value or null",
+    "optical_co_payment": "value or null",
+    "outpatient_physiotherapy": "value or null"
 }}
 
-Extract actual values from the document. If information is not found, use null. Be precise and extract the exact information as stated in the document."""
+CRITICAL REMINDER:
+- Extract EVERY benefit that exists in the document, even if phrased differently
+- Use synonyms and variations to find benefits
+- Only use null if the benefit is explicitly stated as "not covered", "excluded", "N/A", or truly absent from the document
+- Be thorough and comprehensive - do not miss any benefits that are present in the PDF"""
         
         return prompt
     
@@ -266,6 +398,39 @@ Extract actual values from the document. If information is not found, use null. 
         except Exception as e:
             raise ValueError(f"Anthropic API call failed: {str(e)}")
     
+    def _convert_to_string(self, value: Any) -> Optional[str]:
+        """
+        Convert value to string format, handling dictionaries and lists
+        
+        Args:
+            value: Value to convert
+            
+        Returns:
+            String representation or None
+        """
+        if value is None:
+            return None
+        
+        if isinstance(value, dict):
+            # Convert dictionary to readable string format
+            parts = []
+            for k, v in value.items():
+                parts.append(f"{k}: {v}")
+            return "; ".join(parts)
+        
+        if isinstance(value, list):
+            # Convert list to comma-separated string
+            return ", ".join(str(item) for item in value)
+        
+        if isinstance(value, (int, float)):
+            return str(value)
+        
+        if isinstance(value, str):
+            return value
+        
+        # Fallback: convert to string
+        return str(value)
+    
     def _normalize_result(self, result: Dict[str, Any]) -> Dict[str, Any]:
         """
         Normalize LLM result to ensure all pointers are present
@@ -277,21 +442,32 @@ Extract actual values from the document. If information is not found, use null. 
             Normalized result with all pointers
         """
         normalized = {
-            "annual_limit": result.get("annual_limit"),
-            "network": result.get("network"),
-            "area_of_coverage": result.get("area_of_coverage"),
-            "deductible_excess_on_consultation": result.get("deductible_excess_on_consultation"),
-            "co_payment_on_out_patient": result.get("co_payment_on_out_patient"),
-            "co_payment_on_pharmacy": result.get("co_payment_on_pharmacy"),
-            "pharmaceuticals_drugs_sublimit": result.get("pharmaceuticals_drugs_sublimit"),
-            "hospital_accommodation": result.get("hospital_accommodation"),
-            "hospital_charges": result.get("hospital_charges"),
-            "health_check": result.get("health_check"),
-            "health_check_co_payment": result.get("health_check_co_payment"),
-            "dental": result.get("dental"),
-            "dental_co_payment": result.get("dental_co_payment"),
-            "dental_major": result.get("dental_major"),
-            "alternative_medicine": result.get("alternative_medicine")
+            "annual_limit": self._convert_to_string(result.get("annual_limit")),
+            "network": self._convert_to_string(result.get("network")),
+            "area_of_coverage": self._convert_to_string(result.get("area_of_coverage")),
+            "deductible_excess_on_consultation": self._convert_to_string(result.get("deductible_excess_on_consultation")),
+            "co_payment_on_out_patient": self._convert_to_string(result.get("co_payment_on_out_patient")),
+            "co_payment_on_pharmacy": self._convert_to_string(result.get("co_payment_on_pharmacy")),
+            "pharmaceuticals_drugs_sublimit": self._convert_to_string(result.get("pharmaceuticals_drugs_sublimit")),
+            "hospital_accommodation": self._convert_to_string(result.get("hospital_accommodation")),
+            "hospital_charges": self._convert_to_string(result.get("hospital_charges")),
+            "health_check": self._convert_to_string(result.get("health_check")),
+            "health_check_co_payment": self._convert_to_string(result.get("health_check_co_payment")),
+            "dental": self._convert_to_string(result.get("dental")),
+            "dental_co_payment": self._convert_to_string(result.get("dental_co_payment")),
+            "dental_major": self._convert_to_string(result.get("dental_major")),
+            "alternative_medicine": self._convert_to_string(result.get("alternative_medicine")),
+            "alternative_medicine_co_payment": self._convert_to_string(result.get("alternative_medicine_co_payment")),
+            "maternity_limit": self._convert_to_string(result.get("maternity_limit")),
+            "maternity_co_pay_op": self._convert_to_string(result.get("maternity_co_pay_op")),
+            "maternity_co_pay_ip": self._convert_to_string(result.get("maternity_co_pay_ip")),
+            "psychiatry": self._convert_to_string(result.get("psychiatry")),
+            "psychiatry_co_payment": self._convert_to_string(result.get("psychiatry_co_payment")),
+            "optical": self._convert_to_string(result.get("optical")),
+            "optical_lenses": self._convert_to_string(result.get("optical_lenses")),
+            "optical_frames_contact_lenses": self._convert_to_string(result.get("optical_frames_contact_lenses")),
+            "optical_co_payment": self._convert_to_string(result.get("optical_co_payment")),
+            "outpatient_physiotherapy": self._convert_to_string(result.get("outpatient_physiotherapy"))
         }
         
         # Convert empty strings to None

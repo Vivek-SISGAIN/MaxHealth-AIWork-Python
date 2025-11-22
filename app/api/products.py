@@ -2281,6 +2281,17 @@ class BenefitPointersResponse(BaseModel):
     dental_co_payment: Optional[str] = Field(None, serialization_alias="Dental - Co-Payment")
     dental_major: Optional[str] = Field(None, serialization_alias="Dental - Major")
     alternative_medicine: Optional[str] = Field(None, serialization_alias="Alternative Medicine")
+    alternative_medicine_co_payment: Optional[str] = Field(None, serialization_alias="Alternative Medicine - Co-Payment")
+    maternity_limit: Optional[str] = Field(None, serialization_alias="Maternity Limit")
+    maternity_co_pay_op: Optional[str] = Field(None, serialization_alias="Maternity Co-Pay OP")
+    maternity_co_pay_ip: Optional[str] = Field(None, serialization_alias="Maternity Co-Pay IP")
+    psychiatry: Optional[str] = Field(None, serialization_alias="Psychiatry")
+    psychiatry_co_payment: Optional[str] = Field(None, serialization_alias="Psychiatry - Co-Payment")
+    optical: Optional[str] = Field(None, serialization_alias="Optical")
+    optical_lenses: Optional[str] = Field(None, serialization_alias="Optical - Lenses")
+    optical_frames_contact_lenses: Optional[str] = Field(None, serialization_alias="Optical - Frames & Contact Lenses")
+    optical_co_payment: Optional[str] = Field(None, serialization_alias="Optical - Co-Payment")
+    outpatient_physiotherapy: Optional[str] = Field(None, serialization_alias="Outpatient Physiotherapy")
     
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "BenefitPointersResponse":
@@ -2328,7 +2339,7 @@ async def extract_tob_benefits(
     Extract specific benefit pointers from current TOBs and other TOBs using LLM.
     
     This endpoint accepts multiple TOB files (current and other) with categories,
-    extracts text from each PDF, and uses LLM to extract 16 specific benefit pointers:
+    extracts text from each PDF, and uses LLM to extract 27 specific benefit pointers:
     
     1. Annual Limit
     2. Network
@@ -2345,6 +2356,17 @@ async def extract_tob_benefits(
     13. Dental - Co-Payment
     14. Dental - Major
     15. Alternative Medicine
+    16. Alternative Medicine - Co-Payment
+    17. Maternity Limit
+    18. Maternity Co-Pay OP
+    19. Maternity Co-Pay IP
+    20. Psychiatry
+    21. Psychiatry - Co-Payment
+    22. Optical
+    23. Optical - Lenses
+    24. Optical - Frames & Contact Lenses
+    25. Optical - Co-Payment
+    26. Outpatient Physiotherapy
     
     **Supports JSON requests only:**
     

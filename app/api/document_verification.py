@@ -16,56 +16,57 @@ router = APIRouter()
 # Initialize service
 verification_service = DocumentVerificationService()
 
-# Valid document types
-VALID_DOCUMENT_TYPES = [
-    "MOL List/Employee List",
-    "LSB declaration",
-    "COC Certificate",
-    "Medical Application form",
-    "Signed and Stamped Quote",
-    "Trade Licence",
-    "Establishment Card",
-    "TOBs",
-    "VAT"
-]
-
-
 @router.post("/verify")
 async def verify_document_type(
-    file: UploadFile = File(..., description="PDF file to verify"),
-    document_type: str = Form(..., description="Selected document type from dropdown"),
+    file: UploadFile = File(..., description="PDF or Excel file to verify"),
+    main_category: str = Form(..., description="Main category: 'Document verification' or 'KYC Documents'"),
+    sub_category: str = Form(..., description="Sub-category name"),
     use_llm: bool = Form(True, description="Use LLM for document verification")
 ) -> JSONResponse:
     """
-    Verify if uploaded PDF document matches the selected document type
+    Verify if uploaded document matches the selected main category and sub-category
     
     Args:
-        file: Uploaded PDF file
-        document_type: Document type selected from dropdown
+        file: Uploaded PDF or Excel file
+        main_category: Main category ("Document verification" or "KYC Documents")
+        sub_category: Sub-category name (e.g., "Signed and Stamped Quote", "Trade License copy including Partners page")
         use_llm: Whether to use LLM for document verification
         
     Returns:
         {
             "is_correct": bool,
             "confidence": float (0-1),
-            "matched_type": str,
             "reasoning": str,
             "indicators_found": List[str],
-            "verification_method": str
+            "verification_method": str,
+            "pages_scanned": int
         }
     """
+    # Determine file type based on extension
+    filename_lower = file.filename.lower() if file.filename else ""
+    is_excel = filename_lower.endswith(('.xlsx', '.xls'))
+    is_pdf = filename_lower.endswith('.pdf')
+    
     # Validate file type
-    if not file.filename or not file.filename.lower().endswith('.pdf'):
+    if not is_pdf and not is_excel:
         raise HTTPException(
             status_code=400,
-            detail="Only PDF files are supported"
+            detail="Only PDF and Excel files are supported"
         )
     
-    # Validate document type
-    if document_type not in VALID_DOCUMENT_TYPES:
+    # Check if Excel is allowed for this sub-category
+    excel_allowed_sub_categories = ["Census List", "Ratesheet"]
+    if is_excel and sub_category not in excel_allowed_sub_categories:
         raise HTTPException(
             status_code=400,
-            detail=f"Invalid document type. Must be one of: {', '.join(VALID_DOCUMENT_TYPES)}"
+            detail=f"Excel files are only allowed for: {', '.join(excel_allowed_sub_categories)}"
+        )
+    
+    # Check if PDF is required for KYC Documents
+    if main_category == "KYC Documents" and is_excel:
+        raise HTTPException(
+            status_code=400,
+            detail="KYC Documents must be PDF files only"
         )
     
     # Save uploaded file temporarily
@@ -74,15 +75,29 @@ async def verify_document_type(
         # Read file content
         content = await file.read()
         
-        # Validate PDF header
-        if not content.startswith(b'%PDF'):
-            raise HTTPException(
-                status_code=400,
-                detail=f"File '{file.filename}' does not appear to be a valid PDF file"
-            )
+        # Validate file header
+        if is_pdf:
+            if not content.startswith(b'%PDF'):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"File '{file.filename}' does not appear to be a valid PDF file"
+                )
+            suffix = '.pdf'
+        elif is_excel:
+            # Check for Excel file signatures
+            excel_signatures = [
+                b'PK\x03\x04',  # ZIP-based format (xlsx)
+                b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1'  # OLE2 format (xls)
+            ]
+            if not any(content.startswith(sig) for sig in excel_signatures):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"File '{file.filename}' does not appear to be a valid Excel file"
+                )
+            suffix = '.xlsx' if filename_lower.endswith('.xlsx') else '.xls'
         
         # Create temporary file
-        with tempfile.NamedTemporaryFile(delete=False, suffix='.pdf', mode='w+b') as temp_file:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix, mode='w+b') as temp_file:
             temp_file.write(content)
             temp_file.flush()
             temp_file_path = temp_file.name
@@ -90,7 +105,8 @@ async def verify_document_type(
         # Verify document type
         result = verification_service.verify_document_type(
             file_path=temp_file_path,
-            selected_type=document_type,
+            main_category=main_category,
+            sub_category=sub_category,
             use_llm=use_llm
         )
         
@@ -112,17 +128,49 @@ async def verify_document_type(
                 pass
 
 
+@router.get("/categories")
+async def get_categories() -> JSONResponse:
+    """
+    Get list of main categories and their sub-categories
+    
+    Returns:
+        {
+            "main_categories": {
+                "Document verification": [...sub_categories],
+                "KYC Documents": [...sub_categories]
+            },
+            "excel_allowed_sub_categories": [...]
+        }
+    """
+    return JSONResponse(content={
+        "main_categories": {
+            "Document verification": verification_service.DOCUMENT_VERIFICATION_SUB_CATEGORIES,
+            "KYC Documents": verification_service.KYC_DOCUMENTS_SUB_CATEGORIES
+        },
+        "excel_allowed_sub_categories": verification_service.EXCEL_SUB_CATEGORIES
+    })
+
+
 @router.get("/document-types")
 async def get_document_types() -> JSONResponse:
     """
-    Get list of valid document types
+    Get list of valid document types (legacy endpoint for backward compatibility)
     
     Returns:
         {
             "document_types": List[str]
         }
     """
+    # Return all sub-categories from both main categories for backward compatibility
+    all_sub_categories = (
+        verification_service.DOCUMENT_VERIFICATION_SUB_CATEGORIES +
+        verification_service.KYC_DOCUMENTS_SUB_CATEGORIES
+    )
     return JSONResponse(content={
-        "document_types": VALID_DOCUMENT_TYPES
+        "document_types": all_sub_categories,
+        "main_categories": {
+            "Document verification": verification_service.DOCUMENT_VERIFICATION_SUB_CATEGORIES,
+            "KYC Documents": verification_service.KYC_DOCUMENTS_SUB_CATEGORIES
+        }
     })
 
