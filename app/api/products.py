@@ -2,17 +2,24 @@ from typing import List, Optional, Union, Dict, Any
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, Form, Request, Body
 from sqlalchemy.orm import Session
 from pydantic import BaseModel, Field, field_serializer
+from sqlalchemy import func, text
 import json
 import base64
 import io
+import re
 import httpx
 import asyncio
+from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 
 from app.database import get_db, get_sql_server_db
 from app.config import settings
 from app.services.product_service import ProductService
-from app.models.product import HealthInsurancePlanNetwork
+from app.models.product import (
+    HealthInsurancePlanNetwork,
+    HealthInsurancePlanBenefit,
+    HealthInsurancePlanPrice,
+)
 from app.schemas.product import (
     ProductResponse,
     ProductDetailResponse,
@@ -47,6 +54,221 @@ class TOBFileData(BaseModel):
 class ProductsWithRecommendationJSONRequest(BaseModel):
     """JSON request body for products-with-recommendation endpoint"""
     tobFiles: List[TOBFileData]
+
+
+_ANNUAL_LIMIT_KEYWORDS = [
+    "annual limit",
+    "sum insured",
+    "annual maximum",
+    "coverage limit",
+    "policy limit",
+    "yearly limit",
+    "per annum limit",
+    "annual coverage",
+    "maximum benefit",
+    "total sum insured",
+    "aggregate limit",
+    "per policy year",
+    "per person per year",
+    "pppy",
+]
+
+
+def _extract_numeric_value(text: Optional[str]) -> Optional[float]:
+    """Extract numeric value from mixed text like 'AED 1 Million'."""
+    if not text:
+        return None
+
+    normalized = text.upper()
+    for prefix in ("AED", "USD", "EUR"):
+        normalized = normalized.replace(prefix, "")
+    normalized = normalized.replace(",", "").strip()
+
+    match = re.search(r"(\d+(?:\.\d+)?)", normalized)
+    if not match:
+        return None
+
+    try:
+        base_value = float(match.group(1))
+    except ValueError:
+        return None
+
+    if "MILLION" in normalized or re.search(r"\d+(?:\.\d+)?M\b", normalized):
+        return base_value * 1_000_000
+    if "THOUSAND" in normalized or re.search(r"\d+(?:\.\d+)?K\b", normalized):
+        return base_value * 1_000
+    return base_value
+
+
+def _detect_limit_in_plan_benefits(
+    benefits: List[tuple[Optional[str], Optional[int], Optional[float]]],
+    annual_limit_addons: set[int]
+) -> tuple[Optional[float], Optional[str], Optional[int]]:
+    """Find annual-limit value directly in plan benefits or note AddOns candidate."""
+    candidate_addons_id: Optional[int] = None
+
+    for description, addons_id, limit_value in benefits:
+        desc_lower = (description or "").lower()
+        is_keyword_match = any(keyword in desc_lower for keyword in _ANNUAL_LIMIT_KEYWORDS)
+        is_annual_addon = addons_id in annual_limit_addons if addons_id is not None else False
+
+        if not (is_keyword_match or is_annual_addon):
+            continue
+
+        if limit_value is not None and float(limit_value) > 0:
+            limit_float = float(limit_value)
+            readable_text = description or f"{limit_float:,.0f}"
+            return limit_float, readable_text, None
+
+        numeric_value = _extract_numeric_value(description)
+        if numeric_value is not None:
+            readable_text = description or f"{numeric_value:,.0f}"
+            return numeric_value, readable_text, None
+
+        if addons_id and candidate_addons_id is None:
+            candidate_addons_id = addons_id
+
+    return None, None, candidate_addons_id
+
+
+def _resolve_limit_from_addons_rows(
+    rows: List[tuple[int, Optional[float], Optional[str]]]
+) -> Dict[int, tuple[float, Optional[str]]]:
+    """Aggregate best numeric limit value per AddOnsID."""
+    limits: Dict[int, tuple[float, Optional[str]]] = {}
+    for addons_id, limit_value, description in rows:
+        numeric_value: Optional[float] = None
+        if limit_value is not None and float(limit_value) > 0:
+            numeric_value = float(limit_value)
+        else:
+            numeric_value = _extract_numeric_value(description)
+
+        if numeric_value is None:
+            continue
+
+        readable_text = description or f"{numeric_value:,.0f}"
+        current = limits.get(addons_id)
+        if current is None or numeric_value > current:
+            limits[addons_id] = (numeric_value, readable_text)
+    return limits
+
+
+def _identify_annual_limit_addons(sql_server_db: Session, addons_ids: set[int]) -> set[int]:
+    """Detect AddOns IDs that represent annual-limit benefits via category metadata."""
+    if not addons_ids:
+        return set()
+
+    ids_clause = ",".join(str(addon_id) for addon_id in addons_ids if addon_id is not None)
+    if not ids_clause:
+        return set()
+
+    query = text(f"""
+        SELECT a.ID, a.Name, a.Description, v.VariationCategoryName, v.BenefitCategoryName
+        FROM dbo.AddOns a
+        LEFT JOIN dbo.VariationBenefitCategory v ON a.CategoryID = v.ID
+        WHERE a.ID IN ({ids_clause})
+    """)
+
+    rows = sql_server_db.execute(query).fetchall()
+    annual_addons: set[int] = set()
+
+    for row in rows:
+        addon_id = int(row[0])
+        field_values = [
+            row[1],  # Name
+            row[2],  # Description
+            row[3],  # VariationCategoryName
+            row[4],  # BenefitCategoryName
+        ]
+        concatenated = " ".join(value for value in field_values if value)
+        text_lower = concatenated.lower()
+        if any(keyword in text_lower for keyword in _ANNUAL_LIMIT_KEYWORDS):
+            annual_addons.add(addon_id)
+
+    return annual_addons
+
+
+def _get_plan_annual_limits(sql_server_db: Session, plan_ids: List[int]) -> Dict[int, Dict[str, Optional[Union[float, str]]]]:
+    """Build mapping of plan_id -> annual limit (if detected)."""
+    if not plan_ids:
+        return {}
+
+    benefits = sql_server_db.query(
+        HealthInsurancePlanBenefit.HealthInsurancePlanID,
+        HealthInsurancePlanBenefit.Description,
+        HealthInsurancePlanBenefit.AddOnsID,
+        HealthInsurancePlanBenefit.Limit,
+    ).filter(
+        HealthInsurancePlanBenefit.HealthInsurancePlanID.in_(plan_ids),
+        HealthInsurancePlanBenefit.IsArchived == False,
+    ).all()
+
+    benefits_by_plan: dict[int, List[tuple[Optional[str], Optional[int], Optional[float]]]] = defaultdict(list)
+    all_addons_ids: set[int] = set()
+    for plan_id, description, addons_id, limit_value in benefits:
+        benefits_by_plan[int(plan_id)].append((description, addons_id, limit_value))
+        if addons_id:
+            all_addons_ids.add(int(addons_id))
+
+    annual_limit_addons = _identify_annual_limit_addons(sql_server_db, all_addons_ids)
+
+    plan_limits: Dict[int, Dict[str, Optional[Union[float, str]]]] = {}
+    pending_addons: Dict[int, int] = {}
+
+    for plan_id, plan_benefits in benefits_by_plan.items():
+        limit_value, limit_text, candidate_addons = _detect_limit_in_plan_benefits(plan_benefits, annual_limit_addons)
+        if limit_value is not None:
+            plan_limits[plan_id] = {"value": limit_value, "text": limit_text}
+        elif candidate_addons is not None:
+            pending_addons[plan_id] = candidate_addons
+
+    if not pending_addons:
+        return plan_limits
+
+    candidate_addons_ids = list(set(pending_addons.values()))
+    addons_rows = sql_server_db.query(
+        HealthInsurancePlanBenefit.AddOnsID,
+        HealthInsurancePlanBenefit.Limit,
+        HealthInsurancePlanBenefit.Description,
+    ).filter(
+        HealthInsurancePlanBenefit.AddOnsID.in_(candidate_addons_ids),
+        HealthInsurancePlanBenefit.IsArchived == False,
+    ).all()
+
+    addons_limits = _resolve_limit_from_addons_rows(addons_rows)
+
+    for plan_id, addons_id in pending_addons.items():
+        limit_data = addons_limits.get(addons_id)
+        if limit_data is not None:
+            limit_value, limit_text = limit_data
+            plan_limits[plan_id] = {"value": limit_value, "text": limit_text}
+
+    return plan_limits
+
+
+def _get_plan_min_prices(sql_server_db: Session, plan_ids: List[int]) -> Dict[int, float]:
+    """Build mapping of plan_id -> minimum available premium."""
+    if not plan_ids:
+        return {}
+
+    price_rows = (
+        sql_server_db.query(
+            HealthInsurancePlanPrice.HealthInsurancePlanID,
+            func.min(HealthInsurancePlanPrice.Amount),
+        )
+        .filter(
+            HealthInsurancePlanPrice.HealthInsurancePlanID.in_(plan_ids),
+            HealthInsurancePlanPrice.IsArchived == False,
+        )
+        .group_by(HealthInsurancePlanPrice.HealthInsurancePlanID)
+        .all()
+    )
+
+    return {
+        int(plan_id): float(amount)
+        for plan_id, amount in price_rows
+        if amount is not None
+    }
 
 
 @router.get("/products", response_model=List[ProductResponse])
@@ -1413,6 +1635,9 @@ async def recommend_plans_by_category(
       - recommendation_reason: Explanation for recommendation
       - product_id: Product ID that contains this plan
       - product_name: Product name
+      - starting_price: Lowest available premium captured in SQL Server pricing table
+      - annual_limit: Inferred annual coverage limit (numeric value)
+      - annual_limit_text: Human-readable annual limit string (e.g., "USD 10,000,000")
     """
     # Detect content type and handle JSON vs multipart/form-data
     content_type = request.headers.get("content-type", "").lower()
@@ -1772,6 +1997,10 @@ async def recommend_plans_by_category(
             total_recommendations=0
         )
     
+    plan_ids = [plan.ID for plan in all_plans]
+    plan_min_prices = _get_plan_min_prices(sql_server_db, plan_ids)
+    plan_annual_limits = _get_plan_annual_limits(sql_server_db, plan_ids)
+    
     print(f"DEBUG: Found {len(all_plans)} plans for network ID '{network_id}'" + (f" and product '{product_name}'" if product_id else "") + (f" with location filter '{location}'" if location else ""))
     
     # Step 2: Pre-cache plan details and product info (OPTIMIZATION: Bulk load instead of per-plan queries)
@@ -1790,10 +2019,17 @@ async def recommend_plans_by_category(
         if hasattr(plan, 'HealthInsuranceProductID'):
             plan_product = products_dict.get(plan.HealthInsuranceProductID)
         
+        limit_info = plan_annual_limits.get(plan.ID)
+        annual_limit_value = limit_info.get("value") if limit_info else None
+        annual_limit_text = limit_info.get("text") if limit_info else None
+        
         plan_cache[plan.ID] = {
             "plan": plan,
             "product": plan_product,
-            "plan_name": plan.Name
+            "plan_name": plan.Name,
+            "starting_price": plan_min_prices.get(plan.ID),
+            "annual_limit": annual_limit_value,
+            "annual_limit_text": annual_limit_text,
         }
     
     # Step 3: Generate recommendations using LLM matching service
@@ -1803,8 +2039,8 @@ async def recommend_plans_by_category(
     matching_threshold = getattr(settings, 'BENEFIT_MATCHING_THRESHOLD', 0.1)
     
     # OPTIMIZATION: Further reduce limit_plans for faster processing
-    # Most relevant plans will be in top 10-15 anyway
-    limit_plans_for_llm = 15 if product_id else 20  # Much fewer plans for faster LLM processing
+    # Most relevant plans will be in top 8-10 anyway
+    limit_plans_for_llm = 10 if product_id else 12  # Reduced for faster processing
     
     # Store similarity scores per plan per category
     plan_scores_by_category = {}  # {category: {plan_id: {score, reason}}}
@@ -1913,21 +2149,35 @@ async def recommend_plans_by_category(
                         "similarity_score": similarity_score,
                         "recommendation_reason": recommendation_reason,
                         "product_id": plan_product.ID,
-                        "product_name": plan_product.Name
+                        "product_name": plan_product.Name,
+                        "starting_price": cached_plan.get("starting_price"),
+                        "annual_limit": cached_plan.get("annual_limit"),
+                        "annual_limit_text": cached_plan.get("annual_limit_text"),
                     })
         
-        # Find the highest score among all plans
+        # Find the best plan: prioritize similarity score, then annual limit (higher is better), then lower price
         if plans_with_scores:
             highest_score = max(p["similarity_score"] for p in plans_with_scores)
             
-            # Find the FIRST plan with the highest score (in case of ties)
-            best_plan_id = None
-            for plan_data in plans_with_scores:
-                if plan_data["similarity_score"] == highest_score:
-                    best_plan_id = plan_data["plan_id"]
-                    break  # Take the first one with highest score
+            # Find all plans with the highest score
+            top_scoring_plans = [
+                p for p in plans_with_scores 
+                if p["similarity_score"] == highest_score
+            ]
             
-            print(f"DEBUG: Category '{category}' - Best plan ID: {best_plan_id}, Best score: {highest_score}")
+            # Among top-scoring plans, prioritize:
+            # 1. Higher annual limit (better coverage)
+            # 2. Lower starting price (better value)
+            best_plan = max(
+                top_scoring_plans,
+                key=lambda p: (
+                    p.get("annual_limit") or 0,  # Higher annual limit is better
+                    -(p.get("starting_price") or float('inf'))  # Lower price is better (negative for descending)
+                )
+            )
+            best_plan_id = best_plan["plan_id"]
+            
+            print(f"DEBUG: Category '{category}' - Best plan ID: {best_plan_id}, Best score: {highest_score}, Annual limit: {best_plan.get('annual_limit')}, Price: {best_plan.get('starting_price')}")
             
             # Build recommendations, marking only the best plan as AI recommended
             for plan_data in plans_with_scores:
@@ -1941,6 +2191,9 @@ async def recommend_plans_by_category(
                     recommendation_reason=plan_data["recommendation_reason"],
                     product_id=plan_data["product_id"],
                     product_name=plan_data["product_name"],
+                    starting_price=plan_data.get("starting_price"),
+                    annual_limit=plan_data.get("annual_limit"),
+                    annual_limit_text=plan_data.get("annual_limit_text"),
                     is_ai_recommended=is_ai_recommended
                 ))
     
@@ -1952,11 +2205,18 @@ async def recommend_plans_by_category(
             recommendations_by_category[rec.category] = []
         recommendations_by_category[rec.category].append(rec)
     
-    # Sort each category's recommendations by score
+    # Sort each category's recommendations by: score (desc), annual_limit (desc), price (asc)
     sorted_recommendations = []
     for category in sorted(recommendations_by_category.keys()):
         category_recs = recommendations_by_category[category]
-        category_recs.sort(key=lambda x: x.similarity_score, reverse=True)
+        category_recs.sort(
+            key=lambda x: (
+                x.similarity_score,  # Higher is better
+                x.annual_limit or 0,  # Higher annual limit is better
+                -(x.starting_price or float('inf'))  # Lower price is better (negative for descending)
+            ),
+            reverse=True
+        )
         sorted_recommendations.extend(category_recs)
     
     return PlanRecommendationsResponse(

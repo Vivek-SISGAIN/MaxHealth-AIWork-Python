@@ -34,33 +34,15 @@ class LLMRecommendationService:
         if llm_provider == 'openai':
             try:
                 import openai
+                import httpx
                 api_key = getattr(settings, 'OPENAI_API_KEY', None)
                 if not api_key:
                     print("Warning: OPENAI_API_KEY not set. LLM service will not be available.")
                     return None
                 
-                # Initialize OpenAI client with explicit error handling
-                try:
-                    # Try to create client without any proxy configuration
-                    client = openai.OpenAI(api_key=api_key)
-                    return client
-                except TypeError as e:
-                    if 'proxies' in str(e):
-                        # Handle proxy-related initialization error
-                        # This can happen due to httpx/OpenAI version compatibility
-                        print(f"Warning: OpenAI client initialization issue (proxy compatibility): {e}")
-                        print("Attempting to initialize with explicit http_client configuration...")
-                        try:
-                            import httpx
-                            # Create httpx client without proxies
-                            http_client = httpx.Client()
-                            client = openai.OpenAI(api_key=api_key, http_client=http_client)
-                            return client
-                        except Exception as e2:
-                            print(f"Warning: Failed to initialize OpenAI client with custom http_client: {e2}")
-                            return None
-                    else:
-                        raise
+                http_client = httpx.Client()
+                client = openai.OpenAI(api_key=api_key, http_client=http_client)
+                return client
             except ImportError:
                 print("Warning: OpenAI not installed. Install with: pip install openai")
                 return None

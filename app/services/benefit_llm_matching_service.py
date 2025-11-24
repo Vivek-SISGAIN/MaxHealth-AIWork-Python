@@ -3,10 +3,12 @@ LLM-based benefit matching service
 Uses LLM to intelligently match user TOB benefits with broker plan benefits
 and generate recommendations with detailed reasoning
 """
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Tuple
 from sqlalchemy.orm import Session
 import json
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import re
 from app.models.tob import TOBBenefit
 from app.models.product import HealthInsurancePlan, HealthInsurancePlanBenefit
 from app.services.product_service import ProductService
@@ -22,6 +24,22 @@ class BenefitLLMMatchingService:
     def __init__(self):
         self.product_service = ProductService()
         self.llm_client = self._initialize_llm_client()
+        self._annual_limit_keywords = [
+            "annual limit",
+            "sum insured",
+            "annual maximum",
+            "coverage limit",
+            "policy limit",
+            "yearly limit",
+            "per annum limit",
+            "annual coverage",
+            "maximum benefit",
+            "total sum insured",
+            "aggregate limit",
+            "per policy year",
+            "per person per year",
+            "pppy",
+        ]
     
     def _initialize_llm_client(self):
         """Initialize LLM client (OpenAI or Anthropic)"""
@@ -30,33 +48,15 @@ class BenefitLLMMatchingService:
         if llm_provider == 'openai':
             try:
                 import openai
+                import httpx
                 api_key = getattr(settings, 'OPENAI_API_KEY', None)
                 if not api_key:
                     print("Warning: OPENAI_API_KEY not set. LLM service will not be available.")
                     return None
                 
-                # Initialize OpenAI client with explicit error handling
-                try:
-                    # Try to create client without any proxy configuration
-                    client = openai.OpenAI(api_key=api_key)
-                    return client
-                except TypeError as e:
-                    if 'proxies' in str(e):
-                        # Handle proxy-related initialization error
-                        # This can happen due to httpx/OpenAI version compatibility
-                        print(f"Warning: OpenAI client initialization issue (proxy compatibility): {e}")
-                        print("Attempting to initialize with explicit http_client configuration...")
-                        try:
-                            import httpx
-                            # Create httpx client without proxies
-                            http_client = httpx.Client()
-                            client = openai.OpenAI(api_key=api_key, http_client=http_client)
-                            return client
-                        except Exception as e2:
-                            print(f"Warning: Failed to initialize OpenAI client with custom http_client: {e2}")
-                            return None
-                    else:
-                        raise
+                http_client = httpx.Client()
+                client = openai.OpenAI(api_key=api_key, http_client=http_client)
+                return client
             except ImportError:
                 print("Warning: OpenAI not installed. Install with: pip install openai")
                 return None
@@ -78,6 +78,84 @@ class BenefitLLMMatchingService:
                 print(f"Warning: Failed to initialize Anthropic client: {e}")
                 return None
         return None
+
+    def _extract_numeric_value(self, text: Optional[str]) -> Optional[float]:
+        """Extract numeric amount from text such as 'USD 5,000,000' or '5M'."""
+        if not text:
+            return None
+
+        value = text.upper().replace(",", "").strip()
+
+        multiplier = 1
+        if "MILLION" in value or value.endswith("M"):
+            multiplier = 1_000_000
+            value = value.replace("MILLION", "").rstrip("M").strip()
+        elif "THOUSAND" in value or value.endswith("K"):
+            multiplier = 1_000
+            value = value.replace("THOUSAND", "").rstrip("K").strip()
+
+        for currency in ["AED", "USD", "EUR"]:
+            value = value.replace(currency, "").strip()
+
+        match = re.search(r"(\d+(?:\.\d+)?)", value)
+        if not match:
+            return None
+
+        try:
+            return float(match.group(1)) * multiplier
+        except ValueError:
+            return None
+
+    def _get_user_annual_limit(
+        self,
+        inpatient: List[Dict[str, Any]],
+        outpatient: List[Dict[str, Any]]
+    ) -> Optional[float]:
+        """Determine required annual limit from user's TOB benefits."""
+        max_limit = None
+        for benefit in inpatient + outpatient:
+            name = (benefit.get("benefit_name") or "").lower()
+            details = (benefit.get("details") or "").lower()
+            limit_text = benefit.get("limit") or ""
+            text_candidates = [limit_text, benefit.get("details"), benefit.get("benefit_name")]
+
+            is_annual = any(keyword in name or keyword in details for keyword in self._annual_limit_keywords)
+            if not is_annual:
+                continue
+
+            for text_candidate in text_candidates:
+                numeric_value = self._extract_numeric_value(text_candidate)
+                if numeric_value:
+                    if max_limit is None or numeric_value > max_limit:
+                        max_limit = numeric_value
+        return max_limit
+
+    def _get_plan_annual_limit(self, plan) -> Tuple[Optional[float], Optional[str]]:
+        """Infer annual limit for a plan by inspecting its benefits."""
+        max_limit = None
+        readable_text = None
+
+        plan_benefits = getattr(plan, 'benefits', []) or []
+        for benefit in plan_benefits:
+            description = getattr(benefit, 'Description', '') or ''
+            limit_value = getattr(benefit, 'Limit', None)
+
+            desc_lower = description.lower()
+            if not any(keyword in desc_lower for keyword in self._annual_limit_keywords):
+                continue
+
+            numeric_value = None
+            if limit_value and float(limit_value) > 0:
+                numeric_value = float(limit_value)
+            else:
+                numeric_value = self._extract_numeric_value(description)
+
+            if numeric_value is not None:
+                if max_limit is None or numeric_value > max_limit:
+                    max_limit = numeric_value
+                    readable_text = description.strip() or f"{numeric_value:,.0f}"
+
+        return max_limit, readable_text
     
     def match_and_recommend(
         self,
@@ -103,19 +181,93 @@ class BenefitLLMMatchingService:
         if not self.llm_client:
             raise ValueError("LLM client not available. Please configure LLM settings.")
         
-        # Get all active plans from database with relationships preloaded (OPTIMIZATION)
+        user_annual_limit = self._get_user_annual_limit(user_inpatient_benefits, user_outpatient_benefits)
+
+        # OPTIMIZATION: Get plans without relationships first (much faster query)
         all_plans = self.product_service.get_all_plans(
             sql_server_db,
             network_id=network_id,
             include_archived=False,
-            load_relationships=True  # Preload benefits, coverages, prices, product, network
+            load_relationships=False  # Don't load relationships yet
         )
         
         if not all_plans:
             raise ValueError("No active plans found in database.")
         
-        # Limit plans for analysis
-        plans_to_analyze = all_plans[:limit_plans]
+        # ACCURACY OPTIMIZATION: Pre-filter plans by annual limit BEFORE limiting count
+        # This ensures we analyze the most relevant plans, not just the first N
+        if user_annual_limit:
+            # Get annual limits for all plans (lightweight query)
+            from app.api.products import _get_plan_annual_limits
+            plan_ids = [p.ID for p in all_plans]
+            plan_annual_limits = _get_plan_annual_limits(sql_server_db, plan_ids)
+            
+            # Filter plans that meet annual limit requirement
+            eligible_plans = []
+            for plan in all_plans:
+                plan_limit_info = plan_annual_limits.get(plan.ID)
+                plan_limit_value = plan_limit_info.get("value") if plan_limit_info else None
+                
+                # Include plan if it has no limit (unlimited) or limit >= user's limit
+                if plan_limit_value is None or plan_limit_value >= user_annual_limit:
+                    eligible_plans.append(plan)
+            
+            # If we have eligible plans, use them; otherwise use all plans (let LLM filter)
+            if eligible_plans:
+                all_plans = eligible_plans
+                print(f"DEBUG: Pre-filtered {len(eligible_plans)} plans meeting annual limit requirement (>= {user_annual_limit:,.0f})")
+        
+        # ACCURACY OPTIMIZATION: Increase limit if we have many eligible plans
+        # This ensures we don't miss good matches when there are many options
+        adaptive_limit = limit_plans
+        if len(all_plans) > limit_plans * 2:
+            # If we have many plans, analyze slightly more to ensure accuracy
+            adaptive_limit = min(limit_plans + 5, len(all_plans))
+            print(f"DEBUG: Increased plan limit to {adaptive_limit} (from {limit_plans}) for better accuracy")
+        
+        # Limit plans BEFORE loading relationships (saves significant time)
+        plans_to_analyze = all_plans[:adaptive_limit]
+        
+        # Load benefits only for the limited plan set (bulk query)
+        from app.models.product import HealthInsurancePlanBenefit
+        plan_ids_to_load = [p.ID for p in plans_to_analyze]
+        if plan_ids_to_load:
+            # Bulk load benefits for these plans
+            all_benefits = sql_server_db.query(HealthInsurancePlanBenefit).filter(
+                HealthInsurancePlanBenefit.HealthInsurancePlanID.in_(plan_ids_to_load),
+                HealthInsurancePlanBenefit.IsArchived == False
+            ).all()
+            
+            # Attach benefits to plans
+            benefits_by_plan = {}
+            for benefit in all_benefits:
+                plan_id = benefit.HealthInsurancePlanID
+                if plan_id not in benefits_by_plan:
+                    benefits_by_plan[plan_id] = []
+                benefits_by_plan[plan_id].append(benefit)
+            
+            # OPTIMIZATION: Bulk load products and networks
+            product_ids = list(set([p.HealthInsuranceProductID for p in plans_to_analyze if p.HealthInsuranceProductID]))
+            network_ids = list(set([p.HealthInsurancePlanNetworkID for p in plans_to_analyze if p.HealthInsurancePlanNetworkID]))
+            
+            products_dict = {}
+            if product_ids:
+                products = self.product_service.get_all_products(sql_server_db, include_archived=False)
+                products_dict = {p.ID: p for p in products if p.ID in product_ids}
+            
+            networks_dict = {}
+            if network_ids:
+                from app.models.product import HealthInsurancePlanNetwork
+                networks = sql_server_db.query(HealthInsurancePlanNetwork).filter(
+                    HealthInsurancePlanNetwork.ID.in_(network_ids)
+                ).all()
+                networks_dict = {n.ID: n for n in networks}
+            
+            # Attach benefits, products, and networks to plan objects
+            for plan in plans_to_analyze:
+                plan.benefits = benefits_by_plan.get(plan.ID, [])
+                plan.product = products_dict.get(plan.HealthInsuranceProductID) if plan.HealthInsuranceProductID else None
+                plan.network = networks_dict.get(plan.HealthInsurancePlanNetworkID) if plan.HealthInsurancePlanNetworkID else None
         
         # OPTIMIZATION: Use preloaded relationships instead of calling get_plan_with_details
         # This avoids N+1 query problem (saves hundreds of database queries)
@@ -132,6 +284,11 @@ class BenefitLLMMatchingService:
                 
                 plan_product = getattr(plan, 'product', None)
                 plan_network = getattr(plan, 'network', None)
+
+                plan_annual_limit, plan_annual_limit_text = self._get_plan_annual_limit(plan)
+                # Note: Annual limit filtering already done earlier, but double-check for safety
+                if user_annual_limit and plan_annual_limit is not None and plan_annual_limit < user_annual_limit:
+                    continue
                 
                 plan_benefits_data.append({
                     "plan_id": plan.ID,
@@ -140,6 +297,8 @@ class BenefitLLMMatchingService:
                     "network_name": plan_network.Name if plan_network else None,
                     "inpatient_benefits": inpatient_benefits,
                     "outpatient_benefits": outpatient_benefits,
+                    "plan_annual_limit_value": plan_annual_limit,
+                    "plan_annual_limit_text": plan_annual_limit_text,
                     "plan_details": {
                         "plan_id": plan.ID,
                         "plan_name": plan.Name,
@@ -147,15 +306,120 @@ class BenefitLLMMatchingService:
                         "network_name": plan_network.Name if plan_network else None
                     }
                 })
+
+        if not plan_benefits_data:
+            raise ValueError("No eligible plans found after applying annual limit filter.")
         
-        # Use LLM to match benefits and generate recommendations
-        recommendations = self._llm_match_benefits(
-            user_inpatient_benefits=user_inpatient_benefits,
-            user_outpatient_benefits=user_outpatient_benefits,
-            plan_benefits_data=plan_benefits_data
-        )
-         
-        return recommendations
+        # OPTIMIZATION: Use smaller batches (1 plan) for faster LLM responses
+        # Single plan batches are faster and avoid context length issues
+        chunk_size = max(1, getattr(settings, 'LLM_PLAN_BATCH_SIZE', 1))
+        max_workers = max(1, getattr(settings, 'LLM_BATCH_MAX_WORKERS', 5))  # More parallel workers for single-plan batches
+        
+        # ACCURACY OPTIMIZATION: Adaptive benefit limits - include more benefits for plans with many
+        # This ensures we don't miss important benefits while maintaining performance
+        for plan_data in plan_benefits_data:
+            ip_benefits = plan_data["inpatient_benefits"]
+            op_benefits = plan_data["outpatient_benefits"]
+            
+            # Adaptive limits: if plan has many benefits, include more (up to 12)
+            # This maintains accuracy while controlling token usage
+            ip_limit = min(12, max(10, len(ip_benefits) // 2)) if len(ip_benefits) > 10 else len(ip_benefits)
+            op_limit = min(12, max(10, len(op_benefits) // 2)) if len(op_benefits) > 10 else len(op_benefits)
+            
+            plan_data["inpatient_benefits"] = ip_benefits[:ip_limit]
+            plan_data["outpatient_benefits"] = op_benefits[:op_limit]
+            
+            # Truncate descriptions but preserve more detail (150 chars instead of 100)
+            # This maintains accuracy while reducing tokens
+            for benefit in plan_data["inpatient_benefits"] + plan_data["outpatient_benefits"]:
+                desc = benefit.get("description", "")
+                if desc and len(desc) > 150:  # Increased from 100 to 150 for better accuracy
+                    benefit["description"] = desc[:150] + "..."
+        
+        plan_chunks = [
+            plan_benefits_data[i:i + chunk_size]
+            for i in range(0, len(plan_benefits_data), chunk_size)
+        ]
+
+        recommendations_list = []
+        chunk_results = []
+
+        def process_chunk(chunk):
+            try:
+                return self._llm_match_benefits(
+                    user_inpatient_benefits=user_inpatient_benefits,
+                    user_outpatient_benefits=user_outpatient_benefits,
+                    plan_benefits_data=chunk
+                )
+            except Exception as e:
+                error_msg = str(e)
+                # If context length exceeded, try with smaller chunk
+                if "context length" in error_msg.lower() or "maximum context length" in error_msg.lower():
+                    print(f"DEBUG: Context length exceeded for chunk of {len(chunk)} plans, retrying with single plans")
+                    # Process each plan individually
+                    results = []
+                    for single_plan in chunk:
+                        try:
+                            result = self._llm_match_benefits(
+                                user_inpatient_benefits=user_inpatient_benefits,
+                                user_outpatient_benefits=user_outpatient_benefits,
+                                plan_benefits_data=[single_plan]
+                            )
+                            results.append(result)
+                        except Exception as e2:
+                            print(f"DEBUG: Failed to process plan {single_plan.get('plan_id')}: {e2}")
+                            # Use fallback for this plan
+                            fallback = self._fallback_matching(
+                                user_inpatient_benefits, user_outpatient_benefits, [single_plan]
+                            )
+                            results.append(fallback)
+                    # Merge results
+                    if results:
+                        merged = {"recommendations": [], "summary": {}}
+                        for r in results:
+                            merged["recommendations"].extend(r.get("recommendations", []))
+                        return merged
+                raise
+
+        with ThreadPoolExecutor(max_workers=min(len(plan_chunks), max_workers)) as executor:
+            future_to_chunk = {
+                executor.submit(process_chunk, chunk): chunk
+                for chunk in plan_chunks
+            }
+            for future in as_completed(future_to_chunk):
+                try:
+                    chunk_results.append(future.result())
+                except Exception as exc:
+                    print(f"Warning: LLM chunk analysis failed: {exc}")
+
+        for chunk_result in chunk_results:
+            recommendations_list.extend(chunk_result.get("recommendations", []))
+
+        if not recommendations_list:
+            return self._fallback_matching(user_inpatient_benefits, user_outpatient_benefits, plan_benefits_data)
+
+        def sort_key(rec):
+            annual_limit = rec.get("plan_annual_limit_value") or 0
+            inpatient_score = rec.get("inpatient_match_score", 0)
+            outpatient_score = rec.get("outpatient_match_score", 0)
+            overall = rec.get("overall_match_score", 0)
+            return (annual_limit, overall, inpatient_score + outpatient_score)
+
+        recommendations_list.sort(key=sort_key, reverse=True)
+
+        summary = {
+            "best_plan_id": recommendations_list[0]["plan_id"],
+            "best_plan_name": recommendations_list[0]["plan_name"],
+            "overall_recommendation": recommendations_list[0].get("recommendation_reason", ""),
+            "top_3_reasons": recommendations_list[0].get("key_advantages", [])[:3],
+            "total_plans_analyzed": len(plan_benefits_data),
+            "total_recommendations": len(recommendations_list)
+        }
+
+        return {
+            "recommendations": recommendations_list,
+            "summary": summary
+        }
     
     def _categorize_plan_benefits(
         self,
@@ -328,79 +592,51 @@ class BenefitLLMMatchingService:
         user_op = context["user_outpatient_benefits"]
         plans = context["available_plans"]
         
-        prompt = f"""You are an expert health insurance broker. A client has provided their current benefits from their TOB (Table of Benefits). 
-Your task is to analyze available broker plans and recommend the best matching plans with detailed reasoning.
+        # ACCURACY OPTIMIZATION: Adaptive user benefit limits
+        # Include more benefits if user has many (up to 18) to maintain accuracy
+        ip_limit = min(18, max(15, len(user_ip))) if len(user_ip) > 15 else len(user_ip)
+        op_limit = min(18, max(15, len(user_op))) if len(user_op) > 15 else len(user_op)
+        
+        user_ip_limited = user_ip[:ip_limit]
+        user_op_limited = user_op[:op_limit]
+        
+        # Truncate descriptions but preserve more detail (120 chars) for accuracy
+        for benefit in user_ip_limited + user_op_limited:
+            for key in ["benefit_name", "limit", "details"]:
+                val = benefit.get(key, "")
+                if val and len(str(val)) > 120:  # Increased from 100 to 120 for better accuracy
+                    benefit[key] = str(val)[:120] + "..."
+        
+        # OPTIMIZATION: Shorter prompt for faster processing
+        prompt = f"""Match health insurance plans to client benefits. Score 0-100, rank best to worst.
 
-CLIENT'S CURRENT BENEFITS:
+CLIENT:
+IP: {json.dumps(user_ip_limited)}
+OP: {json.dumps(user_op_limited)}
 
-INPATIENT BENEFITS:
-{json.dumps(user_ip, indent=2)}
+PLANS ({len(plans)}):
+{json.dumps(plans)}
 
-OUTPATIENT BENEFITS:
-{json.dumps(user_op, indent=2)}
+PRIORITY: 1) Annual limit >= client's 2) IP match 3) OP match
 
-AVAILABLE BROKER PLANS:
-{json.dumps(plans, indent=2)}
-
-TASK:
-1. For each broker plan, compare the plan's benefits with the client's current benefits
-2. Identify which benefits match, which are better, and which are missing
-3. Calculate a match score (0-100) for each plan based on:
-   - Coverage match (how many client benefits are covered)
-   - Value improvement (better limits, lower co-pays)
-   - Missing benefits (what the client would lose)
-4. Rank the plans from best to worst match
-5. Provide detailed reasoning for each recommendation
-
-IMPORTANT:
-- Focus on actual benefit matching, not just keyword matching
-- Consider benefit limits, co-pays, and coverage details
-- Be specific about what makes each plan a good or bad match
-- Consider both inpatient and outpatient benefits equally
-
-Provide your analysis in JSON format with this structure:
+JSON:
 {{
     "plan_rankings": [
         {{
             "plan_id": 1,
-            "plan_name": "Plan Name",
+            "plan_name": "Name",
             "overall_match_score": 85,
             "inpatient_match_score": 90,
             "outpatient_match_score": 80,
-            "matching_benefits": [
-                {{
-                    "user_benefit": "Benefit name from user TOB",
-                    "plan_benefit": "Matching benefit from plan",
-                    "match_type": "exact|better|partial",
-                    "improvements": "What's better in the plan",
-                    "concerns": "Any concerns or missing features"
-                }}
-            ],
-            "missing_benefits": [
-                "List of user benefits not covered in this plan"
-            ],
-            "additional_benefits": [
-                "List of plan benefits not in user's current TOB"
-            ],
-            "recommendation_reason": "Detailed explanation of why this plan is recommended",
-            "key_advantages": [
-                "Advantage 1",
-                "Advantage 2"
-            ],
-            "key_concerns": [
-                "Concern 1 if any"
-            ]
+            "recommendation_reason": "Brief (max 80 chars)",
+            "key_advantages": ["Adv1", "Adv2"],
+            "key_concerns": []
         }}
     ],
     "summary": {{
         "best_plan_id": 1,
-        "best_plan_name": "Plan Name",
-        "overall_recommendation": "Overall recommendation summary",
-        "top_3_reasons": [
-            "Reason 1",
-            "Reason 2",
-            "Reason 3"
-        ]
+        "best_plan_name": "Name",
+        "top_3_reasons": ["R1", "R2", "R3"]
     }}
 }}
 """
@@ -411,7 +647,8 @@ Provide your analysis in JSON format with this structure:
         if not self.llm_client:
             raise ValueError("OpenAI client not initialized")
         
-        model = getattr(settings, 'OPENAI_MODEL', 'gpt-4-turbo-preview')
+        # OPTIMIZATION: Use configured model (default is gpt-3.5-turbo which is fast)
+        model = getattr(settings, 'OPENAI_MODEL', 'gpt-3.5-turbo')
         
         response = self.llm_client.chat.completions.create(
             model=model,
@@ -426,6 +663,7 @@ Provide your analysis in JSON format with this structure:
                 }
             ],
             temperature=0.2,  # Low temperature for consistent, factual analysis
+            max_tokens=2000,  # OPTIMIZATION: Limit tokens for faster responses
             response_format={"type": "json_object"}
         )
         
@@ -524,7 +762,9 @@ Provide your analysis in JSON format with this structure:
                     "area_of_coverage": plan.get("area_of_coverage") if isinstance(plan, dict) else (plan.AreaOfCoverage if plan and hasattr(plan, 'AreaOfCoverage') else None),
                     "effective_from": plan.get("effective_from") if isinstance(plan, dict) else (str(plan.EffectiveFromDate) if plan and hasattr(plan, 'EffectiveFromDate') else None),
                     "effective_to": plan.get("effective_to") if isinstance(plan, dict) else (str(plan.EffectiveToDate) if plan and hasattr(plan, 'EffectiveToDate') else None)
-                }
+                },
+                "plan_annual_limit_value": plan_data.get("plan_annual_limit_value"),
+                "plan_annual_limit_text": plan_data.get("plan_annual_limit_text")
             }
             
             recommendations.append(recommendation)

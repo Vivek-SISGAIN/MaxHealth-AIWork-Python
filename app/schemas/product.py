@@ -203,6 +203,9 @@ class PlanRecommendationByCategoryResponse(BaseModel):
     recommendation_reason: Optional[str] = None
     product_id: Optional[int] = None
     product_name: Optional[str] = None
+    starting_price: Optional[float] = Field(default=None, description="Lowest available premium for this plan")
+    annual_limit: Optional[float] = Field(default=None, description="Detected annual coverage limit for this plan")
+    annual_limit_text: Optional[str] = Field(default=None, description="Human-readable annual limit with currency/unit")
     is_ai_recommended: bool = Field(default=False, description="True if this is the AI-recommended plan (best match) for this category")
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
