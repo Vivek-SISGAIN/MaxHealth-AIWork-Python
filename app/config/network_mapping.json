@@ -1,0 +1,103 @@
+{
+    "claim_handler_map": {
+      "NAS": "MaxHealth - NAS",
+      "NEURON": "MaxHealth - Neuron",
+      "MEDNET": "MaxHealth - Mednet"
+    },
+  
+    "tiers_maxhealth": {
+      "MaxHealth - NAS": {
+        "1": "CN",
+        "2": "GN",
+        "3": "-",
+        "4": "RN",
+        "5": "SRN"
+      },
+      "MaxHealth - Neuron": {
+        "1": "CN",
+        "2": "GN+",
+        "3": "-",
+        "4": "GN",
+        "5": "RN"
+      },
+      "MaxHealth - Mednet": {
+        "1": "Gold",
+        "2": "Silver Premium",
+        "3": "Silver Classic",
+        "4": "Green",
+        "5": "Emerald"
+      }
+    },
+  
+    "network_keywords_to_tier": {
+      "premium": 1,
+      "premium+": 1,
+      "premium plus": 1,
+      "premium plus - cn": 1,
+      "exclusive": 1,
+      "exclusive 1": 1,
+      "executive": 1,
+      "platinum": 1,
+      "n1": 1,
+      "cn": 1,
+      "diamond": 1,
+      "comprehensive": 1,
+      "comprehensive+": 1,
+      "comprehensive plus": 1,
+      "comprehensive 2": 1,
+      "comprehensive 3": 1,
+      "comprehensive 2 & 3": 1,
+      "smartcare 1": 1,
+      "gold": 1,
+      "royal": 1,
+      "elite": 1,
+      "farid gn1": 1,
+      "star plus": 1,
+      "star": 1,
+      "axa 1": 1,
+      "axa 2": 1,
+      "al aman 3": 1,
+      "standard": 1,
+      "standard 2": 1,
+      "amber": 1,
+      "general": 1,
+      "hn exclusive": 1,
+      "hn premier": 1,
+  
+      "gn+": 2,
+      "edge": 2,
+      "n2": 2,
+      "advantage": 2,
+      "silver premium": 2,
+      "amber": 2,
+      "amber+": 2,
+      "general": 2,
+      "general plus": 2,
+      "neuron general": 2,
+      "neuron general plus": 2,
+      "smartcare 2": 2,
+  
+      "standard": 3,
+      "signature": 3,
+      "rne": 3,
+      "rn": 3,
+      "axa 3": 3,
+      "silver classic": 3,
+      "limited": 3,
+      "smartcare 3": 3,
+  
+      "basic": 4,
+      "rn2": 4,
+      "n3": 4,
+      "essential": 4,
+      "restricted": 4,
+  
+      "advance": 5,
+      "primary": 5,
+      "rn3": 5,
+      "n4": 5,
+      "pearl": 5,
+      "emerald": 5
+    }
+  }
+  

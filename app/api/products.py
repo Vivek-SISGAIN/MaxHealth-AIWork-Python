@@ -11,11 +11,15 @@ import httpx
 import asyncio
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, date
 
 from app.database import get_db, get_sql_server_db
 from app.config import settings
 from app.services.product_service import ProductService
+from app.services.network_mapping_service import NetworkMappingService
+from app.services.network_tier_mapping_service import NetworkTierMappingService
 from app.models.product import (
+    HealthInsurancePlan,
     HealthInsurancePlanNetwork,
     HealthInsurancePlanBenefit,
     HealthInsurancePlanPrice,
@@ -49,11 +53,23 @@ class TOBFileData(BaseModel):
     category: str  # Category: A, B, C, etc.
     gender: Optional[str] = "male"  # Gender: 'male' or 'female' - determines which benefits to extract for this TOB
     base64_data: Optional[str] = None  # Base64 encoded file content (alternative to preview)
+    local_network: Optional[str] = None  # Optional local network tier override per TOB/category
 
 
 class ProductsWithRecommendationJSONRequest(BaseModel):
     """JSON request body for products-with-recommendation endpoint"""
     tobFiles: List[TOBFileData]
+
+
+class ExternalPlanRequest(BaseModel):
+    """Request model for external plan-based recommendations"""
+    claim_handler_id: Optional[int] = Field(default=1, description="Claim handler/network ID to pass to external API (NetworkID). Defaults to 1 (MEDNET) if not provided.")
+    product_id: int = Field(..., description="Product ID to pass to external API (ProductID)")
+    target_group_category: str = Field(..., description="Target group category (e.g., 'SME Group: 10 members (minimum of 3 employees) up to 300 members')")
+    categories: Optional[Union[str, List[str]]] = Field(default=None, description="Category or list of categories (e.g., 'A' or ['A', 'B', 'C']). If not provided, will be derived from category_local_networks keys.")
+    local_network: Optional[str] = Field(default=None, description="Default local network tier (e.g., 'Amber', 'Gold', 'Silver Premium'). Required if category_local_networks is not provided.")
+    category_local_networks: Optional[Dict[str, str]] = Field(default=None, description="Optional mapping of category to local network (e.g., {'A': 'Silver Premium', 'B': 'Gold'}). If provided, categories will be derived from keys.")
+    location: Optional[str] = Field(None, description="Location: 'Dubai' for DHA plans, 'Abu Dhabi' for DOH plans")
 
 
 _ANNUAL_LIMIT_KEYWORDS = [
@@ -269,6 +285,343 @@ def _get_plan_min_prices(sql_server_db: Session, plan_ids: List[int]) -> Dict[in
         for plan_id, amount in price_rows
         if amount is not None
     }
+
+
+EXTERNAL_PLAN_API_DEFAULT_URL = "http://192.168.0.118:5000/api/plan/gets"
+EXTERNAL_PLAN_API_DEFAULT_TOKEN = (
+    "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxIiwidW5pcXVlX25hbWUiOiJNSUNIRUxMRUBNQVhIRUFMVEguQUUiLCJlbWFpbCI6Ik1JQ0hFTExFQE1BWEhFQUxUSC5BRSIsImdpdmVuX25hbWUiOiJNYXhIZWFsdGggQWRtaW4iLCJpYXQiOjE3NjQxNDY1MzgsIlVzZXJJRCI6IjEiLCJyb2xlSUQiOiIxIiwiRW1haWwiOiJNSUNIRUxMRUBNQVhIRUFMVEguQUUiLCJOYW1lIjoiTWF4SGVhbHRoIEFkbWluIiwiQ29tcGFueUlEIjoiMiIsIkNvbXBhbnlDYXRlZ29yeUlEIjoiMiIsIklkZW50aXR5VXNlcklEIjoiMDAzYWJkMWQtNzIzMS00NzhhLWE5NjItM2YzNTYyZjk1ZTQ0IiwiU3lzdGVtVHlwZSI6IjEiLCJUaW1lRGlmZkluTWlucyI6IjMzMCIsIm5iZiI6MTc2NDE0NjUzOCwiZXhwIjoxNzY0MjMyOTM4LCJpc3MiOiJNSF9EZXZfSXNzdWVyIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo1MDAwIn0.NNqEi7m260qxBUHXfdDiK9P2NaH2CV1gDjYKmPljm4sKERaibIHao4viBMQBiifEQzoFOv4EghitByqSgvKGfzDWWsnL7y18xM-SPxiUhHYBVe6zDVEVJ-SoqI_JAeHkxxLKZj80vMvnQPFFShr_eyhhgR_q_szcMbvQTZL9r8IMRCdPu4RHoR8eKfDej9NW50EC1FDTsltB4vzDK94svZw3qFVS52G185mHVzOD0OE0P6YNHd9kv8IeLklgKC60itAlPNFifqcZqWpEBKZ5IZKWfTuh9Q7CImtEO2orgdPSf0BfGX29pP69bfTw-mlsW2w9oBt9HlLY210u6ulj3Q"
+)
+
+
+def _get_external_plan_api_url() -> str:
+    return getattr(settings, "EXTERNAL_PLAN_API_URL", EXTERNAL_PLAN_API_DEFAULT_URL)
+
+
+def _get_external_plan_api_token() -> str:
+    return getattr(settings, "EXTERNAL_PLAN_API_TOKEN", EXTERNAL_PLAN_API_DEFAULT_TOKEN) or EXTERNAL_PLAN_API_DEFAULT_TOKEN
+
+
+async def _call_external_plan_api(
+    claim_handler_id: int,
+    product_id: int
+) -> Dict[str, Any]:
+    """Call the external plan API and return JSON response."""
+    url = _get_external_plan_api_url()
+    headers = {
+        "Content-Type": "application/json"
+    }
+    payload = {
+        "NetworkID": claim_handler_id,
+        "ProductID": product_id
+    }
+    try:
+        async with httpx.AsyncClient(timeout=30) as client:
+            response = await client.post(url, json=payload, headers=headers)
+            response.raise_for_status()
+            return response.json()
+    except httpx.HTTPStatusError as e:
+        raise HTTPException(
+            status_code=e.response.status_code,
+            detail=f"External plan API returned {e.response.status_code}: {e.response.text}"
+        )
+    except httpx.HTTPError as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to call external plan API: {str(e)}"
+        )
+
+
+def _extract_target_group_category(external_response: Any) -> Optional[str]:
+    """Extract targetGroupCategory from external API response (data.items[].targetGroupCategory)."""
+    if isinstance(external_response, dict):
+        # Check if response has data.items structure
+        data = external_response.get("data")
+        if isinstance(data, dict):
+            items = data.get("items")
+            if isinstance(items, list) and items:
+                # Get targetGroupCategory from first item
+                first_item = items[0]
+                if isinstance(first_item, dict) and "targetGroupCategory" in first_item:
+                    return first_item.get("targetGroupCategory")
+        
+        # Fallback: check direct targetGroupCategory
+        if "targetGroupCategory" in external_response:
+            return external_response.get("targetGroupCategory")
+        
+        # Fallback: check data.targetGroupCategory
+        if isinstance(data, dict) and "targetGroupCategory" in data:
+            return data.get("targetGroupCategory")
+        
+        # Fallback: check if data is a list
+        if isinstance(data, list) and data:
+            first = data[0]
+            if isinstance(first, dict) and "targetGroupCategory" in first:
+                return first.get("targetGroupCategory")
+    elif isinstance(external_response, list) and external_response:
+        first = external_response[0]
+        if isinstance(first, dict) and "targetGroupCategory" in first:
+            return first.get("targetGroupCategory")
+    return None
+
+
+def _get_external_api_items(external_response: Any) -> List[Dict[str, Any]]:
+    """Extract items array from external API response."""
+    if isinstance(external_response, dict):
+        data = external_response.get("data")
+        if isinstance(data, dict):
+            items = data.get("items")
+            if isinstance(items, list):
+                return items
+    return []
+
+
+def _filter_external_api_items(
+    items: List[Dict[str, Any]],
+    target_group_category: Optional[str],
+    location: Optional[str],
+    mapped_network_tier_names: List[str],
+    mapped_network_tier_numbers: List[int],
+    claim_handler_id: int,
+    product_id: int
+) -> List[Dict[str, Any]]:
+    """
+    Filter external API items based on criteria:
+    - isArchived == False (only active plans)
+    - effectiveToDate >= today (not expired)
+    - planAccessCategory == "Public"
+    - targetGroupCategory matches
+    - category matches location (Dubai -> DHA, Abu Dhabi -> DOH)
+    - networkName matches mapped tier names
+    """
+    if not items:
+        return []
+    
+    today = date.today()
+    filtered_items = []
+    
+    for item in items:
+        # Filter: isArchived should be False (only active plans)
+        if item.get("isArchived", True):  # Default to True if not present, so we skip archived plans
+            continue
+        
+        # Filter: planAccessCategory should be "Public"
+        if item.get("planAccessCategory") != "Public":
+            continue
+        
+        # Filter: effectiveToDate should not be expired
+        effective_to_date_str = item.get("effectiveToDate")
+        if effective_to_date_str:
+            try:
+                # Parse date format: "31-Dec-2022"
+                effective_to_date = datetime.strptime(effective_to_date_str, "%d-%b-%Y").date()
+                if effective_to_date < today:
+                    continue  # Skip expired plans
+            except (ValueError, TypeError):
+                # If date parsing fails, skip this item
+                continue
+        
+        # Filter: targetGroupCategory should match
+        if target_group_category and item.get("targetGroupCategory") != target_group_category:
+            continue
+        
+        # Filter: productID and networkID should match
+        if item.get("productID") != product_id:
+            continue
+        if item.get("networkID") != claim_handler_id:
+            continue
+        
+        # Filter: category based on location
+        category = item.get("category", "")
+        if location:
+            location_lower = location.lower()
+            if location_lower == "dubai":
+                if "DHA" not in category:
+                    continue
+            elif location_lower in ["abu dhabi", "abudhabi"]:
+                if "DOH" not in category:
+                    continue
+        
+        # Filter: networkName should match mapped tier names OR tier numbers
+        network_name = item.get("networkName", "")
+        if mapped_network_tier_names or mapped_network_tier_numbers:
+            matches_network = False
+            
+            # Check by tier names
+            if mapped_network_tier_names:
+                network_name_lower = network_name.lower()
+                for tier_name in mapped_network_tier_names:
+                    if not tier_name:
+                        continue
+                    tier_name_lower = tier_name.lower()
+                    # Check if tier name appears in network name (e.g., "Silver Premium" in "MedNet SILVER PREMIUM")
+                    if tier_name_lower in network_name_lower or network_name_lower in tier_name_lower:
+                        matches_network = True
+                        break
+            
+            # If no match by name and we have tier numbers, check by tier number
+            # Note: External API items don't have tier numbers directly, so we skip tier number filtering
+            # The tier name filtering should handle most cases
+            
+            if not matches_network and mapped_network_tier_names:
+                # Only skip if we have tier names but none matched
+                continue
+        
+        filtered_items.append(item)
+    
+    return filtered_items
+
+
+def _network_id_to_name(network_id: int) -> Optional[str]:
+    """Map network/claim handler ID to canonical name."""
+    mapping = {
+        1: "MEDNET",
+        2: "NAS",
+        3: "NEURON",
+        4: "MAXNET"
+    }
+    return mapping.get(network_id)
+
+
+def _derive_tier_filters(
+    local_network_value: Optional[str],
+    claim_handler_name: Optional[str],
+    tier_mapping_service,
+    product_name: Optional[str] = None,
+    network_mapping_service: Optional[Any] = None
+) -> Dict[str, List[Any]]:
+    """
+    Return tier name and tier number filters from a local network string.
+    Uses product-specific mapping if product_name and network_mapping_service are provided.
+    """
+    filters = {"names": [], "numbers": []}
+    if not local_network_value:
+        return filters
+    
+    # Try product-specific mapping first if product name is available
+    if product_name and network_mapping_service and claim_handler_name:
+        try:
+            mapped_result = network_mapping_service.map_network(
+                provider_name=product_name,
+                local_network=local_network_value,
+                claim_administrator=claim_handler_name
+            )
+            if mapped_result:
+                mapped_network, mapped_tier = mapped_result
+                print(f"DEBUG: Product mapping - Product: '{product_name}', Local Network: '{local_network_value}', Claim Handler: '{claim_handler_name}' -> Mapped: ({mapped_network}, {mapped_tier})")
+                # Get tier number for this tier name
+                maxhealth_network = tier_mapping_service.get_maxhealth_network(mapped_network)
+                if maxhealth_network:
+                    # Find tier number for this tier name
+                    tier_number = tier_mapping_service.get_tier_number_for_network(
+                        maxhealth_network,
+                        mapped_tier
+                    )
+                    # Check if tier name is valid (not None/not applicable)
+                    tier_name_check = tier_mapping_service.get_tier_name(maxhealth_network, tier_number) if tier_number else None
+                    if not tier_name_check or tier_name_check == "-":
+                        # Tier not applicable, default to Gold (MEDNET tier 1)
+                        print(f"DEBUG: Tier '{mapped_tier}' (tier {tier_number}) is not applicable for {mapped_network}, defaulting to Gold (MEDNET tier 1)")
+                        mednet_network = tier_mapping_service.get_maxhealth_network("MEDNET")
+                        if mednet_network:
+                            gold_tier_number = tier_mapping_service.get_tier_number_for_network(mednet_network, "Gold")
+                            if gold_tier_number:
+                                filters["numbers"] = [gold_tier_number]
+                            filters["names"] = ["Gold"]
+                            return filters
+                    else:
+                        if tier_number:
+                            filters["numbers"].append(tier_number)
+                        filters["names"].append(mapped_tier)
+                        print(f"DEBUG: Product mapping result - Tier: {mapped_tier}, Tier Number: {tier_number}, Network: {mapped_network}")
+                        return filters
+        except Exception as e:
+            print(f"Warning: Product-specific mapping failed for '{product_name}' / '{local_network_value}' / '{claim_handler_name}': {str(e)}")
+    
+    # Fallback to generic keyword-based mapping
+    maxhealth_network = None
+    if claim_handler_name:
+        maxhealth_network = tier_mapping_service.get_maxhealth_network(claim_handler_name)
+    
+    tier_match = None
+    if maxhealth_network:
+        tier_match = tier_mapping_service.match_local_network_to_tier(local_network_value, maxhealth_network)
+    
+    if tier_match:
+        tier_number = tier_match.get("tier_number")
+        tier_name = tier_match.get("tier_name")
+        if tier_name:
+            filters["names"].append(tier_name)
+        if tier_number:
+            filters["numbers"].append(tier_number)
+        # If tier name is None (not applicable), default to Gold (MEDNET tier 1)
+        if not tier_name and tier_number:
+            print(f"DEBUG: Tier {tier_number} is not applicable for {claim_handler_name}, defaulting to Gold (MEDNET tier 1)")
+            mednet_network = tier_mapping_service.get_maxhealth_network("MEDNET")
+            if mednet_network:
+                gold_tier_number = tier_mapping_service.get_tier_number_for_network(mednet_network, "Gold")
+                if gold_tier_number:
+                    filters["numbers"] = [gold_tier_number]
+                filters["names"] = ["Gold"]
+                # Update claim handler to MEDNET for default
+                return filters
+    else:
+        matched_names = tier_mapping_service.find_matching_tier_names(local_network_value, claim_handler_name)
+        filters["names"].extend(matched_names)
+        tier_number = tier_mapping_service.get_tier_from_keyword(local_network_value)
+        if tier_number:
+            filters["numbers"].append(tier_number)
+    
+            # Check if tier name exists for this network
+            if maxhealth_network:
+                tier_name = tier_mapping_service.get_tier_name(maxhealth_network, tier_number)
+                if not tier_name:
+                    # Tier not applicable, default to Gold
+                    print(f"DEBUG: Tier {tier_number} is not applicable for {claim_handler_name}, defaulting to Gold (MEDNET tier 1)")
+                    mednet_network = tier_mapping_service.get_maxhealth_network("MEDNET")
+                    if mednet_network:
+                        gold_tier_number = tier_mapping_service.get_tier_number_for_network(mednet_network, "Gold")
+                        if gold_tier_number:
+                            filters["numbers"] = [gold_tier_number]
+                        filters["names"] = ["Gold"]
+    
+    # If no filters found and we have a tier number but no tier name, default to Gold
+    if filters["numbers"] and not filters["names"]:
+        print(f"DEBUG: No tier name found, defaulting to Gold (MEDNET tier 1)")
+        mednet_network = tier_mapping_service.get_maxhealth_network("MEDNET")
+        if mednet_network:
+            gold_tier_number = tier_mapping_service.get_tier_number_for_network(mednet_network, "Gold")
+            if gold_tier_number:
+                filters["numbers"] = [gold_tier_number]
+            filters["names"] = ["Gold"]
+    
+    return filters
+
+
+def _get_plan_tier_number_for_local_network(
+    plan_obj,
+    plan_local_network_value: Optional[str],
+    tier_mapping_service,
+    network_name_mapping: Dict[int, str]
+) -> Optional[int]:
+    """Helper to derive tier number for a plan's local network."""
+    if not plan_local_network_value:
+        return None
+    
+    plan_tier_number = tier_mapping_service.get_tier_from_keyword(plan_local_network_value)
+    
+    if plan_tier_number is None:
+        plan_network_id = getattr(plan_obj, 'HealthInsurancePlanNetworkID', None)
+        plan_claim_handler = network_name_mapping.get(plan_network_id)
+        plan_maxhealth_network = None
+        if plan_claim_handler:
+            plan_maxhealth_network = tier_mapping_service.get_maxhealth_network(plan_claim_handler)
+        if plan_maxhealth_network:
+            plan_tier_number = tier_mapping_service.get_tier_number_for_network(
+                plan_maxhealth_network,
+                plan_local_network_value
+            )
+    
+    return plan_tier_number
 
 
 @router.get("/products", response_model=List[ProductResponse])
@@ -562,7 +915,12 @@ async def _process_json_request(
     
     # Create category mapping JSON string (for compatibility with existing code)
     category_mapping = [
-        {"filename": file_data.path, "category": file_data.category}
+        {
+            "filename": file_data.path,
+            "category": file_data.category,
+            "gender": file_data.gender,
+            "local_network": file_data.local_network
+        }
         for file_data in request_data.tobFiles
     ]
     tob_categories = json.dumps(category_mapping)
@@ -824,7 +1182,7 @@ async def get_products_with_recommendation(
             if "tobFiles" in error_msg:
                 raise HTTPException(
                     status_code=400,
-                    detail=f"Invalid request structure: {error_msg}. Expected format: {{'tobFiles': [{{'path': 'file.pdf', 'preview': 'http://...' or 'data:...', 'category': 'A'}}]}}"
+                    detail=f"Invalid request structure: {error_msg}. Expected format: {{'tobFiles': [{{'path': 'file.pdf', 'preview': 'http://...' or 'data:...', 'category': 'A', 'gender': 'male', 'local_network': 'GN'}}]}} (gender/local_network optional)"
                 )
             raise HTTPException(
                 status_code=400,
@@ -1594,6 +1952,7 @@ async def recommend_plans_by_category(
     network: int = Query(..., description="Network ID (e.g., 1 for MEDNET, 2 for NAS, etc.)"),
     product: Optional[int] = Query(None, description="Optional: Product ID to filter plans. If provided, only returns plans from this product. If not provided, returns plans from all products in the network."),
     location: Optional[str] = Query(None, description="Optional: Location/Emirate (e.g., 'Dubai', 'Abu Dhabi'). Used to filter out incompatible plans (DOH plans for Dubai users, DHA plans for Abu Dhabi users)."),
+    local_network: Optional[str] = Query(None, description="Optional: Local network tier from previous API (/api/v1/tobs/analyze-tob). If provided, filters plans to only show plans matching this local network tier. If not provided, will extract from TOB files."),
     db: Session = Depends(get_db),
     sql_server_db: Session = Depends(get_sql_server_db)
 ):
@@ -1606,16 +1965,17 @@ async def recommend_plans_by_category(
     **Supports both multipart/form-data (file uploads) and JSON (with base64 encoded files) requests.**
     
     **For JSON requests:**
-    - Send JSON body with structure: {"tobFiles": [{"path": "file.pdf", "preview": "data:application/pdf;base64,...", "category": "A", "gender": "male"}]}
-    - Each TOB file can have its own gender (e.g., Category A with females, Category B with males)
+    - Send JSON body with structure: {"tobFiles": [{"path": "file.pdf", "preview": "data:application/pdf;base64,...", "category": "A", "gender": "male", "local_network": "GN"}]}
+    - Each TOB file can have its own gender (e.g., Category A with females, Category B with males) and local network tier (e.g., "GN", "Silver Premium")
     - The 'preview' field should be a data URL (data:application/pdf;base64,...) or use 'base64_data' field
     - The 'gender' field is optional (defaults to "male" if not provided)
+    - The 'local_network' field is optional but recommended when you already know the detected local network per category
     - Blob URLs are not supported - convert to base64 data URL first
     
     **For multipart/form-data requests:**
-    - Option 1: Send files as multipart/form-data with 'tob_files', 'tob_categories', and 'tob_genders' fields
-    - Option 2: Send a single PDF file with 'current_tob' field (optionally include 'category' and 'gender' fields, defaults to "A" and "male")
-    - Can combine both: use 'current_tob' along with 'tob_files', 'tob_categories', and 'tob_genders'
+    - Option 1: Send files as multipart/form-data with 'tob_files' and a JSON 'tob_categories' field (each entry supports `filename`, `category`, optional `gender`, and optional `local_network`)
+    - Option 2: Send a single PDF file with 'current_tob' field (optionally include 'category', 'gender', and 'local_network' fields, defaults to "A", "male", and null)
+    - Can combine both: use 'current_tob' along with 'tob_files' and 'tob_categories'
     
     **Query Parameters:**
     - `network`: Network ID (integer) - Required
@@ -1623,6 +1983,7 @@ async def recommend_plans_by_category(
     - `location`: Optional Location/Emirate (string). If provided, filters out incompatible plans:
       - If location is "Dubai" or "dubai": Excludes DOH plans (Department of Health - Abu Dhabi plans)
       - If location is "Abu Dhabi" or "abu dhabi": Excludes DHA plans (Dubai Health Authority plans)
+    - `local_network`: Optional Local network tier (string). If provided, filters plans to only show plans matching this local network tier (e.g., "Gold", "CN", "GN", "Silver Premium"). This should be the `local_network` value from the `/api/v1/tobs/analyze-tob` API response. If not provided, will extract from TOB files.
     
     **Response:**
     - Returns list of plan recommendations with:
@@ -1683,6 +2044,8 @@ async def recommend_plans_by_category(
     tob_files = []
     filename_to_category = {}
     filename_to_gender = {}  # Store gender per file/category - each TOB can have its own gender
+    category_local_networks: Dict[str, Optional[str]] = {}
+    category_tier_filters: Dict[str, Dict[str, List[Any]]] = {}
     
     if "application/json" in content_type:
         # Handle JSON request
@@ -1741,19 +2104,6 @@ async def recommend_plans_by_category(
                     status_code=400,
                     detail=f"File '{filename}' must have either 'base64_data' or 'preview' field"
                 )
-            
-            tob_files.append(upload_file)
-            filename_to_category[filename] = file_data.category
-            
-            # Validate and store gender per file
-            file_gender = (file_data.gender or "male").lower()
-            if file_gender not in ['male', 'female']:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Invalid gender '{file_data.gender}' for file '{filename}'. Must be 'male' or 'female'"
-                )
-            filename_to_gender[filename] = file_gender
-    
     else:
         # Handle multipart/form-data
         try:
@@ -1787,7 +2137,13 @@ async def recommend_plans_by_category(
             if not tob_categories_str and current_tob_file and hasattr(current_tob_file, 'filename') and len(tob_files_list) == 1:
                 default_category = form_data.get("category", "A")
                 default_gender = form_data.get("gender", "male")
-                category_mapping = [{"filename": current_tob_file.filename, "category": default_category, "gender": default_gender}]
+                default_local_network = form_data.get("local_network")
+                category_mapping = [{
+                    "filename": current_tob_file.filename,
+                    "category": default_category,
+                    "gender": default_gender,
+                    "local_network": default_local_network
+                }]
                 tob_categories_str = json.dumps(category_mapping)
             elif not tob_categories_str:
                 raise HTTPException(
@@ -1824,6 +2180,10 @@ async def recommend_plans_by_category(
                         detail=f"Invalid gender '{item.get('gender')}' for file '{item['filename']}'. Must be 'male' or 'female'"
                     )
                 filename_to_gender[item["filename"]] = file_gender
+            
+            local_network_value = item.get("local_network")
+            if local_network_value:
+                category_local_networks[item["category"]] = local_network_value
         
         except Exception as e:
             raise HTTPException(
@@ -1922,12 +2282,31 @@ async def recommend_plans_by_category(
                 detail=f"Failed to parse TOB file '{tob_file.filename}': {str(e)}"
             )
     
-    # Extract benefits by category
+    # Extract benefits by category and network information
     benefits_by_category = {}
+    network_info_by_category = {}  # Store network mapping info per category
+    
+    network_mapper = NetworkMappingService()
+    tier_mapping_service = NetworkTierMappingService()
     
     for category, tob_records in tob_records_by_category.items():
         category_inpatient = []
         category_outpatient = []
+        category_network_info = {
+            "provider_name": None,
+            "local_network": None,
+            "claim_administrator": None,
+            "mapped_network": None,
+            "mapped_tier": None
+        }
+        
+        override_local_network = category_local_networks.get(category)
+        if override_local_network:
+            category_network_info["local_network"] = override_local_network
+            if not category_network_info["provider_name"]:
+                category_network_info["provider_name"] = network_name
+            if not category_network_info["claim_administrator"]:
+                category_network_info["claim_administrator"] = network_name
         
         for tob_record in tob_records:
             try:
@@ -1935,6 +2314,41 @@ async def recommend_plans_by_category(
                 if tob_record:
                     parsed_data = tob_record.parsed_data or {}
                     structured_benefits = parsed_data.get("structured_benefits", {})
+                    
+                    # Extract network information from parsed data
+                    # Check parsed_data structure - it may have general_info or direct fields
+                    general_info = parsed_data.get("general_info", {})
+                    if general_info:
+                        # Extract from general_info (from TOB extraction service)
+                        provider_name = general_info.get("network")
+                        local_network = general_info.get("local_network")
+                        
+                        if provider_name or local_network:
+                            category_network_info["provider_name"] = provider_name
+                            category_network_info["local_network"] = local_network
+                    
+                    # Also try to extract from raw text if not found
+                    if not category_network_info["provider_name"] and not category_network_info["local_network"]:
+                        raw_text = parsed_data.get("raw_text", "")
+                        if raw_text:
+                            extracted_network_info = network_mapper.extract_network_info_from_text(raw_text)
+                            if extracted_network_info.get("provider_name"):
+                                category_network_info["provider_name"] = extracted_network_info["provider_name"]
+                            if extracted_network_info.get("local_network"):
+                                category_network_info["local_network"] = extracted_network_info["local_network"]
+                            if extracted_network_info.get("claim_administrator"):
+                                category_network_info["claim_administrator"] = extracted_network_info["claim_administrator"]
+                    
+                    # Map network to MaxHealth network/tier
+                    if category_network_info["provider_name"] or category_network_info["local_network"]:
+                        mapped_result = network_mapper.map_network(
+                            provider_name=category_network_info["provider_name"],
+                            local_network=category_network_info["local_network"],
+                            claim_administrator=category_network_info["claim_administrator"]
+                        )
+                        if mapped_result:
+                            category_network_info["mapped_network"], category_network_info["mapped_tier"] = mapped_result
+                            print(f"DEBUG: Category '{category}' - Mapped network: {category_network_info['provider_name']} ({category_network_info['local_network']}) -> MaxHealth {category_network_info['mapped_network']} {category_network_info['mapped_tier']}")
                     
                     for benefit in structured_benefits.get("inpatient", []):
                         category_inpatient.append({
@@ -1964,6 +2378,98 @@ async def recommend_plans_by_category(
             "inpatient": category_inpatient,
             "outpatient": category_outpatient
         }
+        network_info_by_category[category] = category_network_info
+        
+        # Build tier filters for this category based on detected or provided local network
+        category_tier_names: List[str] = []
+        category_tier_numbers: List[int] = []
+        
+        def add_category_tier_name(name: Optional[str]):
+            if name and name not in category_tier_names:
+                category_tier_names.append(name)
+        
+        def add_category_tier_number(number: Optional[int]):
+            if number and number not in category_tier_numbers:
+                category_tier_numbers.append(number)
+        
+        candidate_network = category_network_info.get("mapped_network") or category_network_info.get("claim_administrator") or network_name
+        maxhealth_network_label = None
+        if candidate_network:
+            maxhealth_network_label = tier_mapping_service.get_maxhealth_network(candidate_network) or tier_mapping_service.get_maxhealth_network(network_name)
+        else:
+            maxhealth_network_label = tier_mapping_service.get_maxhealth_network(network_name)
+        
+        mapped_tier = category_network_info.get("mapped_tier")
+        if mapped_tier:
+            add_category_tier_name(mapped_tier)
+            if maxhealth_network_label:
+                tier_num = tier_mapping_service.get_tier_number_for_network(maxhealth_network_label, mapped_tier)
+                add_category_tier_number(tier_num)
+        
+        detected_local_network = category_network_info.get("local_network")
+        if detected_local_network:
+            tier_match = None
+            if maxhealth_network_label:
+                tier_match = tier_mapping_service.match_local_network_to_tier(detected_local_network, maxhealth_network_label)
+            if tier_match:
+                add_category_tier_number(tier_match.get("tier_number"))
+                add_category_tier_name(tier_match.get("tier_name"))
+            else:
+                matched_names = tier_mapping_service.find_matching_tier_names(detected_local_network, candidate_network or network_name)
+                for name in matched_names:
+                    add_category_tier_name(name)
+                tier_number = tier_mapping_service.get_tier_from_keyword(detected_local_network)
+                add_category_tier_number(tier_number)
+        
+        category_tier_filters[category] = {
+            "names": category_tier_names,
+            "numbers": category_tier_numbers
+        }
+    
+    # Determine global (query parameter) local network tier filters
+    global_tier_names: List[str] = []
+    global_tier_numbers: List[int] = []
+    
+    def _add_global_tier_name(network_label: Optional[str], tier_number: Optional[int]):
+        """Helper to append tier names derived from tier numbers for global filtering."""
+        if not tier_number:
+            return
+        if network_label:
+            tier_name = tier_mapping_service.get_tier_name(network_label, tier_number)
+            if tier_name and tier_name not in global_tier_names:
+                global_tier_names.append(tier_name)
+    
+    if local_network:
+        # Use provided local_network directly
+        claim_handler_name = network_name  # network_name is already set (MEDNET, NAS, NEURON, etc.)
+        maxhealth_network = tier_mapping_service.get_maxhealth_network(claim_handler_name)
+        
+        tier_match = None
+        if maxhealth_network:
+            tier_match = tier_mapping_service.match_local_network_to_tier(local_network, maxhealth_network)
+        
+        if tier_match:
+            tier_number = tier_match.get("tier_number")
+            if tier_number and tier_number not in global_tier_numbers:
+                global_tier_numbers.append(tier_number)
+            tier_name = tier_match.get("tier_name")
+            if tier_name and tier_name not in global_tier_names:
+                global_tier_names.append(tier_name)
+            else:
+                _add_global_tier_name(maxhealth_network, tier_number)
+            print(f"DEBUG: Using provided local_network parameter '{local_network}' -> matched tier number '{tier_match.get('tier_number')}' and tier name '{tier_match.get('tier_name')}' for network '{maxhealth_network}'")
+        else:
+            # Try to find matching tier names across all networks
+            global_tier_names = tier_mapping_service.find_matching_tier_names(local_network, claim_handler_name)
+            tier_number = tier_mapping_service.get_tier_from_keyword(local_network)
+            if tier_number and tier_number not in global_tier_numbers:
+                global_tier_numbers.append(tier_number)
+            if global_tier_names:
+                print(f"DEBUG: Using provided local_network parameter '{local_network}' -> found matching tiers: {global_tier_names}")
+            else:
+                # Fallback: use local_network as-is for direct matching
+                global_tier_names = [local_network]
+                print(f"DEBUG: Using provided local_network parameter '{local_network}' directly (no keyword match found)")
     
     # Step 1: Pre-filter plans by product_id if specified (OPTIMIZATION: Filter at DB level)
     # This reduces the number of plans analyzed by LLM, making it much faster
@@ -1991,6 +2497,53 @@ async def recommend_plans_by_category(
         else:
             print(f"DEBUG: Location '{location}' provided but no specific filtering applied (not Dubai or Abu Dhabi)")
     
+    # Step 1.6: Filter plans based on local network tier (if provided or extracted from TOB)
+    if global_tier_names or global_tier_numbers:
+        original_count = len(all_plans)
+        filtered_plans = []
+        
+        for plan in all_plans:
+            plan_local_network = plan.NetworkName if hasattr(plan, 'NetworkName') and plan.NetworkName else None
+            if plan_local_network:
+                plan_tier_normalized = plan_local_network.strip()
+                
+                matches_by_name = False
+                for target_tier in global_tier_names:
+                    target_tier_normalized = target_tier.strip()
+                    
+                    if target_tier_normalized:
+                        target_lower = target_tier_normalized.lower()
+                        plan_lower = plan_tier_normalized.lower()
+                        
+                        # Exact match (case-insensitive)
+                        if plan_lower == target_lower:
+                            matches_by_name = True
+                            break
+                        # Partial match (e.g., "Silver Premium" contains "Premium")
+                        elif target_lower in plan_lower or plan_lower in target_lower:
+                            matches_by_name = True
+                            break
+                
+                matches_by_number = False
+                if global_tier_numbers:
+                    plan_tier_number = _get_plan_tier_number_for_local_network(
+                        plan,
+                        plan_local_network,
+                        tier_mapping_service,
+                        network_name_mapping
+                    )
+                    if plan_tier_number and plan_tier_number in global_tier_numbers:
+                        matches_by_number = True
+                
+                if matches_by_name or matches_by_number:
+                    filtered_plans.append(plan)
+        
+        if filtered_plans:
+            all_plans = filtered_plans
+            print(f"DEBUG: Local network filter - Filtered to plans matching tiers (names: {global_tier_names}, numbers: {global_tier_numbers}). Remaining: {len(all_plans)}/{original_count} plans")
+        else:
+            print(f"DEBUG: Local network filter - No plans found matching tiers (names: {global_tier_names}, numbers: {global_tier_numbers}). Showing all {original_count} plans (filter not applied).")
+    
     if not all_plans:
         return PlanRecommendationsResponse(
             recommendations=[],
@@ -2001,7 +2554,7 @@ async def recommend_plans_by_category(
     plan_min_prices = _get_plan_min_prices(sql_server_db, plan_ids)
     plan_annual_limits = _get_plan_annual_limits(sql_server_db, plan_ids)
     
-    print(f"DEBUG: Found {len(all_plans)} plans for network ID '{network_id}'" + (f" and product '{product_name}'" if product_id else "") + (f" with location filter '{location}'" if location else ""))
+    print(f"DEBUG: Found {len(all_plans)} plans for network ID '{network_id}'" + (f" and product '{product_name}'" if product_id else "") + (f" with location filter '{location}'" if location else "") + (f" with local network filter '{global_tier_names}'" if global_tier_names else ""))
     
     # Step 2: Pre-cache plan details and product info (OPTIMIZATION: Bulk load instead of per-plan queries)
     # This avoids repeated database queries in the loop
@@ -2030,6 +2583,7 @@ async def recommend_plans_by_category(
             "starting_price": plan_min_prices.get(plan.ID),
             "annual_limit": annual_limit_value,
             "annual_limit_text": annual_limit_text,
+            "local_network": plan.NetworkName if hasattr(plan, 'NetworkName') else None,
         }
     
     # Step 3: Generate recommendations using LLM matching service
@@ -2114,6 +2668,9 @@ async def recommend_plans_by_category(
     # Process each category
     for category in benefits_by_category.keys():
         category_scores = plan_scores_by_category.get(category, {})
+        category_filter = category_tier_filters.get(category, {})
+        category_filter_names = category_filter.get("names", []) or []
+        category_filter_numbers = category_filter.get("numbers", []) or []
         
         # First, collect all plans with their scores for this category
         plans_with_scores = []
@@ -2138,24 +2695,74 @@ async def recommend_plans_by_category(
                         elif location_lower in ['abu dhabi', 'abu dhabi emirate', 'abudhabi'] and 'dha' in plan_name_lower:
                             continue  # Skip DHA plans for Abu Dhabi users
                     
+                    # Apply category-specific local network filter if provided
+                    if category_filter_names or category_filter_numbers:
+                        plan_local_network_value = cached_plan.get("local_network")
+                        if not plan_local_network_value:
+                            continue
+                        
+                        plan_lower = plan_local_network_value.lower()
+                        matches_category_name = False
+                        for target_tier in category_filter_names:
+                            if not target_tier:
+                                continue
+                            target_lower = target_tier.lower()
+                            if plan_lower == target_lower or target_lower in plan_lower or plan_lower in target_lower:
+                                matches_category_name = True
+                                break
+                        
+                        matches_category_number = False
+                        if category_filter_numbers:
+                            plan_tier_number = _get_plan_tier_number_for_local_network(
+                                plan_obj,
+                                plan_local_network_value,
+                                tier_mapping_service,
+                                network_name_mapping
+                            )
+                            if plan_tier_number and plan_tier_number in category_filter_numbers:
+                                matches_category_number = True
+                        
+                        if not (matches_category_name or matches_category_number):
+                            continue
+                    
                     # Get score for this plan in this category (0.0 if not found)
                     score_data = category_scores.get(plan.ID, {"score": 0.0, "reason": None})
                     similarity_score = score_data["score"]
                     recommendation_reason = score_data["reason"]
                     
+                    # Apply network matching priority boost
+                    network_boost = 0.0
+                    category_network_info = network_info_by_category.get(category, {})
+                    if category_network_info.get("mapped_network") and category_network_info.get("mapped_tier"):
+                        network_boost = network_mapper.get_priority_boost(
+                            plan_network_id=plan_obj.HealthInsurancePlanNetworkID if hasattr(plan_obj, 'HealthInsurancePlanNetworkID') else network_id,
+                            plan_local_network=cached_plan.get("local_network"),
+                            target_network=category_network_info["mapped_network"],
+                            target_tier=category_network_info["mapped_tier"]
+                        )
+                        
+                        if network_boost > 0:
+                            print(f"DEBUG: Plan {plan.ID} ({cached_plan.get('local_network')}) - Network boost: {network_boost:.2f} for target {category_network_info['mapped_network']} {category_network_info['mapped_tier']}")
+                    
+                    # Combine similarity score with network boost (network boost adds to score)
+                    final_score = similarity_score + network_boost
+                    
                     plans_with_scores.append({
                         "plan_id": plan.ID,
                         "plan_name": plan_name,
-                        "similarity_score": similarity_score,
+                        "similarity_score": final_score,  # Use final score with network boost
+                        "base_similarity_score": similarity_score,  # Keep original score for reference
+                        "network_boost": network_boost,
                         "recommendation_reason": recommendation_reason,
                         "product_id": plan_product.ID,
                         "product_name": plan_product.Name,
                         "starting_price": cached_plan.get("starting_price"),
                         "annual_limit": cached_plan.get("annual_limit"),
                         "annual_limit_text": cached_plan.get("annual_limit_text"),
+                        "local_network": cached_plan.get("local_network"),
                     })
         
-        # Find the best plan: prioritize similarity score, then annual limit (higher is better), then lower price
+        # Find the best plan: prioritize similarity score (with network boost), then annual limit (higher is better), then lower price
         if plans_with_scores:
             highest_score = max(p["similarity_score"] for p in plans_with_scores)
             
@@ -2166,62 +2773,317 @@ async def recommend_plans_by_category(
             ]
             
             # Among top-scoring plans, prioritize:
-            # 1. Higher annual limit (better coverage)
-            # 2. Lower starting price (better value)
+            # 1. Plans with network boost (network matching priority)
+            # 2. Higher annual limit (better coverage)
+            # 3. Lower starting price (better value)
             best_plan = max(
                 top_scoring_plans,
                 key=lambda p: (
+                    p.get("network_boost") or 0,  # Network boost is highest priority
                     p.get("annual_limit") or 0,  # Higher annual limit is better
                     -(p.get("starting_price") or float('inf'))  # Lower price is better (negative for descending)
                 )
             )
             best_plan_id = best_plan["plan_id"]
             
-            print(f"DEBUG: Category '{category}' - Best plan ID: {best_plan_id}, Best score: {highest_score}, Annual limit: {best_plan.get('annual_limit')}, Price: {best_plan.get('starting_price')}")
+            print(f"DEBUG: Category '{category}' - Best plan ID: {best_plan_id}, Best score: {highest_score} (base: {best_plan.get('base_similarity_score', 0):.2f}, network boost: {best_plan.get('network_boost', 0):.2f}), Annual limit: {best_plan.get('annual_limit')}, Price: {best_plan.get('starting_price')}")
             
             # Build recommendations, marking only the best plan as AI recommended
             for plan_data in plans_with_scores:
                 is_ai_recommended = (plan_data["plan_id"] == best_plan_id and highest_score > 0.0)
                 
-                all_recommendations.append(PlanRecommendationByCategoryResponse(
-                    plan_id=plan_data["plan_id"],
-                    plan_name=plan_data["plan_name"],
-                    category=category,
-                    similarity_score=plan_data["similarity_score"],
-                    recommendation_reason=plan_data["recommendation_reason"],
-                    product_id=plan_data["product_id"],
-                    product_name=plan_data["product_name"],
-                    starting_price=plan_data.get("starting_price"),
-                    annual_limit=plan_data.get("annual_limit"),
-                    annual_limit_text=plan_data.get("annual_limit_text"),
-                    is_ai_recommended=is_ai_recommended
-                ))
+                # Store final score for sorting, but display base score
+                # The final_score (with network boost) is stored in similarity_score field for sorting
+                # We'll use base_similarity_score for display in response
+                all_recommendations.append({
+                    "plan_id": plan_data["plan_id"],
+                    "plan_name": plan_data["plan_name"],
+                    "category": category,
+                    "similarity_score": plan_data.get("base_similarity_score", plan_data["similarity_score"]),  # Base score for display
+                    "final_score": plan_data["similarity_score"],  # Final score with network boost for sorting
+                    "recommendation_reason": plan_data["recommendation_reason"],
+                    "product_id": plan_data["product_id"],
+                    "product_name": plan_data["product_name"],
+                    "starting_price": plan_data.get("starting_price"),
+                    "annual_limit": plan_data.get("annual_limit"),
+                    "annual_limit_text": plan_data.get("annual_limit_text"),
+                    "is_ai_recommended": is_ai_recommended,
+                    "local_network": plan_data.get("local_network")
+                })
     
     # Sort by similarity score (descending) within each category
     # Group by category first, then sort within each group
     recommendations_by_category = {}
     for rec in all_recommendations:
-        if rec.category not in recommendations_by_category:
-            recommendations_by_category[rec.category] = []
-        recommendations_by_category[rec.category].append(rec)
+        category = rec["category"]
+        if category not in recommendations_by_category:
+            recommendations_by_category[category] = []
+        recommendations_by_category[category].append(rec)
     
-    # Sort each category's recommendations by: score (desc), annual_limit (desc), price (asc)
+    # Sort each category's recommendations by: final_score (with network boost) (desc), annual_limit (desc), price (asc)
     sorted_recommendations = []
     for category in sorted(recommendations_by_category.keys()):
         category_recs = recommendations_by_category[category]
+        # Sort by final_score (with network boost), annual_limit (desc), price (asc)
         category_recs.sort(
             key=lambda x: (
-                x.similarity_score,  # Higher is better
-                x.annual_limit or 0,  # Higher annual limit is better
-                -(x.starting_price or float('inf'))  # Lower price is better (negative for descending)
+                x["final_score"],  # Use final score with network boost for sorting
+                x.get("annual_limit") or 0,  # Higher annual limit is better
+                -(x.get("starting_price") or float('inf'))  # Lower price is better (negative for descending)
             ),
             reverse=True
         )
-        sorted_recommendations.extend(category_recs)
+        # Convert to response objects
+        for rec_dict in category_recs:
+            sorted_recommendations.append(PlanRecommendationByCategoryResponse(
+                plan_id=rec_dict["plan_id"],
+                plan_name=rec_dict["plan_name"],
+                category=rec_dict["category"],
+                similarity_score=rec_dict["similarity_score"],  # Base score for display
+                recommendation_reason=rec_dict["recommendation_reason"],
+                product_id=rec_dict["product_id"],
+                product_name=rec_dict["product_name"],
+                starting_price=rec_dict.get("starting_price"),
+                annual_limit=rec_dict.get("annual_limit"),
+                annual_limit_text=rec_dict.get("annual_limit_text"),
+                is_ai_recommended=rec_dict["is_ai_recommended"],
+                local_network=rec_dict.get("local_network")
+            ))
     
     return PlanRecommendationsResponse(
         recommendations=sorted_recommendations,
         total_recommendations=len(sorted_recommendations)
+    )
+
+
+@router.post("/plans/recommend-by-target-group", response_model=PlanRecommendationsResponse)
+async def recommend_plans_by_target_group(
+    request: ExternalPlanRequest,
+    db: Session = Depends(get_db),
+    sql_server_db: Session = Depends(get_sql_server_db)
+):
+    """
+    Recommend plans by calling external target-group API and filtering plans by local network tiers.
+    
+    Request body should include:
+    - claim_handler_id (NetworkID for external API)
+    - product_id (ProductID for external API)
+    - target_group_category (Target group category string)
+    - local_network (Local network tier, e.g., 'Amber', 'Gold', 'Silver Premium')
+    - category (Category, e.g., 'A', 'B', 'C')
+    - location (Optional: 'Dubai' for DHA plans, 'Abu Dhabi' for DOH plans)
+    """
+    # Default claim_handler_id to 1 (MEDNET) if not provided
+    claim_handler_id = request.claim_handler_id or 1
+    claim_handler_name = _network_id_to_name(claim_handler_id)
+    if not claim_handler_name:
+        # If invalid, default to MEDNET
+        claim_handler_id = 1
+        claim_handler_name = "MEDNET"
+        print(f"DEBUG: Invalid claim_handler_id, defaulting to MEDNET (ID: 1)")
+    
+    product_obj = ProductService.get_product_by_id(sql_server_db, request.product_id)
+    if not product_obj:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Product with ID '{request.product_id}' not found."
+        )
+    product_name = product_obj.Name
+    
+    external_response = await _call_external_plan_api(
+        claim_handler_id=claim_handler_id,
+        product_id=request.product_id
+    )
+    
+    # Extract items from external API response
+    external_items = _get_external_api_items(external_response)
+    if not external_items:
+        raise HTTPException(
+            status_code=502,
+            detail="External plan API response did not include 'data.items' array."
+        )
+    
+    # Use target_group_category from request
+    target_group_category = request.target_group_category
+    
+    # Determine categories: from explicit categories or from category_local_networks keys
+    if request.categories:
+        # Normalize categories to a list
+        if isinstance(request.categories, str):
+            categories_list = [request.categories]
+        else:
+            categories_list = request.categories
+    elif request.category_local_networks:
+        # Derive categories from category_local_networks keys
+        categories_list = list(request.category_local_networks.keys())
+    else:
+        raise HTTPException(
+            status_code=400,
+            detail="Either 'categories' or 'category_local_networks' must be provided."
+        )
+    
+    if not categories_list:
+        raise HTTPException(
+            status_code=400,
+            detail="At least one category must be provided."
+        )
+    
+    # Build category to local_network mapping
+    category_local_networks: Dict[str, str] = {}
+    for category in categories_list:
+        # Use category-specific local_network if provided, otherwise use default
+        if request.category_local_networks and category in request.category_local_networks:
+            category_local_networks[category] = request.category_local_networks[category]
+        elif request.local_network:
+            category_local_networks[category] = request.local_network
+        else:
+            raise HTTPException(
+                status_code=400,
+                detail=f"No local network specified for category '{category}'. Provide either 'local_network' (default) or 'category_local_networks' with this category."
+            )
+    
+    tier_mapping_service = NetworkTierMappingService()
+    network_mapping_service = NetworkMappingService()
+    recommendations: List[PlanRecommendationByCategoryResponse] = []
+    
+    # Debug: Print total items received
+    print(f"DEBUG: Received {len(external_items)} items from external API")
+    print(f"DEBUG: Product name: {product_name}")
+    
+    # Process each category
+    for category, local_network_value in category_local_networks.items():
+        # Derive tier filters from local network using product-specific mapping
+        filters = _derive_tier_filters(
+            local_network_value, 
+            claim_handler_name, 
+            tier_mapping_service,
+            product_name=product_name,
+            network_mapping_service=network_mapping_service
+        )
+        print(f"DEBUG: Category '{category}' - Local network '{local_network_value}' -> Tier filters: {filters}")
+        
+        # If defaulted to Gold, update claim_handler_id to MEDNET (1) and re-fetch items if needed
+        if filters["names"] == ["Gold"] and claim_handler_id != 1:
+            print(f"DEBUG: Defaulted to Gold, updating claim_handler_id from {claim_handler_id} to 1 (MEDNET)")
+            claim_handler_id = 1
+            claim_handler_name = "MEDNET"
+            # Re-fetch external items with MEDNET claim handler
+            external_response = await _call_external_plan_api(
+                claim_handler_id=claim_handler_id,
+                product_id=request.product_id
+            )
+            external_items = _get_external_api_items(external_response)
+            if not external_items:
+                raise HTTPException(
+                    status_code=502,
+                    detail="External plan API response did not include 'data.items' array."
+                )
+        
+        # Get mapped tier names and numbers for filtering
+        mapped_tier_names = filters["names"]
+        mapped_tier_numbers = filters["numbers"]
+        
+        if not mapped_tier_names and local_network_value:
+            # Fallback: try to find matching tier names
+            mapped_tier_names = tier_mapping_service.find_matching_tier_names(
+                local_network_value, 
+                claim_handler_name
+            )
+        
+        # Filter external API items based on all criteria
+        filtered_items = _filter_external_api_items(
+            items=external_items,
+            target_group_category=target_group_category,
+            location=request.location,
+            mapped_network_tier_names=mapped_tier_names,
+            mapped_network_tier_numbers=mapped_tier_numbers,
+            claim_handler_id=claim_handler_id,
+            product_id=request.product_id
+        )
+        
+        if not filtered_items:
+            # If no items match, try without network tier filter as fallback
+            filtered_items = _filter_external_api_items(
+                items=external_items,
+                target_group_category=target_group_category,
+                location=request.location,
+                mapped_network_tier_names=[],  # No network filter
+                mapped_network_tier_numbers=[],  # No network filter
+                claim_handler_id=claim_handler_id,
+                product_id=request.product_id
+            )
+        
+        if not filtered_items:
+            print(f"Warning: No plans found for category '{category}' with local network '{local_network_value}'.")
+            continue
+        
+        # Sort filtered items: prefer higher planCategoryID, then by name
+        filtered_items.sort(
+            key=lambda x: (
+                x.get("planCategoryID", 0) or 0,
+                x.get("name", "")
+            ),
+            reverse=True
+        )
+        
+        # Get the best matching item
+        best_item = filtered_items[0]
+        
+        # Try to get plan details from our database if plan ID exists
+        plan_id = best_item.get("id")
+        plan_name = best_item.get("name", "Unknown Plan")
+        network_name = best_item.get("networkName", "")
+        
+        # Get plan details from database if available
+        starting_price = None
+        annual_limit = None
+        annual_limit_text = None
+        
+        if plan_id:
+            try:
+                plan_obj = sql_server_db.query(HealthInsurancePlan).filter_by(ID=plan_id).first()
+                if plan_obj:
+                    plan_ids = [plan_id]
+                    plan_min_prices = _get_plan_min_prices(sql_server_db, plan_ids)
+                    plan_annual_limits = _get_plan_annual_limits(sql_server_db, plan_ids)
+                    starting_price = plan_min_prices.get(plan_id)
+                    annual_limit_info = plan_annual_limits.get(plan_id, {})
+                    annual_limit = annual_limit_info.get("value")
+                    annual_limit_text = annual_limit_info.get("text")
+            except Exception as e:
+                print(f"Warning: Could not fetch plan details for plan ID {plan_id}: {str(e)}")
+        
+        recommendation_reason = (
+            f"Matched target group category '{target_group_category}'"
+            + (f" and local network '{local_network_value}'" if local_network_value else "")
+            + (f" in {request.location}" if request.location else "")
+            + "."
+        )
+        
+        recommendations.append(PlanRecommendationByCategoryResponse(
+            plan_id=plan_id or 0,
+            plan_name=plan_name,
+            category=category,
+            similarity_score=1.0,
+            recommendation_reason=recommendation_reason,
+            product_id=request.product_id,
+            product_name=product_name,
+            starting_price=starting_price,
+            annual_limit=annual_limit,
+            annual_limit_text=annual_limit_text,
+            is_ai_recommended=True,
+            local_network=network_name
+        ))
+    
+    if not recommendations:
+        raise HTTPException(
+            status_code=404,
+            detail=f"No plans found for any category. Product ID '{request.product_id}', claim handler ID '{request.claim_handler_id}', target group category '{target_group_category}'."
+        )
+    
+    return PlanRecommendationsResponse(
+        recommendations=recommendations,
+        total_recommendations=len(recommendations)
     )
 
 

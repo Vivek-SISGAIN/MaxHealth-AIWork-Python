@@ -1,8 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Request, Query
 from sqlalchemy.orm import Session
-from typing import List, Optional
+from typing import List, Optional, Dict, Any
 from pydantic import BaseModel
-from app.database import get_db
+from app.database import get_db, get_sql_server_db
 from app.config import settings
 from app.schemas.tob import TOBResponse, TOBType, TOBStatus
 from app.services.tob_service import TOBService
@@ -262,7 +262,31 @@ async def _process_file_for_network_recommendation(file: UploadFile, db: Session
                 extracted_text_preview=None
             )
         
-        # DEFAULT: No logo found and no filename indicator -> default to Maxmed
+        # FALLBACK: Use LLM to detect product from PDF text if logo detection failed
+        try:
+            # Extract text from first page for LLM analysis
+            import fitz
+            pdf_doc = fitz.open(temp_file_path)
+            if len(pdf_doc) > 0:
+                first_page_text = pdf_doc[0].get_text()
+                pdf_doc.close()
+                
+                # Use LLM to detect product from text
+                llm_product_result = _detect_product_with_llm(first_page_text)
+                if llm_product_result:
+                    print(f"DEBUG: LLM detected product: {llm_product_result}")
+                    return NetworkRecommendationResponse(
+                        recommended_network=llm_product_result.get('product', 'Maxmed'),
+                        confidence=llm_product_result.get('confidence', 'medium'),
+                        reason=llm_product_result.get('reason', 'Product detected via LLM text analysis'),
+                        company_name=llm_product_result.get('company_name'),
+                        detected_type=llm_product_result.get('detected_type', 'company'),
+                        detected_from="llm_text"
+                    )
+        except Exception as e:
+            print(f"DEBUG: LLM product detection failed: {e}. Falling back to default.")
+        
+        # DEFAULT: No logo found, no filename indicator, and LLM failed -> default to Maxmed
         return NetworkRecommendationResponse(
             recommended_network="Maxmed",
             confidence="medium",
@@ -556,7 +580,8 @@ async def scan_tob_and_recommend_network(
 class NetworkDetectionResponse(BaseModel):
     """Response model for network detection from TOB PDF"""
     detected_network: str
-    source: str  # "pdf" if found in PDF, "default" if defaulted
+    local_network: Optional[str] = None  # Local network tier (e.g., Gold, Platinum, CN, GN, etc.)
+    source: str  # "llm" if found via LLM, "pdf" if found via regex, "default" if defaulted
     product: str
     allowed_networks: List[str]
     reason: str
@@ -567,8 +592,45 @@ class NetworkDetectionWrapperResponse(BaseModel):
     data: NetworkDetectionResponse
 
 
+class CombinedTOBAnalysisResponse(BaseModel):
+    """Response model for combined TOB analysis (product + claim handler + local network)"""
+    product: str  # Product name (Maxflex, Maxmed, Maxglobal, Maxwell)
+    product_id: Optional[int] = None  # Product ID from database
+    claim_handler: str  # Claim handler (NAS, NEURON, MEDNET, MAXNET) - this is detected_network
+    claim_handler_id: Optional[int] = None  # Claim handler (network) ID from database
+    local_network: Optional[str] = None  # Local network tier (Gold, Silver, Platinum, CN, GN, RN, etc.)
+    source: str  # "pdf" if found in PDF, "default" if defaulted
+    allowed_networks: List[str]  # List of allowed networks for this product
+    reason: str  # Explanation for the detection
+    company_name: Optional[str] = None  # Detected company name from logo (if found)
+    detected_type: str  # Type detected (company/individual/unknown)
+    detected_from: Optional[str] = None  # "logo" if detected from logo, null if no logo detected
+
+
+class CombinedTOBAnalysisWrapperResponse(BaseModel):
+    """Wrapper response model for combined TOB analysis with data key"""
+    data: CombinedTOBAnalysisResponse
+
+class CombinedTOBAnalysisWithCategoryResponse(CombinedTOBAnalysisResponse):
+    """Response model for combined TOB analysis with category"""
+    category: str  # Category: A, B, C, etc.
+    filename: str  # Original filename
+
+class MultipleTOBAnalysisResponse(BaseModel):
+    """Response model for multiple TOB analysis results"""
+    results: List[CombinedTOBAnalysisWithCategoryResponse]  # Results for each TOB file
+    results_by_category: Dict[str, CombinedTOBAnalysisWithCategoryResponse]  # Results organized by category (A, B, C, etc.)
+
+class MultipleTOBAnalysisWrapperResponse(BaseModel):
+    """Wrapper response model for multiple TOB analysis with data key"""
+    data: MultipleTOBAnalysisResponse
+
+
 def _extract_text_from_first_two_pages(file_path: str) -> str:
-    """Extract text from first 2 pages of PDF"""
+    """
+    Extract text from first few pages of PDF (increased to 10 pages for LLM analysis)
+    Network information can be on various pages in TOB documents
+    """
     try:
         import fitz  # PyMuPDF
     except ImportError:
@@ -585,9 +647,9 @@ def _extract_text_from_first_two_pages(file_path: str) -> str:
             pdf_doc.close()
             return ""
         
-        # Extract text from first 2 pages only
+        # Extract text from first 10 pages (increased for better LLM analysis)
         text_parts = []
-        pages_to_extract = min(2, total_pages)
+        pages_to_extract = min(10, total_pages)
         
         for page_num in range(pages_to_extract):
             page = pdf_doc[page_num]
@@ -602,6 +664,348 @@ def _extract_text_from_first_two_pages(file_path: str) -> str:
             status_code=500,
             detail=f"Failed to extract text from PDF: {str(e)}"
         )
+
+
+def _extract_network_info_with_llm(text: str, allowed_networks: List[str], all_local_networks: List[str]) -> Optional[Dict[str, str]]:
+    """
+    Use LLM to extract claim handler and local network from PDF text
+    Returns dict with 'claim_handler' and 'local_network' keys, or None if LLM is not available
+    """
+    try:
+        from app.config import settings
+        
+        llm_provider = getattr(settings, 'LLM_PROVIDER', 'openai').lower()
+        llm_enabled = getattr(settings, 'LLM_ENABLED', True)
+        
+        if not llm_enabled or llm_provider == 'none':
+            return None
+        
+        # Build prompt for LLM
+        prompt = f"""You are an expert at analyzing health insurance TOB (Table of Benefits) documents.
+
+Extract the following information from the TOB text below:
+
+1. **Claim Handler** (also called Claim Administrator, TPA, or Network Administrator):
+   - Must be one of: NAS, NEURON, MEDNET, MAXNET
+   - Look for phrases like "Claim Administrator", "Claims Administrator", "TPA", "Network Administrator", "Administered by"
+   - Also check for network names like "NAS General", "CLASSIC NAS", "NAS Network", "NEURON Network", "MEDNET Network"
+   - Return the exact value: NAS, NEURON, MEDNET, or MAXNET (all uppercase)
+
+2. **Local Network** (also called Network Tier, Plan Tier, Network Level, Plan Type, or Network Name):
+   - **CRITICAL - Cigna/SmartCare Plans**: Look for "Cigna Open 1", "Cigna Open 2", or "Cigna Open 3" - these are network tiers
+   - **Plan Number Mapping**: If document says "Plan 3" or "Plan SmartCare by Cigna Plan 3", check which "Cigna Open" tier it uses (Plan 3 typically uses "Cigna Open 3")
+   - **Look for "INSIDE THE UAE Network" section** - it lists the network tiers like "Cigna Open 1 - * Cigna Open 2 - * Cigna Open 3 -"
+   - **Extract EXACTLY as written**: If you see "Cigna Open 3", return exactly "Cigna Open 3" (preserve case, spacing, punctuation)
+   - Common tier values: Gold, Silver, Platinum, Diamond, Emerald, Green, Ruby, Pearl, Amber, Bronze, Blue, Jade
+   - Network codes: GN, CN, RN, SRN, GN+, RN1, RN2, RN3, N1, N2, N3, N4
+   - Descriptive names: General, Classic, Premium, Standard, Basic, Short Term, Long Term, Comprehensive, Exclusive
+   - Look for phrases like "Network:", "Tier:", "Plan:", "Level:", "Plan Type:", "Network Tier:", "INSIDE THE UAE Network:", "Network Co-insurance:", or values in parentheses like "(GN)", "(CN)", "(RN)"
+   - Check table headers, benefit summaries, network sections, plan comparison sections
+   - **IMPORTANT**: Extract the EXACT network tier name as it appears. Be precise - this is critical for accurate matching.
+   - Do not return null unless you are absolutely certain there is NO network tier information anywhere in the document.
+   - Return the exact value as it appears in the document (case-sensitive, preserve spacing and punctuation)
+
+**Allowed Claim Handlers for this product:** {', '.join(allowed_networks)}
+
+**Available Local Networks in database (for reference):** {', '.join(all_local_networks[:20])}...
+
+**TOB Text (first 10 pages):**
+{text[:12000]}
+
+**CRITICAL EXTRACTION INSTRUCTIONS - EXTRACT EXACT VALUES:**
+
+1. **Read through ALL text systematically** - including tables, headers, footers, benefit sections, network sections, plan details
+
+2. **For Cigna/SmartCare plans (SPECIFIC PATTERNS TO LOOK FOR):**
+   - Search for section: "INSIDE THE UAE Network" - it will list network tiers like "Cigna Open 1 - * Cigna Open 2 - * Cigna Open 3 -"
+   - Look for: "Cigna Open 1", "Cigna Open 2", "Cigna Open 3" - extract the EXACT one mentioned for the plan
+   - If you see "Plan 3" or "Plan SmartCare by Cigna Plan 3", find which "Cigna Open" tier it corresponds to
+   - Check "Network Co-insurance" section - it shows which tier applies (e.g., "Cigna Open 3 - Nil" means Plan 3 uses "Cigna Open 3")
+   - **Extract EXACTLY**: If you see "Cigna Open 3", return "Cigna Open 3" (NOT "Open 3", NOT "3", NOT "Cigna Open3", NOT "cigna open 3" - preserve exact case and spacing)
+
+3. **For other providers:**
+   - Look for network tier in: plan summaries, benefit tables, network sections, plan comparison sections
+   - Patterns: "Network: [tier]", "Plan Type: [tier]", "Tier: [tier]", "[tier] Network", "Network Tier: [tier]"
+   - Look for network codes in parentheses: "(GN)", "(CN)", "(RN)", "(N1)", etc.
+   - Extract the EXACT value as written
+
+4. **Extraction Rules:**
+   - Extract the PRIMARY/MAIN network tier for the plan (if multiple tiers mentioned)
+   - Preserve exact case, spacing, punctuation (e.g., "Cigna Open 3" not "cigna open 3")
+   - If you see "Plan 3" with "Cigna Open 3" mentioned, extract "Cigna Open 3"
+   - Be precise - extract exactly what you see, don't normalize or abbreviate
+
+5. **Do NOT return null** unless you are absolutely certain there is NO network tier information anywhere in the document.
+
+**Remember: Accuracy is critical - extract the EXACT network tier name as it appears in the document. Preserve case, spacing, and punctuation exactly.**
+
+Return a JSON object with this exact structure:
+{{
+    "claim_handler": "NAS" or "NEURON" or "MEDNET" or "MAXNET" or null,
+    "local_network": "Cigna Open 3" or "Gold" or "GN" or "Silver" etc. or null,
+    "confidence": "high" or "medium" or "low",
+    "reason": "Brief explanation of how you found these values, including the exact text you extracted"
+}}
+
+**CRITICAL FOR LOCAL_NETWORK:**
+- Extract the EXACT value as it appears (e.g., "Cigna Open 3" not "Open 3" or "3")
+- Preserve case, spacing, punctuation exactly
+- If you see "Plan 3" with "Cigna Open 3", extract "Cigna Open 3"
+- Only return null if you are absolutely certain there is NO network tier information in the document
+
+Be precise and extract exactly what you see in the document."""
+
+        # Call LLM
+        if llm_provider == 'openai':
+            result = _call_openai_llm(prompt)
+        elif llm_provider == 'anthropic':
+            result = _call_anthropic_llm(prompt)
+        else:
+            return None
+        
+        # Validate and normalize result
+        claim_handler = result.get('claim_handler')
+        local_network = result.get('local_network')
+        
+        # Validate claim handler is in allowed list
+        if claim_handler:
+            claim_handler = claim_handler.upper().strip()
+            if claim_handler not in allowed_networks:
+                print(f"DEBUG: LLM found '{claim_handler}' but it's not in allowed networks {allowed_networks}. Ignoring.")
+                claim_handler = None
+        
+        # Normalize local network and validate against database
+        if local_network:
+            local_network = local_network.strip()
+            local_network_normalized = local_network.upper()
+            matched = False
+            
+            # Try to match against database values (case-insensitive)
+            for db_local_network in all_local_networks:
+                if db_local_network and db_local_network.upper().strip() == local_network_normalized:
+                    local_network = db_local_network  # Use exact database value
+                    matched = True
+                    print(f"DEBUG: LLM found local_network '{local_network}' - matched in database")
+                    break
+            
+            # Also try partial/fuzzy matching (e.g., "Super Restricted" might match "NAS Super Restricted (SRN) Network")
+            if not matched:
+                local_network_lower = local_network.lower()
+                for db_local_network in all_local_networks:
+                    if db_local_network:
+                        db_value_lower = db_local_network.lower()
+                        # Check if LLM value is contained in database value or vice versa
+                        if local_network_lower in db_value_lower or db_value_lower in local_network_lower:
+                            # Check if it's a meaningful match (not just a word match)
+                            # For example, "Super Restricted" should match "NAS Super Restricted (SRN) Network"
+                            if len(local_network_lower.split()) > 1 or len(db_value_lower.split()) > 1:
+                                local_network = db_local_network
+                                print(f"DEBUG: LLM found local_network '{local_network}' - matched via partial match in database")
+                                matched = True
+                                break
+            
+            if not matched:
+                # LLM-extracted value not in database - preserve it for mapping check later
+                print(f"DEBUG: LLM found local_network '{local_network}' but it's not in database. Will check mapping before defaulting to 'Gold'.")
+                # Keep the value so we can check mapping later (don't set to None yet)
+        
+        # Always return result if claim_handler is found, even if local_network is null
+        # This allows us to use LLM for claim_handler while falling back to regex for local_network
+        if claim_handler:
+            print(f"DEBUG: LLM extraction result - claim_handler: {claim_handler}, local_network: {local_network}, confidence: {result.get('confidence')}, reason: {result.get('reason')}")
+            if not local_network:
+                print(f"DEBUG: LLM found claim_handler but local_network is null. Will fall back to regex extraction for local_network.")
+            return {
+                'claim_handler': claim_handler,
+                'local_network': local_network,  # Can be None
+                'confidence': result.get('confidence', 'medium'),
+                'reason': result.get('reason', '')
+            }
+        
+        # If only local_network found (no claim_handler), still return it
+        if local_network:
+            print(f"DEBUG: LLM extraction result - claim_handler: {claim_handler}, local_network: {local_network}, confidence: {result.get('confidence')}, reason: {result.get('reason')}")
+            return {
+                'claim_handler': claim_handler,  # Can be None
+                'local_network': local_network,
+                'confidence': result.get('confidence', 'medium'),
+                'reason': result.get('reason', '')
+            }
+        
+        print(f"DEBUG: LLM extraction returned no results. Raw result: {result}")
+        return None
+        
+    except Exception as e:
+        print(f"DEBUG: LLM extraction failed: {e}. Falling back to regex-based extraction.")
+        return None
+
+
+def _detect_product_with_llm(text: str) -> Optional[Dict[str, str]]:
+    """
+    Use LLM to detect product (Maxflex, Maxmed, Maxglobal, Maxwell) from PDF text
+    Returns dict with 'product', 'company_name', 'confidence', 'reason', 'detected_type', or None if LLM is not available
+    """
+    try:
+        from app.config import settings
+        
+        llm_provider = getattr(settings, 'LLM_PROVIDER', 'openai').lower()
+        llm_enabled = getattr(settings, 'LLM_ENABLED', True)
+        
+        if not llm_enabled or llm_provider == 'none':
+            return None
+        
+        # Build prompt for LLM
+        prompt = f"""You are an expert at analyzing health insurance TOB (Table of Benefits) documents.
+
+Analyze the PDF text below and determine which MaxHealth product this TOB belongs to:
+
+**Product Categories:**
+1. **Maxflex**: For Bupa, Allianz, or Cigna Flex plans
+2. **Maxglobal**: For Cigna Smarcare (also written as "SmartCare by Cigna", "Cigna SmartCare", "SmartCare") or April International plans
+3. **Maxmed**: For HanseMerkur, ADNIC, Orient, Sukoon, Daman, Takaful Emarat, Nextcare, or any other insurance company
+4. **Maxwell**: For individual/personal policies (not company group policies)
+
+**Important Notes:**
+- "SmartCare by Cigna", "Cigna SmartCare", "SmartCare", "Cigna Smarcare" all map to **Maxglobal**
+- "Cigna Flex" maps to **Maxflex** (different from SmartCare)
+- Look for company names, plan names, or insurance provider mentions
+- Check if it's an individual policy (Maxwell) vs company group policy
+
+**PDF Text (first page):**
+{text[:4000]}
+
+Return a JSON object with this exact structure:
+{{
+    "product": "Maxflex" or "Maxmed" or "Maxglobal" or "Maxwell",
+    "company_name": "Name of the insurance company found (e.g., 'Cigna', 'Bupa', 'ADNIC')",
+    "confidence": "high" or "medium" or "low",
+    "reason": "Brief explanation of how you determined the product",
+    "detected_type": "company" or "individual"
+}}
+
+Be precise and analyze the text carefully. If you see "SmartCare" or "Smart Care" with "Cigna", it's Maxglobal."""
+
+        # Call LLM
+        if llm_provider == 'openai':
+            result = _call_openai_llm(prompt)
+        elif llm_provider == 'anthropic':
+            result = _call_anthropic_llm(prompt)
+        else:
+            return None
+        
+        # Validate and normalize result
+        product = result.get('product')
+        if product:
+            product = product.strip()
+            # Normalize product name
+            product_lower = product.lower()
+            if 'maxflex' in product_lower:
+                product = 'Maxflex'
+            elif 'maxglobal' in product_lower:
+                product = 'Maxglobal'
+            elif 'maxwell' in product_lower:
+                product = 'Maxwell'
+            elif 'maxmed' in product_lower:
+                product = 'Maxmed'
+            else:
+                # Default to Maxmed if unrecognized
+                product = 'Maxmed'
+                print(f"DEBUG: LLM returned unrecognized product '{result.get('product')}', defaulting to Maxmed")
+        
+        if product:
+            print(f"DEBUG: LLM product detection result - product: {product}, company_name: {result.get('company_name')}, confidence: {result.get('confidence')}, reason: {result.get('reason')}")
+            return {
+                'product': product,
+                'company_name': result.get('company_name'),
+                'confidence': result.get('confidence', 'medium'),
+                'reason': result.get('reason', ''),
+                'detected_type': result.get('detected_type', 'company')
+            }
+        
+        return None
+        
+    except Exception as e:
+        print(f"DEBUG: LLM product detection failed: {e}. Falling back to default.")
+        return None
+
+
+def _call_openai_llm(prompt: str) -> Dict[str, Any]:
+    """Call OpenAI LLM for network extraction"""
+    try:
+        import openai
+        from app.config import settings
+        
+        api_key = getattr(settings, 'OPENAI_API_KEY', None)
+        if not api_key:
+            raise ValueError("OPENAI_API_KEY not set")
+        
+        # Initialize with httpx client to avoid proxy issues (same pattern as other services)
+        try:
+            import httpx
+            http_client = httpx.Client()
+            client = openai.OpenAI(api_key=api_key, http_client=http_client)
+        except ImportError:
+            # Fallback to normal initialization if httpx not available
+            try:
+                client = openai.OpenAI(api_key=api_key)
+            except TypeError:
+                # If proxy error occurs, try with explicit http_client creation
+                import httpx
+                http_client = httpx.Client()
+                client = openai.OpenAI(api_key=api_key, http_client=http_client)
+        
+        model = getattr(settings, 'OPENAI_MODEL', 'gpt-3.5-turbo')
+        
+        response = client.chat.completions.create(
+            model=model,
+            messages=[
+                {"role": "system", "content": "You are an expert at extracting structured information from health insurance documents. Always return valid JSON."},
+                {"role": "user", "content": prompt}
+            ],
+            temperature=0.1,  # Low temperature for accurate extraction
+            response_format={"type": "json_object"},
+            max_tokens=800  # Increased to allow more detailed reasoning
+        )
+        
+        result = json.loads(response.choices[0].message.content)
+        return result
+    except Exception as e:
+        raise ValueError(f"OpenAI API call failed: {str(e)}")
+
+
+def _call_anthropic_llm(prompt: str) -> Dict[str, Any]:
+    """Call Anthropic Claude LLM for network extraction"""
+    try:
+        import anthropic
+        from app.config import settings
+        
+        api_key = getattr(settings, 'ANTHROPIC_API_KEY', None)
+        if not api_key:
+            raise ValueError("ANTHROPIC_API_KEY not set")
+        
+        client = anthropic.Anthropic(api_key=api_key)
+        model = getattr(settings, 'ANTHROPIC_MODEL', 'claude-3-opus-20240229')
+        
+        response = client.messages.create(
+            model=model,
+            max_tokens=800,  # Increased to allow more detailed reasoning
+            temperature=0.1,
+            messages=[
+                {"role": "user", "content": prompt}
+            ]
+        )
+        
+        content = response.content[0].text
+        # Extract JSON from response
+        json_match = re.search(r'\{.*\}', content, re.DOTALL)
+        if json_match:
+            result = json.loads(json_match.group())
+        else:
+            result = json.loads(content)
+        
+        return result
+    except Exception as e:
+        raise ValueError(f"Anthropic API call failed: {str(e)}")
 
 
 def _search_networks_in_text(text: str) -> Optional[str]:
@@ -642,7 +1046,8 @@ def _get_allowed_networks_for_product(product: str) -> List[str]:
 async def _process_file_for_network_detection(
     file: UploadFile,
     product: str,
-    allowed_networks: List[str]
+    allowed_networks: List[str],
+    sql_server_db: Session
 ) -> NetworkDetectionResponse:
     """Process a single file and return network detection result"""
     # Validate file is PDF
@@ -682,8 +1087,325 @@ async def _process_file_for_network_detection(
                 detail=f"Invalid PDF file: {error_message}"
             )
         
-        # Extract text from first 2 pages
+        # Extract text from first 10 pages (function name is misleading - it extracts 10 pages for LLM analysis)
         extracted_text = _extract_text_from_first_two_pages(temp_file_path)
+        
+        # Get all possible local network values from database
+        from app.services.product_service import ProductService
+        all_local_networks = ProductService.get_all_local_networks(sql_server_db, include_archived=False)
+        print(f"DEBUG: Found {len(all_local_networks)} distinct local networks in database: {all_local_networks[:10]}...")  # Show first 10
+        
+        # Try LLM extraction first (more accurate)
+        llm_result = None
+        try:
+            llm_result = _extract_network_info_with_llm(extracted_text, allowed_networks, all_local_networks)
+            if llm_result and (llm_result.get('claim_handler') or llm_result.get('local_network')):
+                print(f"DEBUG: Using LLM extraction results: {llm_result}")
+        except Exception as e:
+            print(f"DEBUG: LLM extraction not available or failed: {e}. Using regex-based extraction.")
+        
+        # If LLM found claim handler, use it; otherwise fall back to regex
+        detected_network = None
+        if llm_result and llm_result.get('claim_handler'):
+            detected_network = llm_result.get('claim_handler')
+            print(f"DEBUG: Claim handler from LLM: {detected_network}")
+        
+        # Extract local_network from PDF text
+        # First, try to use LLM result if available
+        local_network = None
+        original_llm_local_network = None  # Preserve original LLM value
+        original_detected_local_network = None  # Preserve any detected value (LLM or regex) for mapping checks
+        if llm_result and llm_result.get('local_network'):
+            original_llm_local_network = llm_result.get('local_network')
+            local_network = original_llm_local_network
+            original_detected_local_network = original_llm_local_network  # Preserve for mapping
+            print(f"DEBUG: Local network from LLM: {local_network}")
+        
+        # If LLM didn't find local_network, fall back to regex-based extraction
+        if not local_network:
+            extracted_text_lower = extracted_text.lower()
+        
+        # Track original detected value from regex (before database matching)
+        original_regex_detected_value = None
+        
+        # First, try to extract from common patterns like "(GN)", "(CN)", "GN", "CN" in parentheses
+        # This handles cases like "CLASSIC NAS General (GN)" - extract "(GN)" first
+        # Prioritize matches near "Network" keyword or common network codes
+        parentheses_pattern = r'\(([A-Z0-9+\-]+)\)'
+        parentheses_matches = re.findall(parentheses_pattern, extracted_text, re.IGNORECASE)
+        
+        # Common network tier codes (prioritize these)
+        common_network_codes = ['GN', 'CN', 'RN', 'SRN', 'GN+', 'RN1', 'RN2', 'RN3', 'N1', 'N2', 'N3', 'N4']
+        
+        # PRIORITY 1: Check for parentheses near "Network" keyword first (highest priority)
+        # This handles "Network\n\nCLASSIC NAS General (GN)" - extract "(GN)"
+        # Allow newlines and whitespace between "Network" and parentheses (within reasonable distance)
+        network_section_pattern = r'Network\s+(?:[^\n]|\n)*?\(([A-Z0-9+\-]+)\)'
+        network_section_match = re.search(network_section_pattern, extracted_text, re.IGNORECASE)
+        if network_section_match:
+            match_normalized = network_section_match.group(1).strip().upper()
+            # Check if it's a common network code OR if it's in database
+            if match_normalized in common_network_codes:
+                # Check database for exact match
+                for db_local_network in all_local_networks:
+                    if db_local_network and db_local_network.upper().strip() == match_normalized:
+                        local_network = db_local_network
+                        print(f"DEBUG: Matched local_network '{local_network}' from parentheses near 'Network' keyword (common code)")
+                        break
+                # If not in database but is a common code, use it anyway (normalized)
+                if not local_network:
+                    local_network = match_normalized
+                    original_regex_detected_value = match_normalized  # Preserve for mapping
+                    print(f"DEBUG: Matched local_network '{local_network}' from parentheses near 'Network' keyword (common code, not in DB)")
+            else:
+                # Not a common code, check database
+                for db_local_network in all_local_networks:
+                    if db_local_network and db_local_network.upper().strip() == match_normalized:
+                        local_network = db_local_network
+                        print(f"DEBUG: Matched local_network '{local_network}' from parentheses near 'Network' keyword")
+                        break
+        
+        # PRIORITY 2: If not found near Network, check for common network codes in any parentheses
+        if not local_network and parentheses_matches:
+            for match in parentheses_matches:
+                match_normalized = match.strip().upper()
+                if match_normalized in common_network_codes:
+                    # Check if it's in database
+                    for db_local_network in all_local_networks:
+                        if db_local_network and db_local_network.upper().strip() == match_normalized:
+                            local_network = db_local_network
+                            print(f"DEBUG: Matched local_network '{local_network}' from parentheses pattern '(GN)' etc. (common code)")
+                            break
+                    # If not in database but is a common code, use it anyway
+                    if not local_network:
+                        local_network = match_normalized
+                        original_regex_detected_value = match_normalized  # Preserve for mapping
+                        print(f"DEBUG: Matched local_network '{local_network}' from parentheses pattern (common code, not in DB)")
+                        break
+        
+        # PRIORITY 3: Fallback - check all parentheses matches against database
+        if not local_network and parentheses_matches:
+            for match in parentheses_matches:
+                match_normalized = match.strip().upper()
+                for db_local_network in all_local_networks:
+                    if db_local_network and db_local_network.upper().strip() == match_normalized:
+                        local_network = db_local_network
+                        print(f"DEBUG: Matched local_network '{local_network}' from parentheses pattern")
+                        break
+                if local_network:
+                    break
+        
+        # If not found in parentheses, try matching against database values
+        # BUT: Exclude matches that contain claim handler names (like "NAS General") if we found parentheses
+        # This prevents false positives when parentheses pattern should have matched
+        if not local_network:
+            # Try to find local network in PDF text by matching against database values
+            # Use case-insensitive matching and check for partial matches
+            # Skip database matching if we found parentheses patterns but none matched (to avoid false positives)
+            skip_db_matching = False
+            if parentheses_matches:
+                # Check if any parentheses match was a common network code
+                found_common_code = any(match.strip().upper() in common_network_codes for match in parentheses_matches)
+                if found_common_code:
+                    # We found a common code in parentheses but didn't match it - skip DB matching to avoid false positives
+                    skip_db_matching = True
+                    print(f"DEBUG: Found common network codes in parentheses {parentheses_matches} but none matched. Skipping database matching to avoid false positives like 'NAS General'.")
+            
+            if not skip_db_matching:
+                for db_local_network in all_local_networks:
+                    if not db_local_network:
+                        continue
+                    
+                    db_network_lower = db_local_network.lower().strip()
+                
+                    # Check for exact match (case-insensitive) with word boundaries
+                    pattern = r'\b' + re.escape(db_network_lower) + r'\b'
+                    if re.search(pattern, extracted_text_lower):
+                        local_network = db_local_network  # Use original case from database
+                        print(f"DEBUG: Matched local_network '{local_network}' from database in PDF text")
+                        break
+                    
+                    # Also check for partial matches (e.g., "Short Term" might appear as "short-term" or "short term")
+                    # Split multi-word networks and check if all words appear
+                    db_words = db_network_lower.split()
+                    if len(db_words) > 1:
+                        # Check if all words appear in text (in any order, but close together)
+                        words_found = all(word in extracted_text_lower for word in db_words)
+                        if words_found:
+                            # Verify words appear relatively close to each other (within 100 characters)
+                            # Create pattern that matches all words within reasonable distance
+                            pattern = r'(?:' + '|'.join([re.escape(word) for word in db_words]) + r')'
+                            matches = list(re.finditer(pattern, extracted_text_lower))
+                            if len(matches) >= len(db_words):
+                                # Check if matches are close together
+                                positions = [m.start() for m in matches]
+                                if max(positions) - min(positions) < 100:  # Words within 100 chars
+                                    local_network = db_local_network
+                                    print(f"DEBUG: Matched local_network '{local_network}' (partial match) from database in PDF text")
+                                    break
+        
+        # Preserve original detected value for mapping checks (use regex value if LLM didn't find one)
+        if not original_detected_local_network and original_regex_detected_value:
+            original_detected_local_network = original_regex_detected_value
+        elif not original_detected_local_network and local_network:
+            # If we found a local_network but haven't preserved it yet, preserve it now
+            original_detected_local_network = local_network
+        
+        if not local_network:
+            print(f"DEBUG: No local_network found in PDF text matching database values")
+        
+        # Map external network names to internal database values using NetworkMappingService
+        # First, try to detect provider name from PDF text (for mapping external networks)
+        from app.services.network_mapping_service import NetworkMappingService
+        network_mapper = NetworkMappingService()
+        
+        # Extract provider name from PDF (e.g., "NGI", "ADNIC", "DubaiCare")
+        provider_name = None
+        provider_keywords = ['ngi', 'national general insurance', 'healthnet', 'adnic', 'dubaicare', 'nextcare', 'fmc', 'sehteq', 'msh', 'oman insurance', 'axa', 'whealth', 'aafiya', 'metlife', 'saico', 'new india', 'nlgi', 'cigna']
+        extracted_text_lower_for_provider = extracted_text.lower()
+        for keyword in provider_keywords:
+            if keyword in extracted_text_lower_for_provider:
+                # Map keyword to provider name
+                if keyword in ['ngi', 'national general insurance', 'healthnet']:
+                    provider_name = 'ngi'
+                elif keyword == 'adnic':
+                    provider_name = 'adnic'
+                elif keyword == 'dubaicare':
+                    provider_name = 'dubaicare'
+                elif keyword == 'nextcare':
+                    provider_name = 'nextcare'
+                elif keyword == 'fmc':
+                    provider_name = 'fmc'
+                elif keyword == 'sehteq':
+                    provider_name = 'sehteq'
+                elif keyword == 'msh':
+                    provider_name = 'msh'
+                elif keyword in ['oman insurance', 'oman']:
+                    provider_name = 'oman insurance'
+                elif keyword == 'axa':
+                    provider_name = 'axa'
+                elif keyword == 'whealth':
+                    provider_name = 'whealth'
+                elif keyword == 'aafiya':
+                    provider_name = 'aafiya'
+                elif keyword == 'metlife':
+                    provider_name = 'metlife'
+                elif keyword == 'saico':
+                    provider_name = 'saico'
+                elif keyword in ['new india', 'new india assurance']:
+                    provider_name = 'new india'
+                elif keyword == 'nlgi':
+                    provider_name = 'nlgi'
+                elif keyword in ['cigna', 'cigna smarcare']:
+                    provider_name = 'cigna'
+                break
+        
+        # Skip mapping - user will do mapping later
+        # Just preserve the original detected value
+        mapped_local_network = None
+        
+        # If LLM provided original local_network, validate it against database first
+        if original_llm_local_network:
+            llm_network_normalized = original_llm_local_network.strip().upper()
+            matched_in_db = False
+            
+            # Check exact match
+            for db_local_network in all_local_networks:
+                if db_local_network and db_local_network.upper().strip() == llm_network_normalized:
+                    local_network = db_local_network
+                    matched_in_db = True
+                    print(f"DEBUG: Using original LLM local_network: '{local_network}' (matched in database)")
+                    break
+            
+            # Try partial/fuzzy matching if exact match failed
+            if not matched_in_db:
+                llm_network_lower = original_llm_local_network.lower()
+                for db_local_network in all_local_networks:
+                    if db_local_network:
+                        db_value_lower = db_local_network.lower()
+                        # Check if LLM value is contained in database value or vice versa
+                        if llm_network_lower in db_value_lower or db_value_lower in llm_network_lower:
+                            # Check if it's a meaningful match (not just a word match)
+                            if len(llm_network_lower.split()) > 1 or len(db_value_lower.split()) > 1:
+                                local_network = db_local_network
+                                matched_in_db = True
+                                print(f"DEBUG: Using original LLM local_network: '{local_network}' (matched via partial match in database)")
+                                break
+            
+            if not matched_in_db:
+                # LLM-extracted value not in database - return LLM value directly (user will do mapping later)
+                print(f"DEBUG: Original LLM local_network '{original_llm_local_network}' not found in database. Returning LLM value directly (mapping will be done later).")
+                local_network = original_llm_local_network  # Return the LLM value as-is
+        else:
+            # Validate local_network against database - but keep original value if not found (user will do mapping later)
+            # Also exclude local networks that contain claim handler names (NAS, NEURON, MEDNET, etc.)
+            # BUT: Only exclude if it's NOT a valid database value (database values like "MedNet GREEN" are valid)
+            claim_handlers_lower = ['nas', 'neuron', 'mednet', 'maxnet']
+            
+            if local_network:
+                # First, check if detected local_network exists in database (exact match)
+                local_network_normalized = local_network.strip()
+                local_network_found = False
+                
+                for db_local_network in all_local_networks:
+                    if db_local_network and db_local_network.strip() == local_network_normalized:
+                        local_network_found = True
+                        local_network = db_local_network  # Use exact database value (preserves case)
+                        print(f"DEBUG: Found exact match in database: '{local_network}'")
+                        break
+                
+                # If found in database, keep it (even if it contains claim handler name - it's valid)
+                # Only check for claim handler names if NOT found in database
+                if not local_network_found:
+                    # If not found as exact match, check if it's a common code (GN, CN, RN, SRN, etc.)
+                    # and try to find a database value that contains it in parentheses or matches it
+                    if local_network_normalized.upper() in common_network_codes:
+                        print(f"DEBUG: Detected common code '{local_network_normalized}' not found as exact match. Searching for database value containing it...")
+                        # Try to find database value that contains this code (e.g., "GN" -> "NAS General (GN) Network")
+                        search_pattern = local_network_normalized.upper()
+                        for db_local_network in all_local_networks:
+                            if db_local_network:
+                                db_value_upper = db_local_network.upper()
+                                # Check if database value contains the code in parentheses or as standalone
+                                if f"({search_pattern})" in db_value_upper or db_value_upper.endswith(f" {search_pattern}"):
+                                    local_network = db_local_network
+                                    local_network_found = True
+                                    print(f"DEBUG: Found database value '{local_network}' containing '{search_pattern}'")
+                                    break
+                        
+                        # If still not found but it's a common code, use it anyway (it's valid)
+                        if not local_network_found:
+                            print(f"DEBUG: Common code '{local_network_normalized}' not found in database, but keeping it as valid common code.")
+                            # Keep the detected value (e.g., "GN") as it's a valid common code
+                            local_network = local_network_normalized
+                            local_network_found = True
+                    else:
+                        # Check if it contains claim handler name (only if not a common code and not in database)
+                        local_network_lower = local_network.lower().strip()
+                        contains_claim_handler = any(handler in local_network_lower for handler in claim_handlers_lower)
+                        
+                        if contains_claim_handler:
+                            print(f"DEBUG: Detected local_network '{local_network}' contains claim handler name and is not in database. Excluding and defaulting to 'Gold'.")
+                            local_network = None  # Reset to trigger default to Gold
+                        else:
+                            # Not found in database - return detected value directly (user will do mapping later)
+                            print(f"DEBUG: Detected local_network '{local_network}' not found in database. Returning detected value directly (mapping will be done later).")
+                            # Keep the detected value as-is (don't set to None)
+        
+        # Default to "Gold" only if no local_network was detected at all (not if it's just not in database)
+        if not local_network:
+            print(f"DEBUG: No local_network detected at all. Defaulting to 'Gold'.")
+            # Check if "Gold" exists in database
+            gold_found = False
+            for db_local_network in all_local_networks:
+                if db_local_network and db_local_network.strip().lower() == "gold":
+                    local_network = db_local_network  # Use exact database value
+                    gold_found = True
+                    break
+            if not gold_found:
+                # If "Gold" is not in database, use "Gold" anyway as fallback
+                local_network = "Gold"
+                print(f"DEBUG: 'Gold' not found in database, using 'Gold' as fallback.")
         
         # Helper function to get default network (MEDNET if allowed, otherwise first allowed)
         def get_default_network() -> str:
@@ -696,6 +1418,7 @@ async def _process_file_for_network_detection(
             default_network = get_default_network()
             return NetworkDetectionResponse(
                 detected_network=default_network,
+                local_network=local_network,
                 source="default",
                 product=product_normalized,
                 allowed_networks=allowed_networks,
@@ -703,37 +1426,44 @@ async def _process_file_for_network_detection(
             )
         
         # Search for network names in extracted text
-        detected_network = _search_networks_in_text(extracted_text)
+        # Use LLM result if available, otherwise fall back to regex
+        if not detected_network:
+            detected_network = _search_networks_in_text(extracted_text)
         
         if detected_network:
             # Check if detected network is in allowed list
             if detected_network in allowed_networks:
+                # Determine source: "llm" if LLM found it, "pdf" if regex found it
+                source = "llm" if (llm_result and llm_result.get('claim_handler') == detected_network) else "pdf"
                 return NetworkDetectionResponse(
                     detected_network=detected_network,
-                    source="pdf",
+                    local_network=local_network,
+                    source=source,
                     product=product_normalized,
                     allowed_networks=allowed_networks,
-                    reason=f"Network '{detected_network}' found in PDF and is allowed for product '{product_normalized}'."
+                    reason=(f"Network '{detected_network}' found in PDF via LLM." if source == "llm" else f"Network '{detected_network}' found in PDF") + f" and is allowed for product '{product_normalized}'." + (f" Local network '{local_network}' detected." if local_network else "")
                 )
             else:
                 # Network found but not allowed for this product, default to MEDNET (if allowed, otherwise first allowed)
                 default_network = get_default_network()
                 return NetworkDetectionResponse(
                     detected_network=default_network,
+                    local_network=local_network,
                     source="default",
                     product=product_normalized,
                     allowed_networks=allowed_networks,
-                    reason=f"Network '{detected_network}' found in PDF but is not allowed for product '{product_normalized}'. Defaulting to {default_network}."
+                    reason=f"Network '{detected_network}' found in PDF but is not allowed for product '{product_normalized}'. Defaulting to {default_network}." + (f" Local network '{local_network}' detected." if local_network else "")
                 )
         else:
             # No network found in PDF, default to MEDNET (if allowed, otherwise first allowed network)
             default_network = get_default_network()
             return NetworkDetectionResponse(
                 detected_network=default_network,
+                local_network=local_network,
                 source="default",
                 product=product_normalized,
                 allowed_networks=allowed_networks,
-                reason=f"No network found in PDF. Defaulting to {default_network} based on product '{product_normalized}'."
+                reason=(f"No network found in PDF via LLM or regex. Defaulting to {default_network} based on product '{product_normalized}'.") + (f" Local network '{local_network}' detected." if local_network else "")
             )
         
     except HTTPException:
@@ -757,10 +1487,11 @@ async def detect_network_from_tob(
     request: Request,
     product: str = Query(..., description="Product name: Maxflex, Maxmed, Maxglobal, Maxwell, or any other"),
     file: Optional[UploadFile] = File(None, description="TOB PDF file - for multipart/form-data requests"),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    sql_server_db: Session = Depends(get_sql_server_db)
 ):
     """
-    Detect network from TOB PDF based on product type
+    Detect network and local network from TOB PDF based on product type
     
     **Supports both JSON and multipart/form-data requests**
     
@@ -776,17 +1507,19 @@ async def detect_network_from_tob(
     **Process:**
     1. Validates PDF is text-based (rejects image-based PDFs)
     2. Extracts text from first 2 pages
-    3. Searches for network names (NAS, NEURON, MEDNET, MAXNET)
-    4. Applies product-based filtering:
+    3. Searches for network names (NAS, NEURON, MEDNET, MAXNET) - these are claim handlers
+    4. Extracts local network tier (Gold, Silver, Platinum, CN, GN, RN, N1, N2, etc.) from PDF
+    5. Applies product-based filtering:
        - Maxflex → NAS, NEURON, MEDNET
        - Maxmed → NAS, NEURON, MEDNET
        - Maxglobal → NEURON, MEDNET
        - Maxwell → MEDNET only
        - Any other → MEDNET only
-    5. Returns detected network (from PDF if found, otherwise default based on product)
+    6. Returns detected network (claim handler) and local network (tier) from PDF
     
     **Returns:**
-    - detected_network: Network name found/selected
+    - detected_network: Claim handler name found/selected (NAS, NEURON, MEDNET, MAXNET)
+    - local_network: Local network tier detected from PDF (e.g., Gold, Silver, Platinum, CN, GN, RN, N1, N2, etc.) or null if not found
     - source: "pdf" if found in PDF, "default" if defaulted
     - product: Product name provided
     - allowed_networks: List of allowed networks for this product
@@ -907,7 +1640,7 @@ async def detect_network_from_tob(
             )
         
         # Process the first file
-        result = await _process_file_for_network_detection(upload_file, product_normalized, allowed_networks)
+        result = await _process_file_for_network_detection(upload_file, product_normalized, allowed_networks, sql_server_db)
         return NetworkDetectionWrapperResponse(data=result)
     
     # Handle multipart/form-data (original implementation for backward compatibility)
@@ -918,6 +1651,289 @@ async def detect_network_from_tob(
         )
     
     # Process the file
-    result = await _process_file_for_network_detection(file, product_normalized, allowed_networks)
+    result = await _process_file_for_network_detection(file, product_normalized, allowed_networks, sql_server_db)
     return NetworkDetectionWrapperResponse(data=result)
+
+
+@router.post("/analyze-tob", response_model=MultipleTOBAnalysisWrapperResponse)
+async def analyze_tob(
+    request: Request,
+    file: Optional[UploadFile] = File(None, description="TOB PDF file - for multipart/form-data requests"),
+    db: Session = Depends(get_db),
+    sql_server_db: Session = Depends(get_sql_server_db)
+):
+    """
+    Single API endpoint to analyze TOB and return product, claim handler, and local network
+    
+    **Supports both JSON and multipart/form-data requests**
+    
+    **For JSON requests:**
+    - Send JSON body with structure: {"tobFiles": [{"path": "file.pdf", "preview": "data:application/pdf;base64,..." or "http://...", "category": "A"}]}
+    - Always processes the FIRST file (index 0) from the tobFiles array
+    - The 'preview' field should be a data URL (data:application/pdf;base64,...), HTTP/HTTPS URL, or use 'base64_data' field
+    - Blob URLs are not supported - convert to base64 data URL first
+    
+    **For multipart/form-data requests:**
+    - Send file as multipart/form-data with 'file' field
+    
+    **Process:**
+    1. Detects product from TOB by analyzing company logo/name:
+       - Maxflex: Bupa, Allianz, Cigna flex
+       - Maxmed: HanseMerkur, ADNIC, Orient, Sukoon, Daman, Takaful Emarat, Nextcare, or any other name (default)
+       - Maxglobal: Cigna Smarcare, April international
+       - Maxwell: Individual policies
+    2. Based on detected product, extracts claim handler and local network from TOB:
+       - Searches for network names (NAS, NEURON, MEDNET, MAXNET) - these are claim handlers
+       - Extracts local network tier (Gold, Silver, Platinum, CN, GN, RN, N1, N2, etc.) from PDF
+    3. Applies product-based filtering for claim handlers:
+       - Maxflex → NAS, NEURON, MEDNET
+       - Maxmed → NAS, NEURON, MEDNET
+       - Maxglobal → NEURON, MEDNET
+       - Maxwell → MEDNET only
+       - Any other → MEDNET only
+    
+    **Returns:**
+    - product: Product name detected from TOB (Maxflex, Maxmed, Maxglobal, Maxwell)
+    - claim_handler: Claim handler name found/selected (NAS, NEURON, MEDNET, MAXNET)
+    - local_network: Local network tier detected from PDF (e.g., Gold, Silver, Platinum, CN, GN, RN, N1, N2, etc.) or null if not found
+    - source: "pdf" if found in PDF, "default" if defaulted
+    - allowed_networks: List of allowed networks for this product
+    - reason: Explanation for the detection
+    - company_name: Detected company name from logo (if found)
+    - detected_type: Type detected (company/individual/unknown)
+    - detected_from: "logo" if detected from logo, null if no logo detected
+    """
+    # Detect content type and handle JSON vs multipart/form-data
+    content_type = request.headers.get("content-type", "").lower()
+    
+    upload_file = None
+    
+    if "application/json" in content_type:
+        # Handle JSON request
+        try:
+            body = await request.json()
+        except json.JSONDecodeError as e:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid JSON format: {str(e)}. Please check your JSON syntax."
+            )
+        except Exception as e:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Error reading request body: {str(e)}"
+            )
+        
+        # Validate request structure
+        if not isinstance(body, dict):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Request body must be a JSON object. Got: {type(body).__name__}"
+            )
+        
+        if "tobFiles" not in body:
+            raise HTTPException(
+                status_code=400,
+                detail="Missing 'tobFiles' field in request body. Expected: {'tobFiles': [{'path': 'file.pdf', 'preview': '...', 'category': 'A'}]}"
+            )
+        
+        try:
+            json_request = ScanAndRecommendNetworkJSONRequest(**body)
+        except Exception as e:
+            error_msg = str(e)
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid request structure: {error_msg}. Expected format: {{'tobFiles': [{{'path': 'file.pdf', 'preview': 'data:...' or 'http://...', 'category': 'A'}}]}}"
+            )
+        
+        # Validate that tobFiles array is not empty
+        if not json_request.tobFiles:
+            raise HTTPException(
+                status_code=400,
+                detail="'tobFiles' array cannot be empty. At least one file is required."
+            )
+        
+        # Process ALL files in the array
+        results = []
+        from app.services.product_service import ProductService
+        
+        for file_data in json_request.tobFiles:
+            filename = file_data.path
+            category = file_data.category
+            
+            # Validate PDF extension
+            if not filename.lower().endswith('.pdf'):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Only PDF files are accepted. File '{filename}' is not a PDF."
+                )
+            
+            # Get file data from base64_data, preview (data URL), or preview (HTTP URL)
+            upload_file = None
+            if file_data.base64_data:
+                # Direct base64 data
+                print(f"DEBUG: Using base64_data field for file '{filename}' (category: {category})")
+                upload_file = _create_upload_file_from_base64(file_data.base64_data, filename)
+            elif file_data.preview:
+                if file_data.preview.startswith('data:'):
+                    # Base64 data URL
+                    preview_length = len(file_data.preview)
+                    print(f"DEBUG: Using preview field (data URL) for file '{filename}' (category: {category}, length: {preview_length} chars)")
+                    upload_file = _create_upload_file_from_base64(file_data.preview, filename)
+                elif file_data.preview.startswith('http://') or file_data.preview.startswith('https://'):
+                    # HTTP/HTTPS URL - fetch the file
+                    upload_file = await _fetch_file_from_url(file_data.preview, filename)
+                elif file_data.preview.startswith('blob:'):
+                    # Blob URL - attempt to fetch (will likely fail, but handle gracefully)
+                    try:
+                        upload_file = await _fetch_file_from_url(file_data.preview, filename)
+                    except HTTPException as e:
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"Blob URLs (blob:...) cannot be accessed from backend server. "
+                                   f"For file '{filename}', please convert the blob URL to a base64 data URL on the frontend before sending."
+                        )
+                else:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Invalid preview URL for file '{filename}'. Must be HTTP/HTTPS URL, data URL, or base64_data field."
+                    )
+            else:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"File '{filename}' must have either 'base64_data' or 'preview' (HTTP URL or data URL) field"
+                )
+            
+            # Step 1: Detect product from TOB (using logo/company detection)
+            product_result = await _process_file_for_network_recommendation(upload_file, db)
+            product_name = product_result.recommended_network.lower()  # This is actually the product name
+            
+            # Step 2: Based on detected product, detect claim handler and local network
+            # Get allowed networks for this product
+            allowed_networks = _get_allowed_networks_for_product(product_name)
+            
+            # Reset file pointer for second processing (network detection needs to read the file again)
+            await upload_file.seek(0)
+            
+            # Process file for network detection (claim handler + local network)
+            network_result = await _process_file_for_network_detection(upload_file, product_name, allowed_networks, sql_server_db)
+            
+            # Look up product ID by FolderName (product names like "maxmed" map to FolderName "MAXMED")
+            product_id = None
+            product_folder_name = product_name.upper()  # Convert to uppercase (maxmed -> MAXMED)
+            product_obj = ProductService.get_product_by_folder_name(sql_server_db, product_folder_name)
+            if product_obj:
+                product_id = product_obj.ID
+                print(f"DEBUG: Found product ID {product_id} for product '{product_name}' (FolderName: {product_folder_name})")
+            else:
+                print(f"DEBUG: Product '{product_name}' (FolderName: {product_folder_name}) not found in database")
+            
+            # Look up claim handler (network) ID by name
+            claim_handler_id = None
+            if network_result.detected_network:
+                claim_handler_id = ProductService.get_network_id_by_name(sql_server_db, network_result.detected_network)
+                if claim_handler_id:
+                    print(f"DEBUG: Found claim handler ID {claim_handler_id} for network '{network_result.detected_network}'")
+                else:
+                    print(f"DEBUG: Claim handler '{network_result.detected_network}' not found in database")
+            
+            # Combine results for this file
+            combined_response = CombinedTOBAnalysisWithCategoryResponse(
+                product=product_name,
+                product_id=product_id,
+                claim_handler=network_result.detected_network,
+                claim_handler_id=claim_handler_id,
+                local_network=network_result.local_network,
+                source=network_result.source,
+                allowed_networks=network_result.allowed_networks,
+                reason=f"Product '{product_name}' detected from TOB. {network_result.reason}",
+                company_name=product_result.company_name,
+                detected_type=product_result.detected_type,
+                detected_from=product_result.detected_from,
+                category=category,
+                filename=filename
+            )
+            results.append(combined_response)
+        
+        # Organize results by category for easier access
+        results_by_category = {}
+        for result in results:
+            results_by_category[result.category] = result
+        
+        return MultipleTOBAnalysisWrapperResponse(
+            data=MultipleTOBAnalysisResponse(
+                results=results,
+                results_by_category=results_by_category
+            )
+        )
+    else:
+        # Handle multipart/form-data (backward compatibility - single file only)
+        if not file:
+            raise HTTPException(
+                status_code=400,
+                detail="No file provided. For multipart/form-data, use 'file' field. For JSON, send JSON body with 'tobFiles' array."
+            )
+        upload_file = file
+        
+        # Process single file for multipart/form-data
+        from app.services.product_service import ProductService
+        
+        # Step 1: Detect product from TOB (using logo/company detection)
+        product_result = await _process_file_for_network_recommendation(upload_file, db)
+        product_name = product_result.recommended_network.lower()  # This is actually the product name
+        
+        # Step 2: Based on detected product, detect claim handler and local network
+        # Get allowed networks for this product
+        allowed_networks = _get_allowed_networks_for_product(product_name)
+        
+        # Reset file pointer for second processing (network detection needs to read the file again)
+        await upload_file.seek(0)
+        
+        # Process file for network detection (claim handler + local network)
+        network_result = await _process_file_for_network_detection(upload_file, product_name, allowed_networks, sql_server_db)
+        
+        # Look up product ID by FolderName (product names like "maxmed" map to FolderName "MAXMED")
+        product_id = None
+        product_folder_name = product_name.upper()  # Convert to uppercase (maxmed -> MAXMED)
+        product_obj = ProductService.get_product_by_folder_name(sql_server_db, product_folder_name)
+        if product_obj:
+            product_id = product_obj.ID
+            print(f"DEBUG: Found product ID {product_id} for product '{product_name}' (FolderName: {product_folder_name})")
+        else:
+            print(f"DEBUG: Product '{product_name}' (FolderName: {product_folder_name}) not found in database")
+        
+        # Look up claim handler (network) ID by name
+        claim_handler_id = None
+        if network_result.detected_network:
+            claim_handler_id = ProductService.get_network_id_by_name(sql_server_db, network_result.detected_network)
+            if claim_handler_id:
+                print(f"DEBUG: Found claim handler ID {claim_handler_id} for network '{network_result.detected_network}'")
+            else:
+                print(f"DEBUG: Claim handler '{network_result.detected_network}' not found in database")
+        
+        # Combine results (for backward compatibility, return as single result in array)
+        combined_response = CombinedTOBAnalysisWithCategoryResponse(
+            product=product_name,
+            product_id=product_id,
+            claim_handler=network_result.detected_network,
+            claim_handler_id=claim_handler_id,
+            local_network=network_result.local_network,
+            source=network_result.source,
+            allowed_networks=network_result.allowed_networks,
+            reason=f"Product '{product_name}' detected from TOB. {network_result.reason}",
+            company_name=product_result.company_name,
+            detected_type=product_result.detected_type,
+            detected_from=product_result.detected_from,
+            category="",  # No category for multipart/form-data
+            filename=file.filename if file else "unknown.pdf"
+        )
+        
+        # For single file (multipart), create empty results_by_category
+        results_by_category = {}
+        
+        return MultipleTOBAnalysisWrapperResponse(
+            data=MultipleTOBAnalysisResponse(
+                results=[combined_response],
+                results_by_category=results_by_category
+            )
+        )
 

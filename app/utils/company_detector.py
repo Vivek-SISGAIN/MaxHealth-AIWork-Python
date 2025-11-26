@@ -14,8 +14,8 @@ class CompanyDetector:
     COMPANY_NETWORK_MAP = {
         # Maxflex companies
         "maxflex": ["bupa", "allianz", "cigna flex"],
-        # Maxglobal companies  
-        "maxglobal": ["cigna smarcare", "april international"],
+        # Maxglobal companies (include all SmartCare variations)
+        "maxglobal": ["cigna smarcare", "cigna smartcare", "smartcare by cigna", "smartcare", "smart care by cigna", "smart care", "april international"],
         # Maxmed companies (default for others)
         "maxmed": ["hansemerkur", "adnic", "orient", "sukoon", "daman", "takaful emarat", "nextcare"],
         # Maxwell for individual

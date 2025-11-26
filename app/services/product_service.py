@@ -44,6 +44,14 @@ class ProductService:
         ).first()
     
     @staticmethod
+    def get_product_by_folder_name(db: Session, folder_name: str) -> Optional[HealthInsuranceProduct]:
+        """Get product by FolderName (case-insensitive)"""
+        return db.query(HealthInsuranceProduct).filter(
+            HealthInsuranceProduct.FolderName.ilike(folder_name),
+            HealthInsuranceProduct.IsArchived == False
+        ).first()
+    
+    @staticmethod
     def get_all_plans(
         db: Session,
         product_id: Optional[int] = None,
@@ -270,6 +278,30 @@ class ProductService:
         """Get network ID by name (case-insensitive)"""
         network = ProductService.get_network_by_name(db, network_name)
         return network.ID if network else None
+    
+    @staticmethod
+    def get_all_local_networks(db: Session, include_archived: bool = False) -> List[str]:
+        """
+        Get all distinct local network names (NetworkName) from HealthInsurancePlan table
+        
+        Args:
+            db: Database session
+            include_archived: Whether to include archived plans
+            
+        Returns:
+            List of distinct local network names (e.g., ["Gold", "Silver", "CN", "GN", "Short Term", etc.])
+        """
+        query = db.query(HealthInsurancePlan.NetworkName).distinct()
+        if not include_archived:
+            query = query.filter(HealthInsurancePlan.IsArchived == False)
+        
+        # Filter out None/null values
+        results = query.filter(HealthInsurancePlan.NetworkName.isnot(None)).all()
+        
+        # Extract network names and filter out empty strings
+        local_networks = [result[0].strip() for result in results if result[0] and result[0].strip()]
+        
+        return sorted(set(local_networks))  # Remove duplicates and sort
 
     @staticmethod
     def search_plans(

@@ -201,6 +201,11 @@ DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
    - Check: Network names like MEDNET, NAS, MAXNET, NEXTCARE, CIGNA, DAMAN, ROYAL, WW (Worldwide), etc.
    - Extract: All network names mentioned, including different networks for different areas
 
+2a. LOCAL NETWORK / TIER:
+   - Look for: "Network Tier", "Tier", "Level", "Plan Tier", "Network Level", "Network Plan", "Local Network", "Network Code"
+   - Check: Tier names like N1, N2, N3, N4, CN, GN, GN+, RN, RN1, RN2, RN3, SRN, Gold, Silver, Platinum, Diamond, Emerald, Green, Ruby, Pearl, Amber, Bronze, Blue, Jade, etc.
+   - Extract: The specific tier/level name within the network (e.g., "N1" for DubaiCare, "CN" for NAS, "Gold" for Mednet)
+
 3. AREA OF COVERAGE:
    - Look for: "Area of Coverage", "Geographical Coverage", "Coverage Area", "Service Area", "Territory", "Region", "Coverage Territory", "Geographic Scope", "Coverage Location"
    - Check: UAE, Dubai, Abu Dhabi, GCC, Worldwide, Regional, International, etc.
@@ -315,6 +320,7 @@ Return your analysis in JSON format with the following structure:
 {{
     "annual_limit": "value or null",
     "network": "value or null",
+    "local_network": "value or null",
     "area_of_coverage": "value or null",
     "deductible_excess_on_consultation": "value or null",
     "co_payment_on_out_patient": "value or null",
@@ -444,6 +450,7 @@ CRITICAL REMINDER:
         normalized = {
             "annual_limit": self._convert_to_string(result.get("annual_limit")),
             "network": self._convert_to_string(result.get("network")),
+            "local_network": self._convert_to_string(result.get("local_network")),
             "area_of_coverage": self._convert_to_string(result.get("area_of_coverage")),
             "deductible_excess_on_consultation": self._convert_to_string(result.get("deductible_excess_on_consultation")),
             "co_payment_on_out_patient": self._convert_to_string(result.get("co_payment_on_out_patient")),
