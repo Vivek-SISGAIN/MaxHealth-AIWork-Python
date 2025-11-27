@@ -69,6 +69,7 @@ class Settings(BaseSettings):
     AWS_TEXTRACT_USE_QUERIES: bool = True  # Use Textract Queries feature for better extraction
 
     # External Plan API (Target group service)
+    # EXTERNAL_PLAN_API_URL: str = "https://broker-uat.maxhealth.ae/api/plan/get-for-recommendation"
     EXTERNAL_PLAN_API_URL: str = "https://broker-uat.maxhealth.ae/api/plan/get-for-recommendation"
     EXTERNAL_PLAN_API_TOKEN: Optional[str] = None
     

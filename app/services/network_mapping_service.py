@@ -5,6 +5,8 @@ Based on Network Comparison PDF data
 """
 from typing import Optional, Dict, Tuple, List
 import re
+import json
+from pathlib import Path
 
 
 class NetworkMappingService:
@@ -12,6 +14,57 @@ class NetworkMappingService:
     Service to map external provider networks to MaxHealth networks
     Based on the Network Comparison table
     """
+    
+    # Product mapping: {provider_name: target_product}
+    # Maps external providers to MaxHealth products (Maxflex, Maxmed, Maxglobal, Maxwell)
+    PRODUCT_MAPPING = {
+        # MAXFLEX products
+        "bupa": "Maxflex",
+        "allianz": "Maxflex",
+        "cigna flex": "Maxflex",
+        
+        # MAXMED products (HanseMerkur, ADNIC, Orient, Sukoon, Daman, and ALL other insurance)
+        "hanse merkur": "Maxmed",
+        "hansemerkur": "Maxmed",
+        "adnic": "Maxmed",
+        "orient": "Maxmed",
+        "sukoon": "Maxmed",
+        "daman": "Maxmed",
+        "saico": "Maxmed",
+        "dubaicare": "Maxmed",
+        "nextcare": "Maxmed",
+        "whealth": "Maxmed",
+        "aafiya": "Maxmed",
+        "aafiya tpa": "Maxmed",
+        "fmc": "Maxmed",
+        "sehteq": "Maxmed",
+        "msh": "Maxmed",
+        "oman insurance": "Maxmed",
+        "axa": "Maxmed",
+        "axa insurance": "Maxmed",
+        "al buhaira": "Maxmed",
+        "lifeline": "Maxmed",
+        "rak insurance": "Maxmed",
+        "rak insrance": "Maxmed",
+        "al madallah": "Maxmed",
+        "al khazna": "Maxmed",
+        "metlife": "Maxmed",
+        "new india": "Maxmed",
+        "new india assurance": "Maxmed",
+        "ngi": "Maxmed",
+        "ngi healthnet": "Maxmed",
+        "nlgi": "Maxmed",
+        "nlgi inayah": "Maxmed",
+        # All other insurance providers default to Maxmed
+        
+        # MAXGLOBAL products
+        "cigna smarcare": "Maxglobal",
+        "cigna smartcare": "Maxglobal",
+        "april international": "Maxglobal",
+        
+        # MAXWELL products
+        "individual": "Maxwell",
+    }
     
     # Network mapping: {provider: {local_network: (maxhealth_network, maxhealth_tier)}}
     NETWORK_MAPPING = {
@@ -86,72 +139,72 @@ class NetworkMappingService:
             "rn1": ("NEURON", "RN"),
         },
         
-        # Whealth mappings
+        # Whealth mappings (Tier-1: Diamond, Tier-2: Ruby, Tier-3: Pearl)
         "whealth": {
-            "diamond": ("MEDNET", "Gold"),  # Diamond -> Gold
-            "ruby": ("MEDNET", "Silver Premium"),  # Ruby -> Silver Premium
-            "pearl": ("MEDNET", "Green"),  # Pearl -> Green
+            "diamond": ("MEDNET", "Gold"),  # Tier-1 -> Gold
+            "ruby": ("MEDNET", "Silver Premium"),  # Tier-2 -> Silver Premium
+            "pearl": ("MEDNET", "Silver Classic"),  # Tier-3 -> Silver Classic
         },
         
-        # Aafiya TPA mappings
+        # Aafiya TPA mappings (Tier-1: Elite/Diamond, Tier-2: Gold, Tier-4: Edge/APN/APN Essential 2)
         "aafiya": {
-            "elite": ("MEDNET", "Gold"),  # Elite/Diamond -> Gold
-            "diamond": ("MEDNET", "Gold"),
-            "gold": ("MEDNET", "Silver Premium"),  # Gold -> Silver Premium
-            "edge": ("MEDNET", "Green"),  # Edge/APN -> Green
-            "apn": ("MEDNET", "Green"),
-            "apn essential 2": ("MEDNET", "Green"),
+            "elite": ("MEDNET", "Gold"),  # Tier-1 -> Gold
+            "diamond": ("MEDNET", "Gold"),  # Tier-1 -> Gold
+            "gold": ("MEDNET", "Silver Premium"),  # Tier-2 -> Silver Premium
+            "edge": ("MEDNET", "Green"),  # Tier-4 -> Green
+            "apn": ("MEDNET", "Green"),  # Tier-4 -> Green
+            "apn essential 2": ("MEDNET", "Green"),  # Tier-4 -> Green
         },
         
-        # FMC mappings
+        # FMC mappings (Tier-1: Farid GN1, Tier-2: Farid GN2, Tier-3: Farid GN3, Tier-4: Farid GN4/Standard)
         "fmc": {
-            "farid gn1": ("NAS", "CN"),  # GN1 -> CN
-            "farid gn2": ("NAS", "GN"),  # GN2 -> GN
-            "farid gn3": ("NAS", "RN"),  # GN3 -> RN
-            "farid gn4": ("NAS", "RN"),  # GN4 -> RN
-            "standard": ("NAS", "RN"),
+            "farid gn1": ("NAS", "CN"),  # Tier-1 -> CN
+            "farid gn2": ("NAS", "GN"),  # Tier-2 -> GN
+            "farid gn3": ("NAS", "RN"),  # Tier-3 -> RN
+            "farid gn4": ("NAS", "RN"),  # Tier-4 -> RN
+            "standard": ("NAS", "RN"),  # Tier-4 -> RN
         },
         
-        # Sehteq mappings
+        # Sehteq mappings (Tier-3: RN2/RN3/Basic, Tier-4: RN3/Basic)
         "sehteq": {
-            "rn2": ("NAS", "RN"),
-            "rn3": ("NAS", "SRN"),
-            "basic": ("NAS", "SRN"),
+            "rn2": ("NAS", "RN"),  # Tier-3 -> RN
+            "rn3": ("NAS", "SRN"),  # Tier-3/Tier-4 -> SRN
+            "basic": ("NAS", "SRN"),  # Tier-3/Tier-4 -> SRN
         },
         
-        # MSH mappings
+        # MSH mappings (Tier-1: Platinum/Comprehensive, Tier-2: Premium/Enhanced, Tier-3: Regular, Tier-4: Essential)
         "msh": {
-            "platinum": ("MEDNET", "Gold"),  # Platinum/Comprehensive -> Gold
-            "comprehensive": ("MEDNET", "Gold"),
-            "premium": ("MEDNET", "Silver Premium"),  # Premium/Enhanced -> Silver Premium
-            "enhanced": ("MEDNET", "Silver Premium"),
-            "regular": ("MEDNET", "Silver Classic"),
-            "essential": ("MEDNET", "Green"),
+            "platinum": ("MEDNET", "Gold"),  # Tier-1 -> Gold
+            "comprehensive": ("MEDNET", "Gold"),  # Tier-1 -> Gold
+            "premium": ("MEDNET", "Silver Premium"),  # Tier-2 -> Silver Premium
+            "enhanced": ("MEDNET", "Silver Premium"),  # Tier-2 -> Silver Premium
+            "regular": ("MEDNET", "Silver Classic"),  # Tier-3 -> Silver Classic
+            "essential": ("MEDNET", "Green"),  # Tier-4 -> Green
         },
         
-        # Oman Insurance mappings
+        # Oman Insurance mappings (Tier-1: Premium/Comprehensive Plus, Tier-2: Edge, Tier-3: Standard/Signature, Tier-4: Basic, Tier-5: Advance)
         "oman insurance": {
-            "premium": ("MEDNET", "Gold"),  # Premium/Comprehensive Plus -> Gold
-            "comprehensive plus": ("MEDNET", "Gold"),
-            "edge": ("MEDNET", "Silver Premium"),
-            "standard": ("MEDNET", "Silver Classic"),  # Standard/Signature -> Silver Classic
-            "signature": ("MEDNET", "Silver Classic"),
-            "basic": ("MEDNET", "Green"),
-            "advance": ("MEDNET", "Emerald"),
+            "premium": ("MEDNET", "Gold"),  # Tier-1 -> Gold
+            "comprehensive plus": ("MEDNET", "Gold"),  # Tier-1 -> Gold
+            "edge": ("MEDNET", "Silver Premium"),  # Tier-2 -> Silver Premium
+            "standard": ("MEDNET", "Silver Classic"),  # Tier-3 -> Silver Classic
+            "signature": ("MEDNET", "Silver Classic"),  # Tier-3 -> Silver Classic
+            "basic": ("MEDNET", "Green"),  # Tier-4 -> Green
+            "advance": ("MEDNET", "Emerald"),  # Tier-5 -> Emerald
         },
         
-        # AXA Insurance mappings
+        # AXA Insurance mappings (Tier-1: Star Plus/AXA 1/Star/AXA 2, Tier-2: Star/AXA 3/AXA 4, Tier-3: Diamond/AXA 5, Tier-4: Pearl/AXA 6)
         "axa": {
-            "star plus": ("MEDNET", "Gold"),  # Star Plus/AXA 1/Star/AXA 2 -> Gold
-            "axa 1": ("MEDNET", "Gold"),
-            "star": ("MEDNET", "Silver Premium"),  # Star/AXA 3/AXA 4 -> Silver Premium
-            "axa 2": ("MEDNET", "Gold"),
-            "axa 3": ("MEDNET", "Silver Premium"),
-            "axa 4": ("MEDNET", "Silver Premium"),
-            "diamond": ("MEDNET", "Silver Classic"),  # Diamond/AXA 5 -> Silver Classic
-            "axa 5": ("MEDNET", "Silver Classic"),
-            "pearl": ("MEDNET", "Green"),  # Pearl/AXA 6 -> Green
-            "axa 6": ("MEDNET", "Green"),
+            "star plus": ("MEDNET", "Gold"),  # Tier-1 -> Gold
+            "axa 1": ("MEDNET", "Gold"),  # Tier-1 -> Gold
+            "star": ("MEDNET", "Silver Premium"),  # Tier-1/Tier-2 -> Silver Premium (Star appears in both)
+            "axa 2": ("MEDNET", "Gold"),  # Tier-1 -> Gold
+            "axa 3": ("MEDNET", "Silver Premium"),  # Tier-2 -> Silver Premium
+            "axa 4": ("MEDNET", "Silver Premium"),  # Tier-2 -> Silver Premium
+            "diamond": ("MEDNET", "Silver Classic"),  # Tier-3 -> Silver Classic
+            "axa 5": ("MEDNET", "Silver Classic"),  # Tier-3 -> Silver Classic
+            "pearl": ("MEDNET", "Green"),  # Tier-4 -> Green
+            "axa 6": ("MEDNET", "Green"),  # Tier-4 -> Green
         },
         
         # Daman (Old Network) mappings
@@ -176,12 +229,20 @@ class NetworkMappingService:
             "key": ("MEDNET", "Silver Premium"),
             "advanced": ("MEDNET", "Silver Classic"),
             "primary": ("MEDNET", "Green"),
-            "al buhaira": ("MEDNET", "Green"),
-            "comprehensive+": ("MEDNET", "Silver Premium"),
-            "comprehensive": ("MEDNET", "Silver Classic"),
-            "standard": ("MEDNET", "Green"),
-            "limited": ("MEDNET", "Emerald"),
+        },
+        
+        # Al Buhaira mappings
+        "al buhaira": {
+            "comprehensive+": ("MEDNET", "Gold"),
+            "comprehensive": ("MEDNET", "Silver Premium"),
+            "standard": ("MEDNET", "Silver Classic"),
+            "limited": ("MEDNET", "Green"),
             "restricted": ("MEDNET", "Emerald"),
+        },
+        
+        # Lifeline mappings (no specific tiers in image, but handle provider)
+        "lifeline": {
+            # No specific mappings - will default to claim handler tier 1
         },
         
         # ADNIC mappings
@@ -193,12 +254,18 @@ class NetworkMappingService:
             "blue": ("MEDNET", "Emerald"),
         },
         
-        # RAK Insurance mappings
+        # RAK Insurance mappings (Tier-1: Comprehensive/General, Tier-2: Standard, Tier-3: Basic)
         "rak insurance": {
+            "comprehensive": ("MEDNET", "Gold"),  # Tier-1 -> Gold
+            "general": ("MEDNET", "Gold"),  # Tier-1 -> Gold
+            "standard": ("MEDNET", "Silver Premium"),  # Tier-2 -> Silver Premium
+            "basic": ("MEDNET", "Silver Classic"),  # Tier-3 -> Silver Classic
+        },
+        "rak insrance": {  # Handle typo in sheet
             "comprehensive": ("MEDNET", "Gold"),
             "general": ("MEDNET", "Gold"),
-            "standard": ("MEDNET", "Silver Classic"),
-            "basic": ("MEDNET", "Green"),
+            "standard": ("MEDNET", "Silver Premium"),
+            "basic": ("MEDNET", "Silver Classic"),
         },
         
         # Al Madallah mappings
@@ -219,22 +286,22 @@ class NetworkMappingService:
             "basic": ("MEDNET", "Green"),
         },
         
-        # Metlife mappings
+        # Metlife mappings (Tier-1: Executive/Standard, Tier-2: Limited, Tier-3: Restricted)
         "metlife": {
-            "executive": ("MEDNET", "Gold"),
-            "standard": ("MEDNET", "Silver Premium"),
-            "limited": ("MEDNET", "Green"),
-            "restricted": ("MEDNET", "Emerald"),
+            "executive": ("MEDNET", "Gold"),  # Tier-1 -> Gold
+            "standard": ("MEDNET", "Gold"),  # Tier-1 -> Gold
+            "limited": ("MEDNET", "Silver Premium"),  # Tier-2 -> Silver Premium
+            "restricted": ("MEDNET", "Silver Classic"),  # Tier-3 -> Silver Classic
         },
         
-        # SAICO mappings
+        # SAICO mappings (Tier-1: Gold, Tier-2: Amber+/Amber, Tier-3: Bronze, Tier-4: Emerald, Tier-5: Jade)
         "saico": {
-            "gold": ("MEDNET", "Gold"),
-            "amber+": ("MEDNET", "Silver Premium"),
-            "amber": ("MEDNET", "Silver Premium"),
-            "bronze": ("MEDNET", "Silver Classic"),
-            "emerald": ("MEDNET", "Green"),
-            "jade": ("MEDNET", "Emerald"),
+            "gold": ("MEDNET", "Gold"),  # Tier-1 -> Gold
+            "amber+": ("MEDNET", "Silver Premium"),  # Tier-2 -> Silver Premium
+            "amber": ("MEDNET", "Silver Premium"),  # Tier-2 -> Silver Premium
+            "bronze": ("MEDNET", "Silver Classic"),  # Tier-3 -> Silver Classic
+            "emerald": ("MEDNET", "Green"),  # Tier-4 -> Green
+            "jade": ("MEDNET", "Emerald"),  # Tier-5 -> Emerald
         },
         
         # New India Assurance mappings
@@ -242,13 +309,20 @@ class NetworkMappingService:
             "platinum": ("MEDNET", "Gold"),
         },
         
-        # NGI Healthnet mappings
+        # NGI Healthnet mappings (Tier-1: HN Exclusive/HN Premier, Tier-2: HN Advantage, Tier-4: HN Standard Plus, Tier-5: HN Standard)
         "ngi": {
+            "hn exclusive": ("MEDNET", "Gold"),  # Tier-1 -> Gold
+            "hn premier": ("MEDNET", "Gold"),  # Tier-1 -> Gold
+            "hn advantage": ("MEDNET", "Silver Premium"),  # Tier-2 -> Silver Premium
+            "hn standard plus": ("MEDNET", "Green"),  # Tier-4 -> Green
+            "hn standard": ("MEDNET", "Emerald"),  # Tier-5 -> Emerald
+        },
+        "ngi healthnet": {
             "hn exclusive": ("MEDNET", "Gold"),
             "hn premier": ("MEDNET", "Gold"),
             "hn advantage": ("MEDNET", "Silver Premium"),
-            "hn standard plus": ("MEDNET", "Silver Classic"),
-            "hn standard": ("MEDNET", "Green"),
+            "hn standard plus": ("MEDNET", "Green"),
+            "hn standard": ("MEDNET", "Emerald"),
         },
         
         # NLGI Inayah mappings
@@ -266,11 +340,103 @@ class NetworkMappingService:
             "smartcare 2": ("NEURON", "GN+"),  # SmartCare 2 -> GN+
             "smartcare 3": ("NEURON", "RN"),  # SmartCare 3 -> RN
         },
+        "cigna smarcare": {
+            "smartcare 1": ("NEURON", "CN"),
+            "smartcare 2": ("NEURON", "GN+"),
+            "smartcare 3": ("NEURON", "RN"),
+        },
+        
+        # April International mappings (Maxglobal) - need to add if tiers are known
+        "april international": {
+            # Add mappings when tier information is available
+        },
     }
     
     def __init__(self):
         """Initialize network mapping service"""
-        pass
+        self.tier_mapping = self._load_tier_mapping()
+    
+    def _load_tier_mapping(self) -> Dict:
+        """Load tier mapping from JSON file"""
+        current_file = Path(__file__)
+        config_path = current_file.parent.parent / "config" / "network_mapping.json"
+        try:
+            with open(config_path, 'r', encoding='utf-8') as f:
+                return json.load(f)
+        except FileNotFoundError:
+            return {}
+        except json.JSONDecodeError:
+            return {}
+    
+    def _get_tier_from_keyword(self, keyword: str) -> Optional[int]:
+        """Get tier number from keyword using network_keywords_to_tier mapping"""
+        network_keywords = self.tier_mapping.get("network_keywords_to_tier", {})
+        keyword_lower = keyword.lower().strip()
+        
+        # Try exact match first
+        if keyword_lower in network_keywords:
+            return network_keywords[keyword_lower]
+        
+        # Try partial match
+        for mapping_key, tier_num in network_keywords.items():
+            if keyword_lower in mapping_key or mapping_key in keyword_lower:
+                return tier_num
+        
+        return None
+    
+    def _get_tier_name_for_network(self, network_name: str, tier_number: int) -> Optional[str]:
+        """Get tier name for a network and tier number"""
+        tiers_maxhealth = self.tier_mapping.get("tiers_maxhealth", {})
+        network_tiers = tiers_maxhealth.get(network_name)
+        
+        if not network_tiers:
+            return None
+        
+        tier_name = network_tiers.get(str(tier_number))
+        
+        # If tier is "-" (empty/not applicable), map to Tier 1 (first tier)
+        if tier_name == "-":
+            # Map to Tier 1 for NAS, NEURON, or MEDNET
+            tier_1_name = network_tiers.get("1")
+            if tier_1_name and tier_1_name != "-":
+                return tier_1_name
+            return None
+        
+        return tier_name
+    
+    def get_product_for_provider(self, provider_name: str) -> Optional[str]:
+        """
+        Get MaxHealth product (Maxflex, Maxmed, Maxglobal, Maxwell) for a provider
+        
+        Args:
+            provider_name: Provider name (e.g., "SAICO", "Bupa", "Cigna Smarcare")
+            
+        Returns:
+            Product name (Maxflex, Maxmed, Maxglobal, Maxwell) or None if not found
+            Defaults to "Maxmed" for all other insurance providers
+        """
+        if not provider_name:
+            return None
+        
+        provider_normalized = self.normalize_provider_name(provider_name)
+        
+        # Try exact match first
+        if provider_normalized in self.PRODUCT_MAPPING:
+            return self.PRODUCT_MAPPING[provider_normalized]
+        
+        # Try partial match (provider name contains or is contained in mapping key)
+        # Check for specific matches first (longer keys first to avoid false matches)
+        sorted_keys = sorted(self.PRODUCT_MAPPING.keys(), key=len, reverse=True)
+        for mapping_key in sorted_keys:
+            if provider_normalized in mapping_key or mapping_key in provider_normalized:
+                return self.PRODUCT_MAPPING[mapping_key]
+        
+        # Default: All other insurance providers map to Maxmed
+        # (unless it's clearly Individual which maps to Maxwell)
+        if provider_normalized == "individual":
+            return "Maxwell"
+        
+        return "Maxmed"  # Default for all other insurance providers
     
     def normalize_provider_name(self, provider_name: str) -> str:
         """
@@ -354,6 +520,27 @@ class NetworkMappingService:
                 if local_network:
                     local_net_normalized = self.normalize_local_network(local_network)
                     
+                    # Special handling: If claim administrator is MEDNET and local network contains MEDNET tier names directly
+                    if target_network == "MEDNET":
+                        mednet_tier_names = ["gold", "silver premium", "silver classic", "green", "emerald"]
+                        for tier_name in mednet_tier_names:
+                            if tier_name in local_net_normalized:
+                                # Capitalize first letter of each word for tier name
+                                tier_name_capitalized = " ".join(word.capitalize() for word in tier_name.split())
+                                return (target_network, tier_name_capitalized)
+                    
+                    # Special handling: If claim administrator is NEURON or NAS, try keyword mapping first
+                    # This ensures we use the tier number directly for the claim handler's network
+                    if target_network in ["NEURON", "NAS"]:
+                        tier_number = self._get_tier_from_keyword(local_net_normalized)
+                        if tier_number:
+                            claim_handler_map = self.tier_mapping.get("claim_handler_map", {})
+                            maxhealth_network = claim_handler_map.get(target_network)
+                            if maxhealth_network:
+                                tier_name = self._get_tier_name_for_network(maxhealth_network, tier_number)
+                                if tier_name:
+                                    return (target_network, tier_name)
+                    
                     # Check if provider has mapping for this local network
                     provider_normalized = self.normalize_provider_name(provider_name)
                     if provider_normalized in self.NETWORK_MAPPING:
@@ -431,22 +618,122 @@ class NetworkMappingService:
                                     return (target_network, "Silver Classic")
                                 elif mapped_tier == "SRN":
                                     return (target_network, "Green")
+                    
+                    # If local_network was provided but no match found, default to claim administrator's tier 1
+                    if local_network:
+                        if target_network == "NAS":
+                            return ("NAS", "CN")
+                        elif target_network == "NEURON":
+                            return ("NEURON", "CN")
+                        elif target_network == "MEDNET":
+                            return ("MEDNET", "Gold")
         
         # Standard mapping based on provider and local network
         provider_normalized = self.normalize_provider_name(provider_name)
         
+        # Helper function to get default tier 1 for claim administrator
+        def get_default_tier_for_claim_admin(claim_admin: Optional[str]) -> Tuple[str, str]:
+            """Get default tier 1 for claim administrator"""
+            if claim_admin:
+                claim_admin_normalized = self.normalize_provider_name(claim_admin)
+                if claim_admin_normalized == "nas":
+                    return ("NAS", "CN")
+                elif claim_admin_normalized == "neuron":
+                    return ("NEURON", "CN")
+                elif claim_admin_normalized == "mednet":
+                    return ("MEDNET", "Gold")
+            # Default to MEDNET Gold if no claim administrator
+            return ("MEDNET", "Gold")
+        
         if provider_normalized not in self.NETWORK_MAPPING:
-            # Provider not found in mapping - default to MEDNET Gold (highest tier)
+            # Provider not found in mapping - search all provider mappings for local network
             if not local_network:
-                return ("MEDNET", "Gold")
+                return get_default_tier_for_claim_admin(claim_administrator)
+            
+            if local_network and claim_administrator:
+                local_net_normalized = self.normalize_local_network(local_network)
+                claim_admin_normalized = self.normalize_provider_name(claim_administrator)
+                target_network = claim_admin_normalized.upper() if claim_admin_normalized in ["nas", "neuron", "mednet"] else None
+                
+                # First, try direct tier name matching
+                if claim_admin_normalized == "mednet":
+                    mednet_tier_names = ["gold", "silver premium", "silver classic", "green", "emerald"]
+                    for tier_name in mednet_tier_names:
+                        if tier_name in local_net_normalized:
+                            tier_name_capitalized = " ".join(word.capitalize() for word in tier_name.split())
+                            return ("MEDNET", tier_name_capitalized)
+                elif claim_admin_normalized == "nas":
+                    nas_tier_names = ["cn", "gn", "rn", "srn"]
+                    for tier_name in nas_tier_names:
+                        if tier_name in local_net_normalized:
+                            return ("NAS", tier_name.upper())
+                elif claim_admin_normalized == "neuron":
+                    neuron_tier_names = ["cn", "gn+", "gn", "rn"]
+                    for tier_name in neuron_tier_names:
+                        if tier_name in local_net_normalized:
+                            return ("NEURON", tier_name.upper())
+                
+                # Search all provider mappings for this local network (since provider not found)
+                mapped_tier = None
+                for provider_key, provider_mapping in self.NETWORK_MAPPING.items():
+                    # Try exact match
+                    if local_net_normalized in provider_mapping:
+                        mapped_network, tier = provider_mapping[local_net_normalized]
+                        if mapped_network == target_network:
+                            return (target_network, tier)
+                        mapped_tier = tier
+                        break
+                    # Try fuzzy match
+                    for mapped_local, (mapped_network, tier) in provider_mapping.items():
+                        if local_net_normalized in mapped_local or mapped_local in local_net_normalized:
+                            if mapped_network == target_network:
+                                return (target_network, tier)
+                            mapped_tier = tier
+                            break
+                    if mapped_tier:
+                        break
+                
+                # If found a tier from any provider, do cross-network mapping
+                if mapped_tier and target_network:
+                    tier_mapping = {
+                        "CN": {"NAS": "CN", "NEURON": "CN", "MEDNET": "Gold"},
+                        "GN": {"NAS": "GN", "NEURON": "GN+", "MEDNET": "Silver Premium"},
+                        "GN+": {"NAS": "GN", "NEURON": "GN+", "MEDNET": "Silver Premium"},
+                        "RN": {"NAS": "RN", "NEURON": "RN", "MEDNET": "Silver Classic"},
+                        "SRN": {"NAS": "SRN", "NEURON": "RN", "MEDNET": "Green"},
+                        "Gold": {"NAS": "CN", "NEURON": "CN", "MEDNET": "Gold"},
+                        "Silver Premium": {"NAS": "GN", "NEURON": "GN+", "MEDNET": "Silver Premium"},
+                        "Silver Classic": {"NAS": "RN", "NEURON": "RN", "MEDNET": "Silver Classic"},
+                        "Green": {"NAS": "RN", "NEURON": "RN", "MEDNET": "Green"},
+                        "Emerald": {"NAS": "SRN", "NEURON": "RN", "MEDNET": "Emerald"},
+                    }
+                    if mapped_tier in tier_mapping:
+                        equivalent_tier = tier_mapping[mapped_tier].get(target_network)
+                        if equivalent_tier:
+                            return (target_network, equivalent_tier)
+                
+                # If no match found, try keyword mapping
+                tier_number = self._get_tier_from_keyword(local_net_normalized)
+                if tier_number:
+                    claim_handler_map = self.tier_mapping.get("claim_handler_map", {})
+                    maxhealth_network = claim_handler_map.get(claim_administrator.upper())
+                    if maxhealth_network:
+                        tier_name = self._get_tier_name_for_network(maxhealth_network, tier_number)
+                        if tier_name:
+                            if claim_admin_normalized == "mednet":
+                                return ("MEDNET", tier_name)
+                            elif claim_admin_normalized == "nas":
+                                return ("NAS", tier_name)
+                            elif claim_admin_normalized == "neuron":
+                                return ("NEURON", tier_name)
+            
             return None
         
         provider_mapping = self.NETWORK_MAPPING[provider_normalized]
         
         if not local_network:
-            # If no local network specified, default to MEDNET Gold (highest tier)
-            # This follows the same pattern as product/network recommendation defaults
-            return ("MEDNET", "Gold")
+            # If no local network specified, default to claim administrator's tier 1
+            return get_default_tier_for_claim_admin(claim_administrator)
         
         local_net_normalized = self.normalize_local_network(local_network)
         
@@ -459,12 +746,9 @@ class NetworkMappingService:
             if local_net_normalized in mapped_local or mapped_local in local_net_normalized:
                 return mapped_result
         
-        # If no match found, return first tier as fallback
-        if provider_mapping:
-            first_mapping = next(iter(provider_mapping.values()))
-            return first_mapping
-        
-        return None
+        # If no match found and local network was provided but doesn't match,
+        # default to claim administrator's tier 1
+        return get_default_tier_for_claim_admin(claim_administrator)
     
     def get_priority_boost(
         self,

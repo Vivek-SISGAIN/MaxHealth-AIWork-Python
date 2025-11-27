@@ -61,6 +61,12 @@ class ProductsWithRecommendationJSONRequest(BaseModel):
     tobFiles: List[TOBFileData]
 
 
+class CategoryNetworkInfo(BaseModel):
+    """Category-specific network and location information"""
+    local_network: str = Field(..., description="Local network tier for this category (e.g., 'MedNet GREEN', 'Gold', 'Silver Premium')")
+    location: Optional[str] = Field(None, description="Location for this category: 'Dubai' for DHA plans, 'Abu Dhabi' for DOH plans. If not provided, uses the global location.")
+
+
 class ExternalPlanRequest(BaseModel):
     """Request model for external plan-based recommendations"""
     claim_handler_id: Optional[int] = Field(default=1, description="Claim handler/network ID to pass to external API (NetworkID). Defaults to 1 (MEDNET) if not provided.")
@@ -68,8 +74,14 @@ class ExternalPlanRequest(BaseModel):
     target_group_category: str = Field(..., description="Target group category (e.g., 'SME Group: 10 members (minimum of 3 employees) up to 300 members')")
     categories: Optional[Union[str, List[str]]] = Field(default=None, description="Category or list of categories (e.g., 'A' or ['A', 'B', 'C']). If not provided, will be derived from category_local_networks keys.")
     local_network: Optional[str] = Field(default=None, description="Default local network tier (e.g., 'Amber', 'Gold', 'Silver Premium'). Required if category_local_networks is not provided.")
-    category_local_networks: Optional[Dict[str, str]] = Field(default=None, description="Optional mapping of category to local network (e.g., {'A': 'Silver Premium', 'B': 'Gold'}). If provided, categories will be derived from keys.")
-    location: Optional[str] = Field(None, description="Location: 'Dubai' for DHA plans, 'Abu Dhabi' for DOH plans")
+    category_local_networks: Optional[Union[Dict[str, str], Dict[str, CategoryNetworkInfo]]] = Field(
+        default=None, 
+        description="Optional mapping of category to local network. Can be:\n"
+                   "- Simple format: {'A': 'Silver Premium', 'B': 'Gold'}\n"
+                   "- Detailed format: {'A': {'local_network': 'MedNet GREEN', 'location': 'Dubai'}, 'B': {'local_network': 'Gold', 'location': 'Abu Dhabi'}}\n"
+                   "If provided, categories will be derived from keys."
+    )
+    location: Optional[str] = Field(None, description="Default location: 'Dubai' for DHA plans, 'Abu Dhabi' for DOH plans. Used as fallback if category-specific location is not provided.")
 
 
 _ANNUAL_LIMIT_KEYWORDS = [
@@ -287,18 +299,18 @@ def _get_plan_min_prices(sql_server_db: Session, plan_ids: List[int]) -> Dict[in
     }
 
 
-EXTERNAL_PLAN_API_DEFAULT_URL = "http://192.168.0.118:5000/api/plan/gets"
-EXTERNAL_PLAN_API_DEFAULT_TOKEN = (
-    "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxIiwidW5pcXVlX25hbWUiOiJNSUNIRUxMRUBNQVhIRUFMVEguQUUiLCJlbWFpbCI6Ik1JQ0hFTExFQE1BWEhFQUxUSC5BRSIsImdpdmVuX25hbWUiOiJNYXhIZWFsdGggQWRtaW4iLCJpYXQiOjE3NjQxNDY1MzgsIlVzZXJJRCI6IjEiLCJyb2xlSUQiOiIxIiwiRW1haWwiOiJNSUNIRUxMRUBNQVhIRUFMVEguQUUiLCJOYW1lIjoiTWF4SGVhbHRoIEFkbWluIiwiQ29tcGFueUlEIjoiMiIsIkNvbXBhbnlDYXRlZ29yeUlEIjoiMiIsIklkZW50aXR5VXNlcklEIjoiMDAzYWJkMWQtNzIzMS00NzhhLWE5NjItM2YzNTYyZjk1ZTQ0IiwiU3lzdGVtVHlwZSI6IjEiLCJUaW1lRGlmZkluTWlucyI6IjMzMCIsIm5iZiI6MTc2NDE0NjUzOCwiZXhwIjoxNzY0MjMyOTM4LCJpc3MiOiJNSF9EZXZfSXNzdWVyIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo1MDAwIn0.NNqEi7m260qxBUHXfdDiK9P2NaH2CV1gDjYKmPljm4sKERaibIHao4viBMQBiifEQzoFOv4EghitByqSgvKGfzDWWsnL7y18xM-SPxiUhHYBVe6zDVEVJ-SoqI_JAeHkxxLKZj80vMvnQPFFShr_eyhhgR_q_szcMbvQTZL9r8IMRCdPu4RHoR8eKfDej9NW50EC1FDTsltB4vzDK94svZw3qFVS52G185mHVzOD0OE0P6YNHd9kv8IeLklgKC60itAlPNFifqcZqWpEBKZ5IZKWfTuh9Q7CImtEO2orgdPSf0BfGX29pP69bfTw-mlsW2w9oBt9HlLY210u6ulj3Q"
-)
+# EXTERNAL_PLAN_API_DEFAULT_URL = "http://192.168.0.118:5000/api/plan/get-for-recommendation"
+# EXTERNAL_PLAN_API_DEFAULT_TOKEN = (
+#     "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxIiwidW5pcXVlX25hbWUiOiJNSUNIRUxMRUBNQVhIRUFMVEguQUUiLCJlbWFpbCI6Ik1JQ0hFTExFQE1BWEhFQUxUSC5BRSIsImdpdmVuX25hbWUiOiJNYXhIZWFsdGggQWRtaW4iLCJpYXQiOjE3NjQxNDY1MzgsIlVzZXJJRCI6IjEiLCJyb2xlSUQiOiIxIiwiRW1haWwiOiJNSUNIRUxMRUBNQVhIRUFMVEguQUUiLCJOYW1lIjoiTWF4SGVhbHRoIEFkbWluIiwiQ29tcGFueUlEIjoiMiIsIkNvbXBhbnlDYXRlZ29yeUlEIjoiMiIsIklkZW50aXR5VXNlcklEIjoiMDAzYWJkMWQtNzIzMS00NzhhLWE5NjItM2YzNTYyZjk1ZTQ0IiwiU3lzdGVtVHlwZSI6IjEiLCJUaW1lRGlmZkluTWlucyI6IjMzMCIsIm5iZiI6MTc2NDE0NjUzOCwiZXhwIjoxNzY0MjMyOTM4LCJpc3MiOiJNSF9EZXZfSXNzdWVyIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo1MDAwIn0.NNqEi7m260qxBUHXfdDiK9P2NaH2CV1gDjYKmPljm4sKERaibIHao4viBMQBiifEQzoFOv4EghitByqSgvKGfzDWWsnL7y18xM-SPxiUhHYBVe6zDVEVJ-SoqI_JAeHkxxLKZj80vMvnQPFFShr_eyhhgR_q_szcMbvQTZL9r8IMRCdPu4RHoR8eKfDej9NW50EC1FDTsltB4vzDK94svZw3qFVS52G185mHVzOD0OE0P6YNHd9kv8IeLklgKC60itAlPNFifqcZqWpEBKZ5IZKWfTuh9Q7CImtEO2orgdPSf0BfGX29pP69bfTw-mlsW2w9oBt9HlLY210u6ulj3Q"
+# )
 
 
 def _get_external_plan_api_url() -> str:
-    return getattr(settings, "EXTERNAL_PLAN_API_URL", EXTERNAL_PLAN_API_DEFAULT_URL)
+    return getattr(settings, "EXTERNAL_PLAN_API_URL")
 
 
-def _get_external_plan_api_token() -> str:
-    return getattr(settings, "EXTERNAL_PLAN_API_TOKEN", EXTERNAL_PLAN_API_DEFAULT_TOKEN) or EXTERNAL_PLAN_API_DEFAULT_TOKEN
+# def _get_external_plan_api_token() -> str:
+#     return getattr(settings, "EXTERNAL_PLAN_API_TOKEN", EXTERNAL_PLAN_API_DEFAULT_TOKEN) or EXTERNAL_PLAN_API_DEFAULT_TOKEN
 
 
 async def _call_external_plan_api(
@@ -367,11 +379,61 @@ def _extract_target_group_category(external_response: Any) -> Optional[str]:
 def _get_external_api_items(external_response: Any) -> List[Dict[str, Any]]:
     """Extract items array from external API response."""
     if isinstance(external_response, dict):
+        # Check for error responses first (only if isSuccess is False or error exists)
+        is_success = external_response.get("isSuccess", True)  # Default to True if not present
+        error_msg = external_response.get("error") or (external_response.get("message") if not is_success else None)
+        if error_msg and not is_success:
+            print(f"DEBUG: External API returned error: {error_msg}")
+            return []
+        
+        # Check for data.items structure (most common)
         data = external_response.get("data")
         if isinstance(data, dict):
             items = data.get("items")
             if isinstance(items, list):
                 return items
+        
+        # Check if data is directly a list
+        if isinstance(data, list):
+            return data
+        
+        # Check if response itself has items at root level
+        if "items" in external_response:
+            items = external_response.get("items")
+            if isinstance(items, list):
+                return items
+        
+        # Check if response has result.items
+        result = external_response.get("result")
+        if isinstance(result, dict):
+            items = result.get("items")
+            if isinstance(items, list):
+                return items
+        
+        # Check for response.items
+        if "response" in external_response:
+            response = external_response.get("response")
+            if isinstance(response, dict):
+                items = response.get("items")
+                if isinstance(items, list):
+                    return items
+        
+        # Check if response has plans array directly
+        if "plans" in external_response:
+            plans = external_response.get("plans")
+            if isinstance(plans, list):
+                return plans
+        
+        # If response is empty or has no items, log structure for debugging
+        print(f"DEBUG: External API response structure: {list(external_response.keys())}")
+        if "data" in external_response:
+            print(f"DEBUG: Data type: {type(external_response.get('data'))}")
+            if isinstance(external_response.get("data"), dict):
+                print(f"DEBUG: Data keys: {list(external_response.get('data', {}).keys())}")
+    elif isinstance(external_response, list):
+        # Response is directly a list
+        return external_response
+    
     return []
 
 
@@ -390,7 +452,9 @@ def _filter_external_api_items(
     - effectiveToDate >= today (not expired)
     - planAccessCategory == "Public"
     - targetGroupCategory matches
-    - category matches location (Dubai -> DHA, Abu Dhabi -> DOH)
+    - category matches location:
+      * If location is "Abu Dhabi" → only DOH plans (exclude DHA)
+      * For all other locations → only DHA plans (exclude DOH)
     - networkName matches mapped tier names
     """
     if not items:
@@ -431,15 +495,29 @@ def _filter_external_api_items(
             continue
         
         # Filter: category based on location
+        # - If location is "Abu Dhabi" → only DOH plans (exclude DHA)
+        # - For all other locations → only DHA plans (exclude DOH)
         category = item.get("category", "")
         if location:
-            location_lower = location.lower()
-            if location_lower == "dubai":
-                if "DHA" not in category:
-                    continue
-            elif location_lower in ["abu dhabi", "abudhabi"]:
+            location_lower = location.lower().strip()
+            if location_lower in ["abu dhabi", "abudhabi", "abu dhabi emirate"]:
+                # Abu Dhabi: only DOH plans, exclude DHA
                 if "DOH" not in category:
                     continue
+                if "DHA" in category:
+                    continue  # Explicitly exclude DHA plans
+            else:
+                # All other locations (including Dubai): only DHA plans, exclude DOH
+                if "DHA" not in category:
+                    continue
+                if "DOH" in category:
+                    continue  # Explicitly exclude DOH plans
+        else:
+            # No location provided: default to DHA plans only, exclude DOH
+            if "DHA" not in category:
+                continue
+            if "DOH" in category:
+                continue  # Explicitly exclude DOH plans
         
         # Filter: networkName should match mapped tier names OR tier numbers
         network_name = item.get("networkName", "")
@@ -471,15 +549,37 @@ def _filter_external_api_items(
     return filtered_items
 
 
-def _network_id_to_name(network_id: int) -> Optional[str]:
-    """Map network/claim handler ID to canonical name."""
-    mapping = {
-        1: "MEDNET",
-        2: "NAS",
-        3: "NEURON",
-        4: "MAXNET"
-    }
-    return mapping.get(network_id)
+def _network_id_to_name(network_id: int, db: Session = None) -> Optional[str]:
+    """Map network/claim handler ID to canonical name by querying the database.
+    
+    Database mapping (from DATABASE_ANALYSIS_SUMMARY.md):
+    - ID 1: MEDNET
+    - ID 3: NAS
+    - ID 4: NEURON
+    - ID 5: MAXNET
+    """
+    if db is None:
+        # Fallback to hardcoded mapping if no database session provided
+        # Based on actual database IDs from DATABASE_ANALYSIS_SUMMARY.md
+        mapping = {
+            1: "MEDNET",
+            3: "NAS",
+            4: "NEURON",
+            5: "MAXNET"
+        }
+        return mapping.get(network_id)
+    
+    # Query database for network by ID
+    network = db.query(HealthInsurancePlanNetwork).filter(
+        HealthInsurancePlanNetwork.ID == network_id,
+        HealthInsurancePlanNetwork.IsArchived == False
+    ).first()
+    
+    if network:
+        # Return the network name, normalizing to uppercase for consistency
+        return network.Name.upper() if network.Name else None
+    
+    return None
 
 
 def _derive_tier_filters(
@@ -2220,12 +2320,12 @@ async def recommend_plans_by_category(
     from app.utils.pdf_validator import validate_pdf_for_textract
     
     # Create a temporary case
-    # Map network ID to PreferredNetwork enum (assuming: 1=MEDNET, 2=NAS, 3=NEURON, 4=MAXNET)
+    # Map network ID to PreferredNetwork enum (from DATABASE_ANALYSIS_SUMMARY.md: 1=MEDNET, 3=NAS, 4=NEURON, 5=MAXNET)
     network_name_mapping = {
         1: "MEDNET",
-        2: "NAS", 
-        3: "NEURON",
-        4: "MAXNET"
+        3: "NAS",
+        4: "NEURON",
+        5: "MAXNET"
     }
     network_name = network_name_mapping.get(network_id, "MEDNET")
     case_data = CaseCreate(
@@ -2875,12 +2975,20 @@ async def recommend_plans_by_target_group(
     """
     # Default claim_handler_id to 1 (MEDNET) if not provided
     claim_handler_id = request.claim_handler_id or 1
-    claim_handler_name = _network_id_to_name(claim_handler_id)
+    claim_handler_name = _network_id_to_name(claim_handler_id, sql_server_db)
     if not claim_handler_name:
-        # If invalid, default to MEDNET
-        claim_handler_id = 1
-        claim_handler_name = "MEDNET"
-        print(f"DEBUG: Invalid claim_handler_id, defaulting to MEDNET (ID: 1)")
+        # If invalid, try to get network ID 1 from database
+        network_1 = sql_server_db.query(HealthInsurancePlanNetwork).filter(
+            HealthInsurancePlanNetwork.ID == 1,
+            HealthInsurancePlanNetwork.IsArchived == False
+        ).first()
+        if network_1:
+            claim_handler_id = 1
+            claim_handler_name = network_1.Name.upper() if network_1.Name else "MEDNET"
+        else:
+            claim_handler_id = 1
+            claim_handler_name = "MEDNET"
+        print(f"DEBUG: Invalid claim_handler_id, defaulting to claim handler ID {claim_handler_id} ({claim_handler_name})")
     
     product_obj = ProductService.get_product_by_id(sql_server_db, request.product_id)
     if not product_obj:
@@ -2896,11 +3004,60 @@ async def recommend_plans_by_target_group(
     )
     
     # Extract items from external API response
+    print(f"DEBUG: External API response type: {type(external_response)}")
+    print(f"DEBUG: External API response keys: {list(external_response.keys()) if isinstance(external_response, dict) else 'Not a dict'}")
+    
     external_items = _get_external_api_items(external_response)
+    print(f"DEBUG: Extracted {len(external_items) if external_items else 0} items from external API response")
+    
+    # Check if response structure is correct but items is empty
+    if isinstance(external_response, dict) and "data" in external_response:
+        data = external_response.get("data")
+        if isinstance(data, dict) and "items" in data:
+            # Structure is correct, check actual items array
+            raw_items = data.get("items", [])
+            items_count = len(external_items) if external_items else 0
+            raw_items_count = len(raw_items) if isinstance(raw_items, list) else 0
+            total_count = data.get("totalRecordCount", 0)
+            print(f"DEBUG: External API returned {items_count} extracted items, {raw_items_count} raw items (totalRecordCount: {total_count})")
+            
+            # If extraction failed but raw items exist, use raw items
+            if items_count == 0 and raw_items_count > 0:
+                print(f"DEBUG: Extraction failed, using raw items array directly")
+                external_items = raw_items
+                items_count = raw_items_count
+            
+            if items_count == 0:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"No plans found in external API for product ID '{request.product_id}' and claim handler ID '{claim_handler_id}'. The external API returned an empty items array."
+                )
+    
     if not external_items:
+        # Provide more detailed error message with actual response structure
+        try:
+            response_str = json.dumps(external_response, indent=2, default=str)[:1000]
+        except:
+            response_str = str(external_response)[:1000]
+        
+        # Check for error messages in response
+        error_detail = None
+        if isinstance(external_response, dict):
+            error_detail = external_response.get("error") or external_response.get("message") or external_response.get("detail")
+            if not error_detail and "data" in external_response:
+                print(f"DEBUG----------------------------: Data: {external_response.get('data')}")
+                data = external_response.get("data")
+                if isinstance(data, dict):
+                    error_detail = data.get("error") or data.get("message") or data.get("detail")
+        
+        error_msg = f"External plan API response did not include 'data.items' array."
+        if error_detail:
+            error_msg += f" Error from API: {error_detail}"
+        error_msg += f" Response structure: {response_str}"
+        
         raise HTTPException(
             status_code=502,
-            detail="External plan API response did not include 'data.items' array."
+            detail=error_msg
         )
     
     # Use target_group_category from request
@@ -2928,14 +3085,31 @@ async def recommend_plans_by_target_group(
             detail="At least one category must be provided."
         )
     
-    # Build category to local_network mapping
+    # Build category to local_network and location mapping
     category_local_networks: Dict[str, str] = {}
+    category_locations: Dict[str, Optional[str]] = {}
+    
     for category in categories_list:
         # Use category-specific local_network if provided, otherwise use default
         if request.category_local_networks and category in request.category_local_networks:
-            category_local_networks[category] = request.category_local_networks[category]
+            category_value = request.category_local_networks[category]
+            
+            # Check if it's the new format (CategoryNetworkInfo object) or old format (string)
+            if isinstance(category_value, CategoryNetworkInfo):
+                # New format: CategoryNetworkInfo object with local_network and location
+                category_local_networks[category] = category_value.local_network
+                category_locations[category] = category_value.location or request.location
+            elif isinstance(category_value, dict):
+                # New format: dict with {"local_network": "...", "location": "..."}
+                category_local_networks[category] = category_value.get("local_network", "")
+                category_locations[category] = category_value.get("location", request.location)
+            else:
+                # Old format: just a string
+                category_local_networks[category] = str(category_value)
+                category_locations[category] = request.location
         elif request.local_network:
             category_local_networks[category] = request.local_network
+            category_locations[category] = request.location
         else:
             raise HTTPException(
                 status_code=400,
@@ -2952,6 +3126,9 @@ async def recommend_plans_by_target_group(
     
     # Process each category
     for category, local_network_value in category_local_networks.items():
+        # Get category-specific location (fallback to global location if not provided)
+        category_location = category_locations.get(category, request.location)
+        
         # Derive tier filters from local network using product-specific mapping
         filters = _derive_tier_filters(
             local_network_value, 
@@ -2960,7 +3137,7 @@ async def recommend_plans_by_target_group(
             product_name=product_name,
             network_mapping_service=network_mapping_service
         )
-        print(f"DEBUG: Category '{category}' - Local network '{local_network_value}' -> Tier filters: {filters}")
+        print(f"DEBUG: Category '{category}' - Local network '{local_network_value}' - Location '{category_location}' -> Tier filters: {filters}")
         
         # If defaulted to Gold, update claim_handler_id to MEDNET (1) and re-fetch items if needed
         if filters["names"] == ["Gold"] and claim_handler_id != 1:
@@ -2973,10 +3150,41 @@ async def recommend_plans_by_target_group(
                 product_id=request.product_id
             )
             external_items = _get_external_api_items(external_response)
+            
+            # Fallback: if extraction failed but raw items exist, use raw items
+            if not external_items and isinstance(external_response, dict) and "data" in external_response:
+                data = external_response.get("data")
+                if isinstance(data, dict) and "items" in data:
+                    raw_items = data.get("items", [])
+                    if isinstance(raw_items, list) and len(raw_items) > 0:
+                        print(f"DEBUG: Re-fetch extraction failed, using raw items array directly")
+                        external_items = raw_items
+            
             if not external_items:
+                # Provide more detailed error message with actual response structure
+                try:
+                    response_str = json.dumps(external_response, indent=2, default=str)[:1000]
+                except:
+                    response_str = str(external_response)[:1000]
+                
+                # Check for error messages in response
+                error_detail = None
+                if isinstance(external_response, dict):
+                    error_detail = external_response.get("error") or external_response.get("message") or external_response.get("detail")
+                    if not error_detail and "data" in external_response:
+                        print(f"0-----------------0-000-00-DEBUG----------------------------: Data: {external_response.get('data')}")
+                        data = external_response.get("data")
+                        if isinstance(data, dict):
+                            error_detail = data.get("error") or data.get("message") or data.get("detail")
+                
+                error_msg = f"External plan API response did not include 'data.items' array."
+                if error_detail:
+                    error_msg += f" Error from API: {error_detail}"
+                error_msg += f" Response structure: {response_str}"
+                
                 raise HTTPException(
                     status_code=502,
-                    detail="External plan API response did not include 'data.items' array."
+                    detail=error_msg
                 )
         
         # Get mapped tier names and numbers for filtering
@@ -2990,11 +3198,11 @@ async def recommend_plans_by_target_group(
                 claim_handler_name
             )
         
-        # Filter external API items based on all criteria
+        # Filter external API items based on all criteria (using category-specific location)
         filtered_items = _filter_external_api_items(
             items=external_items,
             target_group_category=target_group_category,
-            location=request.location,
+            location=category_location,  # Use category-specific location
             mapped_network_tier_names=mapped_tier_names,
             mapped_network_tier_numbers=mapped_tier_numbers,
             claim_handler_id=claim_handler_id,
@@ -3006,7 +3214,7 @@ async def recommend_plans_by_target_group(
             filtered_items = _filter_external_api_items(
                 items=external_items,
                 target_group_category=target_group_category,
-                location=request.location,
+                location=category_location,  # Use category-specific location
                 mapped_network_tier_names=[],  # No network filter
                 mapped_network_tier_numbers=[],  # No network filter
                 claim_handler_id=claim_handler_id,
@@ -3056,7 +3264,7 @@ async def recommend_plans_by_target_group(
         recommendation_reason = (
             f"Matched target group category '{target_group_category}'"
             + (f" and local network '{local_network_value}'" if local_network_value else "")
-            + (f" in {request.location}" if request.location else "")
+            + (f" in {category_location}" if category_location else "")
             + "."
         )
         
