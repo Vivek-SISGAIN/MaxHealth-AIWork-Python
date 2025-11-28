@@ -159,7 +159,12 @@ async def _fetch_file_from_url(url: str, filename: str) -> UploadFile:
 
 
 async def _process_file_for_network_recommendation(file: UploadFile, db: Session) -> NetworkRecommendationResponse:
-    """Process a single file and return network recommendation based on logo detection"""
+    """
+    Process a single file and return network recommendation based on logo detection
+    
+    DEFAULT RULES:
+    - When no logo is found or no product mapping is found → default to MAXMED
+    """
     # Validate file
     if not file.filename.lower().endswith('.pdf'):
         raise HTTPException(
@@ -169,6 +174,11 @@ async def _process_file_for_network_recommendation(file: UploadFile, db: Session
     
     filename_lower = file.filename.lower() if file.filename else ""
     is_maxwell_filename = "maxwell" in filename_lower or "max well" in filename_lower
+    # Check filename for product indicators
+    is_cigna_flex_filename = "cigna flex" in filename_lower or "cignaflex" in filename_lower
+    is_maxflex_filename = "maxflex" in filename_lower or is_cigna_flex_filename
+    is_bupa_filename = "bupa" in filename_lower
+    is_allianz_filename = "allianz" in filename_lower
     
     temp_file_path = None
     try:
@@ -262,6 +272,27 @@ async def _process_file_for_network_recommendation(file: UploadFile, db: Session
                 extracted_text_preview=None
             )
         
+        # Check filename for product indicators BEFORE LLM (filename is more reliable)
+        if is_maxflex_filename or is_bupa_filename or is_allianz_filename:
+            detected_product = "Maxflex"
+            if is_bupa_filename:
+                company_name = "Bupa"
+            elif is_allianz_filename:
+                company_name = "Allianz"
+            elif is_cigna_flex_filename:
+                company_name = "Cigna Flex"
+            else:
+                company_name = None
+            print(f"DEBUG: Product '{detected_product}' detected from filename '{file.filename}'")
+            return NetworkRecommendationResponse(
+                recommended_network=detected_product,
+                confidence="high",
+                reason=f"Product '{detected_product}' detected from filename '{file.filename}'",
+                company_name=company_name,
+                detected_type="company",
+                detected_from="filename"
+            )
+        
         # FALLBACK: Use LLM to detect product from PDF text if logo detection failed
         try:
             # Extract text from first page for LLM analysis
@@ -286,6 +317,7 @@ async def _process_file_for_network_recommendation(file: UploadFile, db: Session
         except Exception as e:
             print(f"DEBUG: LLM product detection failed: {e}. Falling back to default.")
         
+        # DEFAULT RULE: When no logo is found or no product mapping is found → default to MAXMED
         # DEFAULT: No logo found, no filename indicator, and LLM failed -> default to Maxmed
         return NetworkRecommendationResponse(
             recommended_network="Maxmed",
@@ -692,17 +724,30 @@ Extract the following information from the TOB text below:
    - Return the exact value: NAS, NEURON, MEDNET, or MAXNET (all uppercase)
 
 2. **Local Network** (also called Network Tier, Plan Tier, Network Level, Plan Type, or Network Name):
+   - **CRITICAL**: This is the MOST IMPORTANT field. You MUST extract the network tier name from the document.
+   - **Look for these patterns systematically**:
+     * "Network: [tier name]" - e.g., "Network: Royal", "Network: Gold", "Network: Silver"
+     * "Network Within UAE: [tier name]" - e.g., "Network Within UAE: Royal"
+     * "Network (Allowing direct billing...): Network Within UAE: [tier name]"
+     * "Tier: [tier name]", "Plan Type: [tier name]", "Level: [tier name]", "Network Tier: [tier name]"
+     * Values in parentheses like "(GN)", "(CN)", "(RN)", "(SRN)" - these are network codes
+     * Plan names that include tier names - e.g., "Enhanced Gold Plan" contains "Gold"
+   
+   - **Common tier values to look for**: Gold, Silver, Platinum, Diamond, Emerald, Green, Ruby, Pearl, Amber, Bronze, Blue, Jade, Royal, Comprehensive, General, Classic, Premium, Standard, Basic, Exclusive
+   - **Network codes**: GN, CN, RN, SRN, GN+, RN1, RN2, RN3, N1, N2, N3, N4
+   
    - **CRITICAL - Cigna/SmartCare Plans**: Look for "Cigna Open 1", "Cigna Open 2", or "Cigna Open 3" - these are network tiers
-   - **Plan Number Mapping**: If document says "Plan 3" or "Plan SmartCare by Cigna Plan 3", check which "Cigna Open" tier it uses (Plan 3 typically uses "Cigna Open 3")
    - **Look for "INSIDE THE UAE Network" section** - it lists the network tiers like "Cigna Open 1 - * Cigna Open 2 - * Cigna Open 3 -"
-   - **Extract EXACTLY as written**: If you see "Cigna Open 3", return exactly "Cigna Open 3" (preserve case, spacing, punctuation)
-   - Common tier values: Gold, Silver, Platinum, Diamond, Emerald, Green, Ruby, Pearl, Amber, Bronze, Blue, Jade
-   - Network codes: GN, CN, RN, SRN, GN+, RN1, RN2, RN3, N1, N2, N3, N4
-   - Descriptive names: General, Classic, Premium, Standard, Basic, Short Term, Long Term, Comprehensive, Exclusive
-   - Look for phrases like "Network:", "Tier:", "Plan:", "Level:", "Plan Type:", "Network Tier:", "INSIDE THE UAE Network:", "Network Co-insurance:", or values in parentheses like "(GN)", "(CN)", "(RN)"
-   - Check table headers, benefit summaries, network sections, plan comparison sections
-   - **IMPORTANT**: Extract the EXACT network tier name as it appears. Be precise - this is critical for accurate matching.
-   - Do not return null unless you are absolutely certain there is NO network tier information anywhere in the document.
+   
+   - **Extraction Rules**:
+     * Extract the PRIMARY/MAIN network tier for the plan (if multiple tiers mentioned, use the one for "Within UAE" or the main plan tier)
+     * Extract EXACTLY as written - preserve case, spacing, punctuation
+     * If you see "Network Within UAE: Royal", extract "Royal"
+     * If you see "Network: Gold", extract "Gold"
+     * If you see "(CN)" near network information, extract "CN"
+     * Check ALL sections: plan summaries, benefit tables, network sections, plan comparison sections, headers, footers
+   
+   - **IMPORTANT**: Do NOT return null unless you are absolutely certain there is NO network tier information anywhere in the document.
    - Return the exact value as it appears in the document (case-sensitive, preserve spacing and punctuation)
 
 **Allowed Claim Handlers for this product:** {', '.join(allowed_networks)}
@@ -723,11 +768,20 @@ Extract the following information from the TOB text below:
    - Check "Network Co-insurance" section - it shows which tier applies (e.g., "Cigna Open 3 - Nil" means Plan 3 uses "Cigna Open 3")
    - **Extract EXACTLY**: If you see "Cigna Open 3", return "Cigna Open 3" (NOT "Open 3", NOT "3", NOT "Cigna Open3", NOT "cigna open 3" - preserve exact case and spacing)
 
-3. **For other providers:**
-   - Look for network tier in: plan summaries, benefit tables, network sections, plan comparison sections
-   - Patterns: "Network: [tier]", "Plan Type: [tier]", "Tier: [tier]", "[tier] Network", "Network Tier: [tier]"
-   - Look for network codes in parentheses: "(GN)", "(CN)", "(RN)", "(N1)", etc.
-   - Extract the EXACT value as written
+3. **For other providers (MOST COMMON CASE):**
+   - **Systematically search for network tier information**:
+     * Look for "Network:" or "Network Within UAE:" followed by a tier name (Royal, Gold, Silver, etc.)
+     * Look for tier names in plan names (e.g., "Enhanced Gold Plan" → extract "Gold")
+     * Look for tier names in benefit sections or coverage descriptions
+     * Look for network codes in parentheses: "(GN)", "(CN)", "(RN)", "(N1)", etc.
+     * Check table headers, plan comparison sections, network sections
+   - **Common patterns to find**:
+     * "Network: [tier]" - extract [tier]
+     * "Network Within UAE: [tier]" - extract [tier]
+     * "Plan Type: [tier]" - extract [tier]
+     * "[tier] Network" - extract [tier]
+     * "Network Tier: [tier]" - extract [tier]
+   - Extract the EXACT value as written - preserve case and spacing
 
 4. **Extraction Rules:**
    - Extract the PRIMARY/MAIN network tier for the plan (if multiple tiers mentioned)
@@ -860,16 +914,16 @@ def _detect_product_with_llm(text: str) -> Optional[Dict[str, str]]:
 Analyze the PDF text below and determine which MaxHealth product this TOB belongs to:
 
 **Product Categories:**
-1. **Maxflex**: For Bupa, Allianz, or Cigna Flex plans
-2. **Maxglobal**: For Cigna Smarcare (also written as "SmartCare by Cigna", "Cigna SmartCare", "SmartCare") or April International plans
-3. **Maxmed**: For HanseMerkur, ADNIC, Orient, Sukoon, Daman, Takaful Emarat, Nextcare, or any other insurance company
-4. **Maxwell**: For individual/personal policies (not company group policies)
+1. **Maxflex**: ONLY if text explicitly mentions "Bupa", "Allianz", or "Cigna Flex" (not SmartCare)
+2. **Maxglobal**: ONLY if text explicitly contains "SmartCare", "Smart Care", "Cigna Smarcare", "Cigna SmartCare", "SmartCare by Cigna", or "April International"
+3. **Maxmed**: For HanseMerkur, ADNIC, Orient, Sukoon, Daman, Takaful Emarat, Nextcare, or ANY OTHER insurance company (DEFAULT if no specific match)
+4. **Maxwell**: ONLY if text explicitly indicates individual/personal policies (not company group policies)
 
-**Important Notes:**
-- "SmartCare by Cigna", "Cigna SmartCare", "SmartCare", "Cigna Smarcare" all map to **Maxglobal**
-- "Cigna Flex" maps to **Maxflex** (different from SmartCare)
-- Look for company names, plan names, or insurance provider mentions
-- Check if it's an individual policy (Maxwell) vs company group policy
+**CRITICAL RULES:**
+- **Maxglobal**: You MUST see one of these exact keywords: "SmartCare", "Smart Care", "Cigna Smarcare", "Cigna SmartCare", "SmartCare by Cigna", or "April International". If you don't see these keywords, it CANNOT be Maxglobal.
+- **Maxflex**: You MUST see "Bupa", "Allianz", or "Cigna Flex" explicitly. "Cigna" alone is NOT enough for Maxflex.
+- **Default**: If text doesn't match any specific product keywords, return **Maxmed** (this is the default for all insurance companies).
+- Do NOT infer or guess. Only use explicit keywords found in the text.
 
 **PDF Text (first page):**
 {text[:4000]}
@@ -879,11 +933,11 @@ Return a JSON object with this exact structure:
     "product": "Maxflex" or "Maxmed" or "Maxglobal" or "Maxwell",
     "company_name": "Name of the insurance company found (e.g., 'Cigna', 'Bupa', 'ADNIC')",
     "confidence": "high" or "medium" or "low",
-    "reason": "Brief explanation of how you determined the product",
+    "reason": "Brief explanation of how you determined the product, including the exact keywords found",
     "detected_type": "company" or "individual"
 }}
 
-Be precise and analyze the text carefully. If you see "SmartCare" or "Smart Care" with "Cigna", it's Maxglobal."""
+Be precise and ONLY use explicit keywords. If you don't see "SmartCare" or "Smart Care" keywords, return Maxmed."""
 
         # Call LLM
         if llm_provider == 'openai':
@@ -902,7 +956,21 @@ Be precise and analyze the text carefully. If you see "SmartCare" or "Smart Care
             if 'maxflex' in product_lower:
                 product = 'Maxflex'
             elif 'maxglobal' in product_lower:
-                product = 'Maxglobal'
+                # CRITICAL: Only map to Maxglobal if text actually contains SmartCare/Cigna Smarcare keywords
+                text_lower = text.lower()
+                maxglobal_keywords = ['smartcare', 'smart care', 'cigna smarcare', 'cigna smartcare', 'april international']
+                has_maxglobal_keyword = any(keyword in text_lower for keyword in maxglobal_keywords)
+                
+                if not has_maxglobal_keyword:
+                    # Text doesn't contain Maxglobal keywords, default to Maxmed
+                    print(f"DEBUG: LLM suggested Maxglobal but text doesn't contain SmartCare/Cigna Smarcare keywords. Text: '{text[:200]}...' Defaulting to Maxmed.")
+                    product = 'Maxmed'
+                    # Update reason to reflect the override
+                    original_reason = result.get('reason', '')
+                    result['reason'] = f"LLM suggested Maxglobal but no SmartCare/Cigna Smarcare keywords found in text. {original_reason} Defaulting to Maxmed."
+                    result['confidence'] = 'low'
+                else:
+                    print(f"DEBUG: LLM suggested Maxglobal and text contains SmartCare keywords. Confirming Maxglobal.")
             elif 'maxwell' in product_lower:
                 product = 'Maxwell'
             elif 'maxmed' in product_lower:
@@ -1049,7 +1117,13 @@ async def _process_file_for_network_detection(
     allowed_networks: List[str],
     sql_server_db: Session
 ) -> NetworkDetectionResponse:
-    """Process a single file and return network detection result"""
+    """
+    Process a single file and return network detection result
+    
+    DEFAULT RULES:
+    - When no claim handler is found or unknown → default to MEDNET
+    - When no local network found in PDF or unknown → default to Gold
+    """
     # Validate file is PDF
     if not file.filename or not file.filename.lower().endswith('.pdf'):
         raise HTTPException(
@@ -1104,11 +1178,34 @@ async def _process_file_for_network_detection(
         except Exception as e:
             print(f"DEBUG: LLM extraction not available or failed: {e}. Using regex-based extraction.")
         
-        # If LLM found claim handler, use it; otherwise fall back to regex
+        # If LLM found claim handler, validate it exists in PDF text before using it
+        # DEFAULT RULE: When no claim handler is found or unknown → default to MEDNET
         detected_network = None
         if llm_result and llm_result.get('claim_handler'):
-            detected_network = llm_result.get('claim_handler')
-            print(f"DEBUG: Claim handler from LLM: {detected_network}")
+            llm_claim_handler = llm_result.get('claim_handler')
+            # Validate that the claim handler actually appears in the PDF text
+            # Check for case-insensitive match of claim handler name in extracted text
+            extracted_text_lower = extracted_text.lower()
+            claim_handler_lower = llm_claim_handler.lower()
+            
+            # Check if claim handler name appears in text
+            # Also check for common variations (e.g., "NAS" might appear as "N.A.S." or "N A S")
+            claim_handler_variations = [
+                claim_handler_lower,
+                claim_handler_lower.replace(" ", ""),
+                claim_handler_lower.replace(" ", "."),
+                claim_handler_lower.replace(" ", "-"),
+            ]
+            
+            found_in_text = any(variation in extracted_text_lower for variation in claim_handler_variations)
+            
+            if found_in_text:
+                detected_network = llm_claim_handler
+                print(f"DEBUG: Claim handler '{llm_claim_handler}' from LLM validated in PDF text.")
+            else:
+                # LLM suggested claim handler but it's not actually in the PDF - default to MEDNET
+                print(f"DEBUG: LLM suggested claim handler '{llm_claim_handler}' but it's not found in PDF text. Defaulting to MEDNET.")
+                detected_network = None  # Will trigger default to MEDNET
         
         # Extract local_network from PDF text
         # First, try to use LLM result if available
@@ -1212,37 +1309,79 @@ async def _process_file_for_network_detection(
                     print(f"DEBUG: Found common network codes in parentheses {parentheses_matches} but none matched. Skipping database matching to avoid false positives like 'NAS General'.")
             
             if not skip_db_matching:
-                for db_local_network in all_local_networks:
-                    if not db_local_network:
-                        continue
-                    
-                    db_network_lower = db_local_network.lower().strip()
+                # First, check for common network tier names in "Network:" patterns (Royal, Comprehensive, etc.)
+                # Pattern: "Network:" or "Network Within UAE:" followed by tier name
+                network_tier_patterns = [
+                    r'Network\s+(?:Within\s+UAE)?:?\s*([A-Z][a-zA-Z]+)',  # "Network: Royal" or "Network Within UAE: Royal"
+                    r'Network\s+\([^)]+\)\s*Network\s+Within\s+UAE:?\s*([A-Z][a-zA-Z]+)',  # "Network (...) Network Within UAE: Royal"
+                ]
                 
-                    # Check for exact match (case-insensitive) with word boundaries
-                    pattern = r'\b' + re.escape(db_network_lower) + r'\b'
-                    if re.search(pattern, extracted_text_lower):
-                        local_network = db_local_network  # Use original case from database
-                        print(f"DEBUG: Matched local_network '{local_network}' from database in PDF text")
-                        break
-                    
-                    # Also check for partial matches (e.g., "Short Term" might appear as "short-term" or "short term")
-                    # Split multi-word networks and check if all words appear
-                    db_words = db_network_lower.split()
-                    if len(db_words) > 1:
-                        # Check if all words appear in text (in any order, but close together)
-                        words_found = all(word in extracted_text_lower for word in db_words)
-                        if words_found:
-                            # Verify words appear relatively close to each other (within 100 characters)
-                            # Create pattern that matches all words within reasonable distance
-                            pattern = r'(?:' + '|'.join([re.escape(word) for word in db_words]) + r')'
-                            matches = list(re.finditer(pattern, extracted_text_lower))
-                            if len(matches) >= len(db_words):
-                                # Check if matches are close together
-                                positions = [m.start() for m in matches]
-                                if max(positions) - min(positions) < 100:  # Words within 100 chars
+                for pattern_str in network_tier_patterns:
+                    matches = re.finditer(pattern_str, extracted_text, re.IGNORECASE)
+                    for match in matches:
+                        tier_name = match.group(1).strip()
+                        tier_lower = tier_name.lower()
+                        # Check if it's a known tier name (Royal, Gold, Silver, etc.)
+                        known_tiers = ['royal', 'gold', 'silver', 'platinum', 'diamond', 'emerald', 'green', 'ruby', 'pearl', 'amber', 'bronze', 'blue', 'jade', 'comprehensive', 'general', 'classic', 'premium', 'standard', 'basic', 'exclusive']
+                        if tier_lower in known_tiers:
+                            # Look for this tier in database
+                            for db_local_network in all_local_networks:
+                                if db_local_network and tier_lower in db_local_network.lower():
                                     local_network = db_local_network
-                                    print(f"DEBUG: Matched local_network '{local_network}' (partial match) from database in PDF text")
+                                    print(f"DEBUG: Matched local_network '{local_network}' from 'Network: {tier_name}' pattern in PDF text")
                                     break
+                            if local_network:
+                                break
+                    if local_network:
+                        break
+                
+                # Also check for "comprehensive" specifically (common network tier name)
+                if not local_network:
+                    comprehensive_patterns = [r'\bcomprehensive\b', r'\bcomprehensive\s+network\b', r'\bcomprehensive\s*\(cn\)']
+                    for pattern_str in comprehensive_patterns:
+                        if re.search(pattern_str, extracted_text_lower):
+                            # Look for "Comprehensive" or "Comprehensive (CN)" in database
+                            for db_local_network in all_local_networks:
+                                if db_local_network and 'comprehensive' in db_local_network.lower():
+                                    local_network = db_local_network
+                                    print(f"DEBUG: Matched local_network '{local_network}' from 'comprehensive' pattern in PDF text")
+                                    break
+                            if local_network:
+                                break
+                
+                # If not found via comprehensive pattern, try standard database matching
+                if not local_network:
+                    for db_local_network in all_local_networks:
+                        if not db_local_network:
+                            continue
+                        
+                        db_network_lower = db_local_network.lower().strip()
+                    
+                        # Check for exact match (case-insensitive) with word boundaries
+                        pattern = r'\b' + re.escape(db_network_lower) + r'\b'
+                        if re.search(pattern, extracted_text_lower):
+                            local_network = db_local_network  # Use original case from database
+                            print(f"DEBUG: Matched local_network '{local_network}' from database in PDF text")
+                            break
+                        
+                        # Also check for partial matches (e.g., "Short Term" might appear as "short-term" or "short term")
+                        # Split multi-word networks and check if all words appear
+                        db_words = db_network_lower.split()
+                        if len(db_words) > 1:
+                            # Check if all words appear in text (in any order, but close together)
+                            words_found = all(word in extracted_text_lower for word in db_words)
+                            if words_found:
+                                # Verify words appear relatively close to each other (within 100 characters)
+                                # Create pattern that matches all words within reasonable distance
+                                pattern = r'(?:' + '|'.join([re.escape(word) for word in db_words]) + r')'
+                                matches = list(re.finditer(pattern, extracted_text_lower))
+                                if len(matches) >= len(db_words):
+                                    # Check if matches are close together
+                                    positions = [m.start() for m in matches]
+                                    if max(positions) - min(positions) < 100:  # Words within 100 chars
+                                        local_network = db_local_network
+                                        print(f"DEBUG: Matched local_network '{local_network}' (partial match) from database in PDF text")
+                                        break
         
         # Preserve original detected value for mapping checks (use regex value if LLM didn't find one)
         if not original_detected_local_network and original_regex_detected_value:
@@ -1304,38 +1443,12 @@ async def _process_file_for_network_detection(
         # Just preserve the original detected value
         mapped_local_network = None
         
-        # If LLM provided original local_network, validate it against database first
+        # If LLM provided original local_network, use it directly (no database validation)
+        # Return what LLM found from PDF - don't check database
         if original_llm_local_network:
-            llm_network_normalized = original_llm_local_network.strip().upper()
-            matched_in_db = False
-            
-            # Check exact match
-            for db_local_network in all_local_networks:
-                if db_local_network and db_local_network.upper().strip() == llm_network_normalized:
-                    local_network = db_local_network
-                    matched_in_db = True
-                    print(f"DEBUG: Using original LLM local_network: '{local_network}' (matched in database)")
-                    break
-            
-            # Try partial/fuzzy matching if exact match failed
-            if not matched_in_db:
-                llm_network_lower = original_llm_local_network.lower()
-                for db_local_network in all_local_networks:
-                    if db_local_network:
-                        db_value_lower = db_local_network.lower()
-                        # Check if LLM value is contained in database value or vice versa
-                        if llm_network_lower in db_value_lower or db_value_lower in llm_network_lower:
-                            # Check if it's a meaningful match (not just a word match)
-                            if len(llm_network_lower.split()) > 1 or len(db_value_lower.split()) > 1:
-                                local_network = db_local_network
-                                matched_in_db = True
-                                print(f"DEBUG: Using original LLM local_network: '{local_network}' (matched via partial match in database)")
-                                break
-            
-            if not matched_in_db:
-                # LLM-extracted value not in database - return LLM value directly (user will do mapping later)
-                print(f"DEBUG: Original LLM local_network '{original_llm_local_network}' not found in database. Returning LLM value directly (mapping will be done later).")
-                local_network = original_llm_local_network  # Return the LLM value as-is
+            # Use the original LLM value directly - return what was found in PDF
+            local_network = original_llm_local_network
+            print(f"DEBUG: Using LLM-detected local_network from PDF: '{local_network}' (no database validation)")
         else:
             # Validate local_network against database - but keep original value if not found (user will do mapping later)
             # Also exclude local networks that contain claim handler names (NAS, NEURON, MEDNET, etc.)
@@ -1388,12 +1501,23 @@ async def _process_file_for_network_detection(
                             print(f"DEBUG: Detected local_network '{local_network}' contains claim handler name and is not in database. Excluding and defaulting to 'Gold'.")
                             local_network = None  # Reset to trigger default to Gold
                         else:
-                            # Not found in database - return detected value directly (user will do mapping later)
-                            print(f"DEBUG: Detected local_network '{local_network}' not found in database. Returning detected value directly (mapping will be done later).")
-                            # Keep the detected value as-is (don't set to None)
+                            # Not found in database - return original detected value from PDF, or default to Gold
+                            print(f"DEBUG: Detected local_network '{local_network}' not found in database. Returning original detected value.")
+                            # Keep the original detected value (not mapped)
+                            # If it's None or empty, will default to Gold later
         
-        # Default to "Gold" only if no local_network was detected at all (not if it's just not in database)
-        if not local_network:
+        # DEFAULT RULE: Return what was found in PDF, if nothing found then default to Gold
+        # Preserve original detected value (from LLM or regex)
+        original_detected_network = original_llm_local_network if original_llm_local_network else (original_regex_detected_value if original_regex_detected_value else None)
+        
+        # If we have a local_network set from database matching (regex fallback), use it
+        # Otherwise, use the original detected value from PDF (don't check database)
+        if not local_network and original_detected_network:
+            # Return the original detected value from PDF directly (no database check)
+            local_network = original_detected_network.strip()
+            print(f"DEBUG: Returning original detected network from PDF: '{local_network}' (no database validation)")
+        elif not local_network:
+            # No local network detected at all - default to Gold
             print(f"DEBUG: No local_network detected at all. Defaulting to 'Gold'.")
             # Check if "Gold" exists in database
             gold_found = False
@@ -1401,14 +1525,17 @@ async def _process_file_for_network_detection(
                 if db_local_network and db_local_network.strip().lower() == "gold":
                     local_network = db_local_network  # Use exact database value
                     gold_found = True
+                    print(f"DEBUG: Using 'Gold' from database: '{local_network}'")
                     break
             if not gold_found:
                 # If "Gold" is not in database, use "Gold" anyway as fallback
                 local_network = "Gold"
                 print(f"DEBUG: 'Gold' not found in database, using 'Gold' as fallback.")
         
-        # Helper function to get default network (MEDNET if allowed, otherwise first allowed)
+        # Helper function to get default network
+        # DEFAULT RULE: When no claim handler is found or unknown → default to MEDNET
         def get_default_network() -> str:
+            # Always default to MEDNET if allowed, otherwise use first allowed network
             if "MEDNET" in allowed_networks:
                 return "MEDNET"
             return allowed_networks[0] if allowed_networks else "MEDNET"
@@ -1426,15 +1553,18 @@ async def _process_file_for_network_detection(
             )
         
         # Search for network names in extracted text
-        # Use LLM result if available, otherwise fall back to regex
+        # Use LLM result if available and validated, otherwise fall back to regex
         if not detected_network:
             detected_network = _search_networks_in_text(extracted_text)
+            if detected_network:
+                print(f"DEBUG: Claim handler '{detected_network}' found via regex search in PDF text.")
         
         if detected_network:
             # Check if detected network is in allowed list
             if detected_network in allowed_networks:
-                # Determine source: "llm" if LLM found it, "pdf" if regex found it
-                source = "llm" if (llm_result and llm_result.get('claim_handler') == detected_network) else "pdf"
+                # Determine source: "llm" if LLM found it and validated, "pdf" if regex found it
+                # Note: If LLM suggested it but it wasn't validated, we use regex/default, so source is "pdf" or "default"
+                source = "llm" if (llm_result and llm_result.get('claim_handler') == detected_network and detected_network in extracted_text.upper()) else "pdf"
                 return NetworkDetectionResponse(
                     detected_network=detected_network,
                     local_network=local_network,

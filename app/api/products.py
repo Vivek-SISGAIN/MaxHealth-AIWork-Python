@@ -515,7 +515,7 @@ def _filter_external_api_items(
         else:
             # No location provided: default to DHA plans only, exclude DOH
             if "DHA" not in category:
-                continue
+                    continue
             if "DOH" in category:
                 continue  # Explicitly exclude DOH plans
         
@@ -2988,7 +2988,7 @@ async def recommend_plans_by_target_group(
         else:
             claim_handler_id = 1
             claim_handler_name = "MEDNET"
-        print(f"DEBUG: Invalid claim_handler_id, defaulting to claim handler ID {claim_handler_id} ({claim_handler_name})")
+            print(f"DEBUG: Invalid claim_handler_id, defaulting to claim handler ID {claim_handler_id} ({claim_handler_name})")
     
     product_obj = ProductService.get_product_by_id(sql_server_db, request.product_id)
     if not product_obj:

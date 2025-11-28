@@ -82,6 +82,20 @@ class NetworkMappingService:
             "gn": ("NAS", "GN"),
             "rn": ("NAS", "RN"),
             "srn": ("NAS", "SRN"),
+            # Explicit mappings for common NAS network names
+            "nas general": ("NAS", "GN"),
+            "nas general (gn)": ("NAS", "GN"),
+            "nas general (gn) network": ("NAS", "GN"),
+            "general": ("NAS", "GN"),  # General maps to GN for NAS
+            "nas comprehensive": ("NAS", "CN"),
+            "nas comprehensive (cn)": ("NAS", "CN"),
+            "nas comprehensive (cn) network": ("NAS", "CN"),
+            "nas restricted": ("NAS", "RN"),
+            "nas restricted (rn)": ("NAS", "RN"),
+            "nas restricted (rn) network": ("NAS", "RN"),
+            "nas super restricted": ("NAS", "SRN"),
+            "nas super restricted (srn)": ("NAS", "SRN"),
+            "nas super restricted (srn) network": ("NAS", "SRN"),
         },
         # MaxHealth - Neuron networks (our own)
         "maxhealth-neuron": {
@@ -528,6 +542,10 @@ class NetworkMappingService:
                                 # Capitalize first letter of each word for tier name
                                 tier_name_capitalized = " ".join(word.capitalize() for word in tier_name.split())
                                 return (target_network, tier_name_capitalized)
+                    
+                    # Special handling: "comprehensive" maps to CN for NAS and NEURON
+                    if target_network in ["NEURON", "NAS"] and "comprehensive" in local_net_normalized:
+                        return (target_network, "CN")
                     
                     # Special handling: If claim administrator is NEURON or NAS, try keyword mapping first
                     # This ensures we use the tier number directly for the claim handler's network
