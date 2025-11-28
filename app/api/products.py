@@ -65,21 +65,24 @@ class CategoryNetworkInfo(BaseModel):
     """Category-specific network and location information"""
     local_network: str = Field(..., description="Local network tier for this category (e.g., 'MedNet GREEN', 'Gold', 'Silver Premium')")
     location: Optional[str] = Field(None, description="Location for this category: 'Dubai' for DHA plans, 'Abu Dhabi' for DOH plans. If not provided, uses the global location.")
+    claim_handler_id: Optional[int] = Field(None, description="Claim handler/network ID for this category. If not provided, uses the global claim_handler_id.")
+    product_id: Optional[int] = Field(None, description="Product ID for this category. If not provided, uses the global product_id.")
+    target_group_category: Optional[str] = Field(None, description="Target group category for this category. If not provided, uses the global target_group_category.")
 
 
 class ExternalPlanRequest(BaseModel):
     """Request model for external plan-based recommendations"""
-    claim_handler_id: Optional[int] = Field(default=1, description="Claim handler/network ID to pass to external API (NetworkID). Defaults to 1 (MEDNET) if not provided.")
-    product_id: int = Field(..., description="Product ID to pass to external API (ProductID)")
-    target_group_category: str = Field(..., description="Target group category (e.g., 'SME Group: 10 members (minimum of 3 employees) up to 300 members')")
+    claim_handler_id: Optional[int] = Field(default=1, description="Default claim handler/network ID to pass to external API (NetworkID). Defaults to 1 (MEDNET) if not provided. Can be overridden per category in category_local_networks.")
+    product_id: Optional[int] = Field(default=None, description="Default product ID to pass to external API (ProductID). Can be overridden per category in category_local_networks. Required if not provided in category_local_networks.")
+    target_group_category: Optional[str] = Field(default=None, description="Default target group category (e.g., 'SME Group: 10 members (minimum of 3 employees) up to 300 members'). Can be overridden per category in category_local_networks. Required if not provided in category_local_networks.")
     categories: Optional[Union[str, List[str]]] = Field(default=None, description="Category or list of categories (e.g., 'A' or ['A', 'B', 'C']). If not provided, will be derived from category_local_networks keys.")
     local_network: Optional[str] = Field(default=None, description="Default local network tier (e.g., 'Amber', 'Gold', 'Silver Premium'). Required if category_local_networks is not provided.")
-    category_local_networks: Optional[Union[Dict[str, str], Dict[str, CategoryNetworkInfo]]] = Field(
+    category_local_networks: Optional[Union[Dict[str, str], Dict[str, CategoryNetworkInfo], Dict[str, Dict[str, Any]]]] = Field(
         default=None, 
-        description="Optional mapping of category to local network. Can be:\n"
+        description="Optional mapping of category to local network and category-specific parameters. Can be:\n"
                    "- Simple format: {'A': 'Silver Premium', 'B': 'Gold'}\n"
-                   "- Detailed format: {'A': {'local_network': 'MedNet GREEN', 'location': 'Dubai'}, 'B': {'local_network': 'Gold', 'location': 'Abu Dhabi'}}\n"
-                   "If provided, categories will be derived from keys."
+                   "- Detailed format: {'A': {'local_network': 'MedNet GREEN', 'location': 'Dubai', 'claim_handler_id': 3, 'product_id': 14, 'target_group_category': '...'}, 'B': {...}}\n"
+                   "If provided, categories will be derived from keys. Each category can have its own claim_handler_id, product_id, and target_group_category."
     )
     location: Optional[str] = Field(None, description="Default location: 'Dubai' for DHA plans, 'Abu Dhabi' for DOH plans. Used as fallback if category-specific location is not provided.")
 
@@ -2965,104 +2968,17 @@ async def recommend_plans_by_target_group(
     """
     Recommend plans by calling external target-group API and filtering plans by local network tiers.
     
-    Request body should include:
-    - claim_handler_id (NetworkID for external API)
-    - product_id (ProductID for external API)
-    - target_group_category (Target group category string)
-    - local_network (Local network tier, e.g., 'Amber', 'Gold', 'Silver Premium')
-    - category (Category, e.g., 'A', 'B', 'C')
-    - location (Optional: 'Dubai' for DHA plans, 'Abu Dhabi' for DOH plans)
+    Supports per-category parameters:
+    - claim_handler_id (can be different per category)
+    - product_id (can be different per category)
+    - target_group_category (can be different per category)
+    - local_network (required per category)
+    - location (can be different per category)
+    
+    Request body can include:
+    - Top-level defaults: claim_handler_id, product_id, target_group_category, location
+    - category_local_networks: Dict mapping category to CategoryNetworkInfo with category-specific overrides
     """
-    # Default claim_handler_id to 1 (MEDNET) if not provided
-    claim_handler_id = request.claim_handler_id or 1
-    claim_handler_name = _network_id_to_name(claim_handler_id, sql_server_db)
-    if not claim_handler_name:
-        # If invalid, try to get network ID 1 from database
-        network_1 = sql_server_db.query(HealthInsurancePlanNetwork).filter(
-            HealthInsurancePlanNetwork.ID == 1,
-            HealthInsurancePlanNetwork.IsArchived == False
-        ).first()
-        if network_1:
-            claim_handler_id = 1
-            claim_handler_name = network_1.Name.upper() if network_1.Name else "MEDNET"
-        else:
-            claim_handler_id = 1
-            claim_handler_name = "MEDNET"
-            print(f"DEBUG: Invalid claim_handler_id, defaulting to claim handler ID {claim_handler_id} ({claim_handler_name})")
-    
-    product_obj = ProductService.get_product_by_id(sql_server_db, request.product_id)
-    if not product_obj:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Product with ID '{request.product_id}' not found."
-        )
-    product_name = product_obj.Name
-    
-    external_response = await _call_external_plan_api(
-        claim_handler_id=claim_handler_id,
-        product_id=request.product_id
-    )
-    
-    # Extract items from external API response
-    print(f"DEBUG: External API response type: {type(external_response)}")
-    print(f"DEBUG: External API response keys: {list(external_response.keys()) if isinstance(external_response, dict) else 'Not a dict'}")
-    
-    external_items = _get_external_api_items(external_response)
-    print(f"DEBUG: Extracted {len(external_items) if external_items else 0} items from external API response")
-    
-    # Check if response structure is correct but items is empty
-    if isinstance(external_response, dict) and "data" in external_response:
-        data = external_response.get("data")
-        if isinstance(data, dict) and "items" in data:
-            # Structure is correct, check actual items array
-            raw_items = data.get("items", [])
-            items_count = len(external_items) if external_items else 0
-            raw_items_count = len(raw_items) if isinstance(raw_items, list) else 0
-            total_count = data.get("totalRecordCount", 0)
-            print(f"DEBUG: External API returned {items_count} extracted items, {raw_items_count} raw items (totalRecordCount: {total_count})")
-            
-            # If extraction failed but raw items exist, use raw items
-            if items_count == 0 and raw_items_count > 0:
-                print(f"DEBUG: Extraction failed, using raw items array directly")
-                external_items = raw_items
-                items_count = raw_items_count
-            
-            if items_count == 0:
-                raise HTTPException(
-                    status_code=404,
-                    detail=f"No plans found in external API for product ID '{request.product_id}' and claim handler ID '{claim_handler_id}'. The external API returned an empty items array."
-                )
-    
-    if not external_items:
-        # Provide more detailed error message with actual response structure
-        try:
-            response_str = json.dumps(external_response, indent=2, default=str)[:1000]
-        except:
-            response_str = str(external_response)[:1000]
-        
-        # Check for error messages in response
-        error_detail = None
-        if isinstance(external_response, dict):
-            error_detail = external_response.get("error") or external_response.get("message") or external_response.get("detail")
-            if not error_detail and "data" in external_response:
-                print(f"DEBUG----------------------------: Data: {external_response.get('data')}")
-                data = external_response.get("data")
-                if isinstance(data, dict):
-                    error_detail = data.get("error") or data.get("message") or data.get("detail")
-        
-        error_msg = f"External plan API response did not include 'data.items' array."
-        if error_detail:
-            error_msg += f" Error from API: {error_detail}"
-        error_msg += f" Response structure: {response_str}"
-        
-        raise HTTPException(
-            status_code=502,
-            detail=error_msg
-        )
-    
-    # Use target_group_category from request
-    target_group_category = request.target_group_category
-    
     # Determine categories: from explicit categories or from category_local_networks keys
     if request.categories:
         # Normalize categories to a list
@@ -3085,144 +3001,184 @@ async def recommend_plans_by_target_group(
             detail="At least one category must be provided."
         )
     
-    # Build category to local_network and location mapping
-    category_local_networks: Dict[str, str] = {}
-    category_locations: Dict[str, Optional[str]] = {}
+    # Build category-specific parameter mappings
+    category_params: Dict[str, Dict[str, Any]] = {}
     
     for category in categories_list:
-        # Use category-specific local_network if provided, otherwise use default
+        category_param = {
+            "local_network": None,
+            "location": request.location,
+            "claim_handler_id": request.claim_handler_id or 1,
+            "product_id": request.product_id,
+            "target_group_category": request.target_group_category
+        }
+        
+        # Extract category-specific parameters from category_local_networks
         if request.category_local_networks and category in request.category_local_networks:
             category_value = request.category_local_networks[category]
             
-            # Check if it's the new format (CategoryNetworkInfo object) or old format (string)
+            # Check if it's the new format (CategoryNetworkInfo object) or old format (string/dict)
             if isinstance(category_value, CategoryNetworkInfo):
-                # New format: CategoryNetworkInfo object with local_network and location
-                category_local_networks[category] = category_value.local_network
-                category_locations[category] = category_value.location or request.location
+                # New format: CategoryNetworkInfo object
+                category_param["local_network"] = category_value.local_network
+                category_param["location"] = category_value.location or request.location
+                category_param["claim_handler_id"] = category_value.claim_handler_id or category_param["claim_handler_id"]
+                category_param["product_id"] = category_value.product_id or category_param["product_id"]
+                category_param["target_group_category"] = category_value.target_group_category or category_param["target_group_category"]
             elif isinstance(category_value, dict):
-                # New format: dict with {"local_network": "...", "location": "..."}
-                category_local_networks[category] = category_value.get("local_network", "")
-                category_locations[category] = category_value.get("location", request.location)
+                # New format: dict with {"local_network": "...", "location": "...", "claim_handler_id": ..., etc.}
+                category_param["local_network"] = category_value.get("local_network", "")
+                category_param["location"] = category_value.get("location", request.location)
+                category_param["claim_handler_id"] = category_value.get("claim_handler_id") or category_param["claim_handler_id"]
+                category_param["product_id"] = category_value.get("product_id") or category_param["product_id"]
+                category_param["target_group_category"] = category_value.get("target_group_category") or category_param["target_group_category"]
             else:
-                # Old format: just a string
-                category_local_networks[category] = str(category_value)
-                category_locations[category] = request.location
+                # Old format: just a string (local_network only)
+                category_param["local_network"] = str(category_value)
         elif request.local_network:
-            category_local_networks[category] = request.local_network
-            category_locations[category] = request.location
+            # Use default local_network
+            category_param["local_network"] = request.local_network
         else:
             raise HTTPException(
                 status_code=400,
                 detail=f"No local network specified for category '{category}'. Provide either 'local_network' (default) or 'category_local_networks' with this category."
             )
+        
+        # Validate required fields
+        if not category_param["local_network"]:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Local network is required for category '{category}'."
+            )
+        if not category_param["product_id"]:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Product ID is required for category '{category}'. Provide either top-level 'product_id' or category-specific 'product_id' in category_local_networks."
+            )
+        if not category_param["target_group_category"]:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Target group category is required for category '{category}'. Provide either top-level 'target_group_category' or category-specific 'target_group_category' in category_local_networks."
+            )
+        
+        category_params[category] = category_param
     
     tier_mapping_service = NetworkTierMappingService()
     network_mapping_service = NetworkMappingService()
     recommendations: List[PlanRecommendationByCategoryResponse] = []
     
-    # Debug: Print total items received
-    print(f"DEBUG: Received {len(external_items)} items from external API")
-    print(f"DEBUG: Product name: {product_name}")
-    
-    # Process each category
-    for category, local_network_value in category_local_networks.items():
-        # Get category-specific location (fallback to global location if not provided)
-        category_location = category_locations.get(category, request.location)
+    # Process each category separately
+    for category, params in category_params.items():
+        category_claim_handler_id = params["claim_handler_id"]
+        category_product_id = params["product_id"]
+        category_target_group_category = params["target_group_category"]
+        category_local_network = params["local_network"]
+        category_location = params["location"]
+        
+        # Validate and get claim handler name
+        claim_handler_name = _network_id_to_name(category_claim_handler_id, sql_server_db)
+        if not claim_handler_name:
+            # If invalid, try to get network ID 1 from database
+            network_1 = sql_server_db.query(HealthInsurancePlanNetwork).filter(
+                HealthInsurancePlanNetwork.ID == 1,
+                HealthInsurancePlanNetwork.IsArchived == False
+            ).first()
+            if network_1:
+                category_claim_handler_id = 1
+                claim_handler_name = network_1.Name.upper() if network_1.Name else "MEDNET"
+            else:
+                category_claim_handler_id = 1
+                claim_handler_name = "MEDNET"
+                print(f"DEBUG: Invalid claim_handler_id for category '{category}', defaulting to claim handler ID 1 ({claim_handler_name})")
+        
+        # Validate product
+        product_obj = ProductService.get_product_by_id(sql_server_db, category_product_id)
+        if not product_obj:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Product with ID '{category_product_id}' not found for category '{category}'."
+            )
+        product_name = product_obj.Name
+        
+        # Call external API for this category
+        print(f"DEBUG: Category '{category}' - Calling external API with claim_handler_id={category_claim_handler_id}, product_id={category_product_id}")
+        external_response = await _call_external_plan_api(
+            claim_handler_id=category_claim_handler_id,
+            product_id=category_product_id
+        )
+        
+        # Extract items from external API response
+        external_items = _get_external_api_items(external_response)
+        print(f"DEBUG: Category '{category}' - Extracted {len(external_items) if external_items else 0} items from external API")
+        
+        # Check if response structure is correct but items is empty
+        if isinstance(external_response, dict) and "data" in external_response:
+            data = external_response.get("data")
+            if isinstance(data, dict) and "items" in data:
+                raw_items = data.get("items", [])
+                items_count = len(external_items) if external_items else 0
+                raw_items_count = len(raw_items) if isinstance(raw_items, list) else 0
+                
+                # If extraction failed but raw items exist, use raw items
+                if items_count == 0 and raw_items_count > 0:
+                    print(f"DEBUG: Category '{category}' - Extraction failed, using raw items array directly")
+                    external_items = raw_items
+                    items_count = raw_items_count
+                
+                if items_count == 0:
+                    print(f"Warning: Category '{category}' - No plans found in external API for product ID '{category_product_id}' and claim handler ID '{category_claim_handler_id}'.")
+                    continue
+        
+        if not external_items:
+            print(f"Warning: Category '{category}' - External API returned no items. Skipping category.")
+            continue
         
         # Derive tier filters from local network using product-specific mapping
         filters = _derive_tier_filters(
-            local_network_value, 
+            category_local_network, 
             claim_handler_name, 
             tier_mapping_service,
             product_name=product_name,
             network_mapping_service=network_mapping_service
         )
-        print(f"DEBUG: Category '{category}' - Local network '{local_network_value}' - Location '{category_location}' -> Tier filters: {filters}")
-        
-        # If defaulted to Gold, update claim_handler_id to MEDNET (1) and re-fetch items if needed
-        if filters["names"] == ["Gold"] and claim_handler_id != 1:
-            print(f"DEBUG: Defaulted to Gold, updating claim_handler_id from {claim_handler_id} to 1 (MEDNET)")
-            claim_handler_id = 1
-            claim_handler_name = "MEDNET"
-            # Re-fetch external items with MEDNET claim handler
-            external_response = await _call_external_plan_api(
-                claim_handler_id=claim_handler_id,
-                product_id=request.product_id
-            )
-            external_items = _get_external_api_items(external_response)
-            
-            # Fallback: if extraction failed but raw items exist, use raw items
-            if not external_items and isinstance(external_response, dict) and "data" in external_response:
-                data = external_response.get("data")
-                if isinstance(data, dict) and "items" in data:
-                    raw_items = data.get("items", [])
-                    if isinstance(raw_items, list) and len(raw_items) > 0:
-                        print(f"DEBUG: Re-fetch extraction failed, using raw items array directly")
-                        external_items = raw_items
-            
-            if not external_items:
-                # Provide more detailed error message with actual response structure
-                try:
-                    response_str = json.dumps(external_response, indent=2, default=str)[:1000]
-                except:
-                    response_str = str(external_response)[:1000]
-                
-                # Check for error messages in response
-                error_detail = None
-                if isinstance(external_response, dict):
-                    error_detail = external_response.get("error") or external_response.get("message") or external_response.get("detail")
-                    if not error_detail and "data" in external_response:
-                        print(f"0-----------------0-000-00-DEBUG----------------------------: Data: {external_response.get('data')}")
-                        data = external_response.get("data")
-                        if isinstance(data, dict):
-                            error_detail = data.get("error") or data.get("message") or data.get("detail")
-                
-                error_msg = f"External plan API response did not include 'data.items' array."
-                if error_detail:
-                    error_msg += f" Error from API: {error_detail}"
-                error_msg += f" Response structure: {response_str}"
-                
-                raise HTTPException(
-                    status_code=502,
-                    detail=error_msg
-                )
+        print(f"DEBUG: Category '{category}' - Local network '{category_local_network}' - Location '{category_location}' -> Tier filters: {filters}")
         
         # Get mapped tier names and numbers for filtering
         mapped_tier_names = filters["names"]
         mapped_tier_numbers = filters["numbers"]
         
-        if not mapped_tier_names and local_network_value:
+        if not mapped_tier_names and category_local_network:
             # Fallback: try to find matching tier names
             mapped_tier_names = tier_mapping_service.find_matching_tier_names(
-                local_network_value, 
+                category_local_network, 
                 claim_handler_name
             )
         
-        # Filter external API items based on all criteria (using category-specific location)
+        # Filter external API items based on all criteria (using category-specific parameters)
         filtered_items = _filter_external_api_items(
             items=external_items,
-            target_group_category=target_group_category,
-            location=category_location,  # Use category-specific location
+            target_group_category=category_target_group_category,
+            location=category_location,
             mapped_network_tier_names=mapped_tier_names,
             mapped_network_tier_numbers=mapped_tier_numbers,
-            claim_handler_id=claim_handler_id,
-            product_id=request.product_id
+            claim_handler_id=category_claim_handler_id,
+            product_id=category_product_id
         )
         
         if not filtered_items:
             # If no items match, try without network tier filter as fallback
             filtered_items = _filter_external_api_items(
                 items=external_items,
-                target_group_category=target_group_category,
-                location=category_location,  # Use category-specific location
-                mapped_network_tier_names=[],  # No network filter
-                mapped_network_tier_numbers=[],  # No network filter
-                claim_handler_id=claim_handler_id,
-                product_id=request.product_id
+                target_group_category=category_target_group_category,
+                location=category_location,
+                mapped_network_tier_names=[],
+                mapped_network_tier_numbers=[],
+                claim_handler_id=category_claim_handler_id,
+                product_id=category_product_id
             )
         
         if not filtered_items:
-            print(f"Warning: No plans found for category '{category}' with local network '{local_network_value}'.")
+            print(f"Warning: No plans found for category '{category}' with local network '{category_local_network}'.")
             continue
         
         # Sort filtered items: prefer higher planCategoryID, then by name
@@ -3262,8 +3218,8 @@ async def recommend_plans_by_target_group(
                 print(f"Warning: Could not fetch plan details for plan ID {plan_id}: {str(e)}")
         
         recommendation_reason = (
-            f"Matched target group category '{target_group_category}'"
-            + (f" and local network '{local_network_value}'" if local_network_value else "")
+            f"Matched target group category '{category_target_group_category}'"
+            + (f" and local network '{category_local_network}'" if category_local_network else "")
             + (f" in {category_location}" if category_location else "")
             + "."
         )
@@ -3274,7 +3230,7 @@ async def recommend_plans_by_target_group(
             category=category,
             similarity_score=1.0,
             recommendation_reason=recommendation_reason,
-            product_id=request.product_id,
+            product_id=category_product_id,
             product_name=product_name,
             starting_price=starting_price,
             annual_limit=annual_limit,
@@ -3286,7 +3242,7 @@ async def recommend_plans_by_target_group(
     if not recommendations:
         raise HTTPException(
             status_code=404,
-            detail=f"No plans found for any category. Product ID '{request.product_id}', claim handler ID '{request.claim_handler_id}', target group category '{target_group_category}'."
+            detail=f"No plans found for any category."
         )
     
     return PlanRecommendationsResponse(
