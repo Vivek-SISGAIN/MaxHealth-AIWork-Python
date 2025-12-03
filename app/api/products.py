@@ -41,6 +41,7 @@ from app.schemas.product import (
     TargetPremiumRequest,
     TargetPremiumResponse,
     MemberPremiumResponse,
+    CategoryPremiumSummary,
 )
 
 router = APIRouter(tags=["products"])
@@ -3259,11 +3260,16 @@ async def calculate_target_premium(
     """
     Calculate target premium for a group of members based on their demographics.
     
+    Supports per-category product_id and plan_id:
+    - If category_plans is provided, members must have a category field
+    - Each category can have its own product_id and plan_id
+    - premium_frequency is the same for all categories
+    
     **Process:**
     1. For each member, calculates age from DOB
-    2. Maps age to AgeGroupID (0-18, 19-34, 35-49, 50-60, 61-65, 66-70)
+    2. Maps age to AgeGroupID based on plan's age group mapping
     3. Queries HealthInsurancePlanPrice table for premium based on:
-       - Plan ID (from product or specified)
+       - Plan ID (category-specific or default)
        - AgeGroupID
        - Gender (1=Male, 2=Female)
        - Marital Status (0, 1, 2)
@@ -3272,7 +3278,8 @@ async def calculate_target_premium(
     
     **Returns:**
     - Total premium for all members
-    - Per-member premium breakdown
+    - Per-member premium breakdown (with category info)
+    - Per-category premium summaries (if category_plans provided)
     - Average premium per member
     """
     from datetime import datetime
@@ -3282,6 +3289,32 @@ async def calculate_target_premium(
         HealthInsuranceProduct
     )
     from sqlalchemy import and_, or_
+    from collections import defaultdict
+    from app.schemas.product import CategoryPremiumSummary, MemberPremiumRequest
+    
+    # Validate request
+    if request.category_plans:
+        # If category_plans is provided, all members must have a category
+        for idx, member in enumerate(request.members):
+            if not member.category:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Member at index {idx} must have a 'category' field when 'category_plans' is provided."
+                )
+        # Validate all categories in members exist in category_plans
+        member_categories = {m.category for m in request.members if m.category}
+        plan_categories = set(request.category_plans.keys())
+        missing_categories = member_categories - plan_categories
+        if missing_categories:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Categories {missing_categories} found in members but not defined in category_plans."
+            )
+    elif not request.product_id:
+        raise HTTPException(
+            status_code=400,
+            detail="Either 'product_id' (for all members) or 'category_plans' (for per-category plans) must be provided."
+        )
     
     # Helper function to calculate age from DOB
     def calculate_age(dob: str) -> int:
@@ -3339,56 +3372,177 @@ async def calculate_target_premium(
         else:
             return (214 + gender_offset, "66-90")
     
-    # Get product
-    product = sql_server_db.query(HealthInsuranceProduct).filter(
-        HealthInsuranceProduct.ID == request.product_id,
-        HealthInsuranceProduct.IsArchived == False
-    ).first()
-    
-    if not product:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Product with ID {request.product_id} not found"
-        )
-    
-    # Get plan
-    if request.plan_id:
-        plan = sql_server_db.query(HealthInsurancePlan).filter(
-            HealthInsurancePlan.ID == request.plan_id,
-            HealthInsurancePlan.HealthInsuranceProductID == request.product_id,
-            HealthInsurancePlan.IsArchived == False
+    # Helper function to process members for a specific category
+    def process_category_members(
+        category: Optional[str],
+        category_members: List[tuple[int, MemberPremiumRequest]],
+        product_id: int,
+        plan_id: Optional[int],
+        age_group_mapping: dict
+    ) -> tuple[List[MemberPremiumResponse], float, float]:
+        """Process members for a specific category and return premiums"""
+        # Get product
+        product = sql_server_db.query(HealthInsuranceProduct).filter(
+            HealthInsuranceProduct.ID == product_id,
+            HealthInsuranceProduct.IsArchived == False
         ).first()
         
-        if not plan:
+        if not product:
             raise HTTPException(
                 status_code=404,
-                detail=f"Plan with ID {request.plan_id} not found for product {request.product_id}"
+                detail=f"Product with ID {product_id} not found" + (f" for category {category}" if category else "")
             )
-    else:
-        # Use first available plan for the product
-        plan = sql_server_db.query(HealthInsurancePlan).filter(
-            HealthInsurancePlan.HealthInsuranceProductID == request.product_id,
-            HealthInsurancePlan.IsArchived == False
-        ).first()
         
-        if not plan:
-            raise HTTPException(
-                status_code=404,
-                detail=f"No plans found for product {request.product_id}"
+        # Get plan
+        if plan_id:
+            # First check if plan exists at all
+            plan_exists = sql_server_db.query(HealthInsurancePlan).filter(
+                HealthInsurancePlan.ID == plan_id
+            ).first()
+            
+            if not plan_exists:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"Plan with ID {plan_id} does not exist" + (f" in category {category}" if category else "")
+                )
+            
+            # Check if plan belongs to the product
+            plan = sql_server_db.query(HealthInsurancePlan).filter(
+                HealthInsurancePlan.ID == plan_id,
+                HealthInsurancePlan.HealthInsuranceProductID == product_id,
+                HealthInsurancePlan.IsArchived == False
+            ).first()
+            
+            if not plan:
+                # Get plan's actual product ID for better error message
+                actual_product_id = plan_exists.HealthInsuranceProductID if plan_exists else None
+                is_archived = plan_exists.IsArchived if plan_exists else None
+                
+                error_msg = f"Plan with ID {plan_id} not found for product {product_id}"
+                if actual_product_id and actual_product_id != product_id:
+                    error_msg += f". Plan {plan_id} belongs to product {actual_product_id}, not {product_id}"
+                if is_archived:
+                    error_msg += f". Plan {plan_id} is archived"
+                
+                if category:
+                    error_msg += f" in category {category}"
+                
+                raise HTTPException(
+                    status_code=404,
+                    detail=error_msg
+                )
+        else:
+            # Use first available plan for the product
+            plan = sql_server_db.query(HealthInsurancePlan).filter(
+                HealthInsurancePlan.HealthInsuranceProductID == product_id,
+                HealthInsurancePlan.IsArchived == False
+            ).first()
+            
+            if not plan:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"No plans found for product {product_id}" + (f" in category {category}" if category else "")
+                )
+        
+        plan_id_final = plan.ID
+        
+        # Calculate demographics for category members
+        member_demographics = []
+        for original_index, member in category_members:
+            age = calculate_age(member.dob)
+            age_group_id, age_group_name = get_age_group_id(age, age_group_mapping, member.gender)
+            
+            member_demographics.append({
+                'index': original_index,
+                'category': category,
+                'dob': member.dob,
+                'age': age,
+                'age_group_id': age_group_id,
+                'age_group_name': age_group_name,
+                'gender': member.gender,
+                'gender_name': 'Male' if member.gender == 1 else 'Female',
+                'marital_status': member.marital_status,
+                'product_id': product_id,
+                'plan_id': plan_id_final
+            })
+        
+        # Build query conditions for category members
+        conditions = []
+        for demo in member_demographics:
+            conditions.append(
+                and_(
+                    HealthInsurancePlanPrice.AgeGroupID == demo['age_group_id'],
+                    HealthInsurancePlanPrice.Gender == demo['gender'],
+                    HealthInsurancePlanPrice.MaritalStatus == demo['marital_status']
+                )
             )
+        
+        # Get all premiums in one query (optimized)
+        prices = sql_server_db.query(HealthInsurancePlanPrice).filter(
+            HealthInsurancePlanPrice.HealthInsurancePlanID == plan_id_final,
+            HealthInsurancePlanPrice.IsArchived == False,
+            or_(*conditions) if conditions else False
+        ).all()
+        
+        # Create a lookup dictionary for faster access
+        price_lookup = {}
+        for price in prices:
+            key = (price.AgeGroupID, price.Gender, price.MaritalStatus)
+            price_lookup[key] = price
+        
+        # Match premiums to members and calculate totals
+        category_total_premium = 0.0
+        category_total_net_premium = 0.0
+        category_member_premiums = []
+        
+        for demo in member_demographics:
+            key = (demo['age_group_id'], demo['gender'], demo['marital_status'])
+            price = price_lookup.get(key)
+            
+            if price:
+                premium = float(price.Amount)
+                net_premium = float(price.NetAmount) if price.NetAmount else None
+                
+                category_total_premium += premium
+                if net_premium:
+                    category_total_net_premium += net_premium
+                
+                category_member_premiums.append(MemberPremiumResponse(
+                    member_index=demo['index'],
+                    category=demo['category'],
+                    dob=demo['dob'],
+                    age=demo['age'],
+                    age_group_id=demo['age_group_id'],
+                    age_group_name=demo['age_group_name'],
+                    gender=demo['gender'],
+                    gender_name=demo['gender_name'],
+                    marital_status=demo['marital_status'],
+                    premium=premium,
+                    net_premium=net_premium,
+                    product_id=demo['product_id'],
+                    plan_id=demo['plan_id']
+                ))
+            else:
+                # Premium not found for this demographic combination
+                category_member_premiums.append(MemberPremiumResponse(
+                    member_index=demo['index'],
+                    category=demo['category'],
+                    dob=demo['dob'],
+                    age=demo['age'],
+                    age_group_id=demo['age_group_id'],
+                    age_group_name=demo['age_group_name'],
+                    gender=demo['gender'],
+                    gender_name=demo['gender_name'],
+                    marital_status=demo['marital_status'],
+                    premium=0.0,
+                    net_premium=None,
+                    product_id=demo['product_id'],
+                    plan_id=demo['plan_id']
+                ))
+        
+        return category_member_premiums, category_total_premium, category_total_net_premium, product, plan
     
-    plan_id = plan.ID
-    
-    # Get available age group IDs for this plan
-    available_prices = sql_server_db.query(HealthInsurancePlanPrice).filter(
-        HealthInsurancePlanPrice.HealthInsurancePlanID == plan_id,
-        HealthInsurancePlanPrice.IsArchived == False
-    ).all()
-    
-    # Build age group mapping from available prices
-    # For plan 498: AgeGroupIDs 205-224 represent different age ranges
-    # We'll query AgeGroup table to get the mapping, but for now use a lookup
-    # based on the pattern: 205-214 (males), 215-224 (females)
+    # Build age group mapping (same for all plans)
     age_group_mapping = {
         (0, 17): 205,
         (18, 25): 206,
@@ -3402,104 +3556,82 @@ async def calculate_target_premium(
         (66, 90): 214
     }
     
-    # Calculate demographics for all members
-    member_demographics = []
-    for idx, member in enumerate(request.members):
-        age = calculate_age(member.dob)
-        age_group_id, age_group_name = get_age_group_id(age, age_group_mapping, member.gender)
+    # Group members by category
+    if request.category_plans:
+        # Group by category
+        members_by_category = defaultdict(list)
+        for idx, member in enumerate(request.members):
+            members_by_category[member.category].append((idx, member))
         
-        member_demographics.append({
-            'index': idx,
-            'dob': member.dob,
-            'age': age,
-            'age_group_id': age_group_id,
-            'age_group_name': age_group_name,
-            'gender': member.gender,
-            'gender_name': 'Male' if member.gender == 1 else 'Female',
-            'marital_status': member.marital_status,
-            'original_member': member
-        })
-    
-    # Build query conditions for all members
-    conditions = []
-    for demo in member_demographics:
-        conditions.append(
-            and_(
-                HealthInsurancePlanPrice.AgeGroupID == demo['age_group_id'],
-                HealthInsurancePlanPrice.Gender == demo['gender'],
-                HealthInsurancePlanPrice.MaritalStatus == demo['marital_status']
+        # Process each category separately
+        all_member_premiums = []
+        category_summaries = []
+        total_premium = 0.0
+        total_net_premium = 0.0
+        
+        for category, category_plan_info in request.category_plans.items():
+            category_members = members_by_category.get(category, [])
+            if not category_members:
+                continue  # Skip if no members for this category
+            
+            category_member_premiums, cat_total, cat_net_total, product, plan = process_category_members(
+                category=category,
+                category_members=category_members,
+                product_id=category_plan_info.product_id,
+                plan_id=category_plan_info.plan_id,
+                age_group_mapping=age_group_mapping
             )
-        )
-    
-    # Get all premiums in one query (optimized)
-    prices = sql_server_db.query(HealthInsurancePlanPrice).filter(
-        HealthInsurancePlanPrice.HealthInsurancePlanID == plan_id,
-        HealthInsurancePlanPrice.IsArchived == False,
-        or_(*conditions) if conditions else False
-    ).all()
-    
-    # Create a lookup dictionary for faster access
-    price_lookup = {}
-    for price in prices:
-        key = (price.AgeGroupID, price.Gender, price.MaritalStatus)
-        price_lookup[key] = price
-    
-    # Match premiums to members and calculate totals
-    total_premium = 0.0
-    total_net_premium = 0.0
-    member_premiums = []
-    missing_premiums = []
-    
-    for demo in member_demographics:
-        key = (demo['age_group_id'], demo['gender'], demo['marital_status'])
-        price = price_lookup.get(key)
+            
+            all_member_premiums.extend(category_member_premiums)
+            total_premium += cat_total
+            total_net_premium += cat_net_total if cat_net_total else 0.0
+            
+            # Create category summary
+            num_cat_members = len(category_members)
+            cat_avg_premium = cat_total / num_cat_members if num_cat_members > 0 else 0.0
+            cat_avg_net_premium = cat_net_total / num_cat_members if cat_net_total and num_cat_members > 0 else None
+            
+            category_summaries.append(CategoryPremiumSummary(
+                category=category,
+                product_id=category_plan_info.product_id,
+                product_name=product.Name,
+                plan_id=plan.ID,
+                plan_name=plan.Name,
+                total_members=num_cat_members,
+                total_premium=cat_total,
+                total_net_premium=cat_net_total if cat_net_total > 0 else None,
+                average_premium_per_member=cat_avg_premium,
+                average_net_premium_per_member=cat_avg_net_premium
+            ))
         
-        if price:
-            premium = float(price.Amount)
-            net_premium = float(price.NetAmount) if price.NetAmount else None
-            
-            total_premium += premium
-            if net_premium:
-                total_net_premium += net_premium
-            
-            member_premiums.append(MemberPremiumResponse(
-                member_index=demo['index'],
-                dob=demo['dob'],
-                age=demo['age'],
-                age_group_id=demo['age_group_id'],
-                age_group_name=demo['age_group_name'],
-                gender=demo['gender'],
-                gender_name=demo['gender_name'],
-                marital_status=demo['marital_status'],
-                premium=premium,
-                net_premium=net_premium
-            ))
-        else:
-            # Premium not found for this demographic combination
-            missing_premiums.append({
-                'member_index': demo['index'],
-                'age_group_id': demo['age_group_id'],
-                'gender': demo['gender'],
-                'marital_status': demo['marital_status']
-            })
-            member_premiums.append(MemberPremiumResponse(
-                member_index=demo['index'],
-                dob=demo['dob'],
-                age=demo['age'],
-                age_group_id=demo['age_group_id'],
-                age_group_name=demo['age_group_name'],
-                gender=demo['gender'],
-                gender_name=demo['gender_name'],
-                marital_status=demo['marital_status'],
-                premium=0.0,
-                net_premium=None
-            ))
-    
-    # Warn if some premiums are missing
-    if missing_premiums:
-        print(f"Warning: Premium not found for {len(missing_premiums)} members")
-        for missing in missing_premiums:
-            print(f"  Member {missing['member_index']}: AgeGroup={missing['age_group_id']}, Gender={missing['gender']}, MaritalStatus={missing['marital_status']}")
+        # Sort member premiums by original index
+        all_member_premiums.sort(key=lambda x: x.member_index)
+        
+        # Use first category's product/plan as default (for backward compatibility)
+        default_product_id = None
+        default_product_name = None
+        default_plan_id = None
+        default_plan_name = None
+        if category_summaries:
+            default_product_id = category_summaries[0].product_id
+            default_product_name = category_summaries[0].product_name
+            default_plan_id = category_summaries[0].plan_id
+            default_plan_name = category_summaries[0].plan_name
+    else:
+        # Single product/plan for all members
+        all_member_premiums, total_premium, total_net_premium, product, plan = process_category_members(
+            category=None,
+            category_members=[(idx, member) for idx, member in enumerate(request.members)],
+            product_id=request.product_id,
+            plan_id=request.plan_id,
+            age_group_mapping=age_group_mapping
+        )
+        
+        default_product_id = request.product_id
+        default_product_name = product.Name
+        default_plan_id = plan.ID
+        default_plan_name = plan.Name
+        category_summaries = None
     
     # Apply frequency multiplier
     frequency_multiplier = 1.0
@@ -3509,7 +3641,7 @@ async def calculate_target_premium(
         frequency_multiplier = 1.0 / 4.0
     
     # Apply frequency multiplier to individual member premiums
-    for member_premium in member_premiums:
+    for member_premium in all_member_premiums:
         member_premium.premium = round(member_premium.premium * frequency_multiplier, 2)
         if member_premium.net_premium is not None:
             member_premium.net_premium = round(member_premium.net_premium * frequency_multiplier, 2)
@@ -3517,23 +3649,34 @@ async def calculate_target_premium(
     total_premium_adjusted = total_premium * frequency_multiplier
     total_net_premium_adjusted = total_net_premium * frequency_multiplier if total_net_premium > 0 else None
     
+    # Apply frequency multiplier to category summaries
+    if category_summaries:
+        for cat_summary in category_summaries:
+            cat_summary.total_premium = round(cat_summary.total_premium * frequency_multiplier, 2)
+            if cat_summary.total_net_premium:
+                cat_summary.total_net_premium = round(cat_summary.total_net_premium * frequency_multiplier, 2)
+            cat_summary.average_premium_per_member = round(cat_summary.average_premium_per_member * frequency_multiplier, 2)
+            if cat_summary.average_net_premium_per_member:
+                cat_summary.average_net_premium_per_member = round(cat_summary.average_net_premium_per_member * frequency_multiplier, 2)
+    
     # Calculate averages
     num_members = len(request.members)
     avg_premium = total_premium_adjusted / num_members if num_members > 0 else 0.0
     avg_net_premium = total_net_premium_adjusted / num_members if total_net_premium_adjusted and num_members > 0 else None
     
     return TargetPremiumResponse(
-        product_id=request.product_id,
-        product_name=product.Name,
-        plan_id=plan_id,
-        plan_name=plan.Name,
+        product_id=default_product_id,
+        product_name=default_product_name,
+        plan_id=default_plan_id,
+        plan_name=default_plan_name,
         total_members=num_members,
         premium_frequency=request.premium_frequency,
         total_premium=round(total_premium_adjusted, 2),
         total_net_premium=round(total_net_premium_adjusted, 2) if total_net_premium_adjusted else None,
         average_premium_per_member=round(avg_premium, 2),
         average_net_premium_per_member=round(avg_net_premium, 2) if avg_net_premium else None,
-        member_premiums=member_premiums
+        member_premiums=all_member_premiums,
+        category_summaries=category_summaries
     )
 
 

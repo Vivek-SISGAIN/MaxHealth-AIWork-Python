@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import List, Optional
+from typing import List, Optional, Dict
 from pydantic import BaseModel, Field, ConfigDict, field_validator
 
 
@@ -226,6 +226,7 @@ class MemberPremiumRequest(BaseModel):
     dob: str = Field(..., description="Date of birth in format YYYY-MM-DD")
     gender: int = Field(..., description="Gender: 1=Male, 2=Female")
     marital_status: int = Field(..., description="Marital status: 0, 1, or 2")
+    category: Optional[str] = Field(None, description="Category (A, B, C, etc.) for this member. Required if category_plans is provided.")
     
     @field_validator('dob')
     @classmethod
@@ -254,12 +255,19 @@ class MemberPremiumRequest(BaseModel):
         return v
 
 
+class CategoryPlanInfo(BaseModel):
+    """Category-specific product and plan information"""
+    product_id: int = Field(..., description="Product ID for this category")
+    plan_id: Optional[int] = Field(None, description="Optional: Specific Plan ID for this category. If not provided, uses first available plan for the product")
+
+
 class TargetPremiumRequest(BaseModel):
     """Request model for target premium calculation"""
-    product_id: int = Field(..., description="Product ID")
-    plan_id: Optional[int] = Field(None, description="Optional: Specific Plan ID. If not provided, uses first available plan for the product")
-    members: List[MemberPremiumRequest] = Field(..., description="List of members with DOB, gender, and marital status")
-    premium_frequency: Optional[str] = Field("annual", description="Premium frequency: 'annual', 'monthly', or 'quarterly'. Default: 'annual'")
+    product_id: Optional[int] = Field(None, description="Default Product ID. Required if category_plans is not provided.")
+    plan_id: Optional[int] = Field(None, description="Optional: Default Plan ID. If not provided, uses first available plan for the product")
+    members: List[MemberPremiumRequest] = Field(..., description="List of members with DOB, gender, marital status, and optional category")
+    premium_frequency: Optional[str] = Field("annual", description="Premium frequency: 'annual', 'monthly', or 'quarterly'. Default: 'annual'. Same for all categories.")
+    category_plans: Optional[Dict[str, CategoryPlanInfo]] = Field(None, description="Optional mapping of category to product_id and plan_id. Format: {'A': {'product_id': 8, 'plan_id': 498}, 'B': {...}}")
     
     @field_validator('members')
     @classmethod
@@ -278,11 +286,19 @@ class TargetPremiumRequest(BaseModel):
         if v and v not in ['annual', 'monthly', 'quarterly']:
             raise ValueError("Premium frequency must be 'annual', 'monthly', or 'quarterly'")
         return v or 'annual'
+    
+    @field_validator('category_plans', mode='before')
+    @classmethod
+    def validate_category_plans(cls, v: Optional[Dict[str, CategoryPlanInfo]], values: dict) -> Optional[Dict[str, CategoryPlanInfo]]:
+        """Validate category_plans"""
+        # Validation will be done in the endpoint to check consistency with members
+        return v
 
 
 class MemberPremiumResponse(BaseModel):
     """Individual member premium calculation result"""
     member_index: int
+    category: Optional[str] = Field(None, description="Category (A, B, C, etc.) for this member")
     dob: str
     age: int
     age_group_id: int
@@ -292,13 +308,29 @@ class MemberPremiumResponse(BaseModel):
     marital_status: int
     premium: float
     net_premium: Optional[float] = None
+    product_id: Optional[int] = Field(None, description="Product ID used for this member's premium calculation")
+    plan_id: Optional[int] = Field(None, description="Plan ID used for this member's premium calculation")
+
+
+class CategoryPremiumSummary(BaseModel):
+    """Premium summary for a specific category"""
+    category: str
+    product_id: int
+    product_name: Optional[str] = None
+    plan_id: int
+    plan_name: Optional[str] = None
+    total_members: int
+    total_premium: float
+    total_net_premium: Optional[float] = None
+    average_premium_per_member: float
+    average_net_premium_per_member: Optional[float] = None
 
 
 class TargetPremiumResponse(BaseModel):
     """Response model for target premium calculation"""
-    product_id: int
+    product_id: Optional[int] = Field(None, description="Default product ID (if single product used for all members)")
     product_name: Optional[str] = None
-    plan_id: int
+    plan_id: Optional[int] = Field(None, description="Default plan ID (if single plan used for all members)")
     plan_name: Optional[str] = None
     total_members: int
     premium_frequency: str
@@ -307,3 +339,4 @@ class TargetPremiumResponse(BaseModel):
     average_premium_per_member: float
     average_net_premium_per_member: Optional[float] = None
     member_premiums: List[MemberPremiumResponse]
+    category_summaries: Optional[List[CategoryPremiumSummary]] = Field(None, description="Per-category premium breakdown (if category_plans was provided)")

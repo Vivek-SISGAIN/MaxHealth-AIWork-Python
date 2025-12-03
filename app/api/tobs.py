@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Request, Query
 from sqlalchemy.orm import Session
 from typing import List, Optional, Dict, Any
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from app.database import get_db, get_sql_server_db
 from app.config import settings
 from app.schemas.tob import TOBResponse, TOBType, TOBStatus
@@ -56,6 +56,7 @@ class TOBFileData(BaseModel):
 class ScanAndRecommendNetworkJSONRequest(BaseModel):
     """JSON request body for scan-and-recommend-network endpoint"""
     tobFiles: List[TOBFileData]
+    total_members: Optional[int] = Field(None, description="Total number of members. If total_members == 1, product will be set to 'Maxwell' and claim_handler to 'MEDNET'")
 
 
 def _create_upload_file_from_base64(base64_data: str, filename: str) -> UploadFile:
@@ -1789,6 +1790,7 @@ async def detect_network_from_tob(
 async def analyze_tob(
     request: Request,
     file: Optional[UploadFile] = File(None, description="TOB PDF file - for multipart/form-data requests"),
+    total_members: Optional[int] = Query(None, description="Total number of members. If total_members == 1, product will be set to 'Maxwell' and claim_handler to 'MEDNET'"),
     db: Session = Depends(get_db),
     sql_server_db: Session = Depends(get_sql_server_db)
 ):
@@ -1933,6 +1935,209 @@ async def analyze_tob(
                     detail=f"File '{filename}' must have either 'base64_data' or 'preview' (HTTP URL or data URL) field"
                 )
             
+            # Check if total_members == 1, then override product to Maxwell and claim_handler to MEDNET
+            # Check both query parameter and request body for total_members
+            total_members_value = total_members  # From query parameter
+            if isinstance(body, dict) and "total_members" in body:
+                total_members_value = body.get("total_members")  # Override with body value if present
+            
+            # Convert to int if it's a string (from query parameter)
+            if total_members_value is not None:
+                try:
+                    total_members_value = int(total_members_value)
+                except (ValueError, TypeError):
+                    total_members_value = None
+            
+            if total_members_value == 1:
+                # For single member, always use Maxwell product and MEDNET claim handler
+                product_name = "maxwell"
+                claim_handler_name = "MEDNET"
+                
+                # Still detect local network from TOB
+                allowed_networks = _get_allowed_networks_for_product(product_name)
+                await upload_file.seek(0)
+                network_result = await _process_file_for_network_detection(upload_file, product_name, allowed_networks, sql_server_db)
+                
+                # Override claim handler to MEDNET but keep local_network from detection
+                network_result.detected_network = claim_handler_name
+                network_result.source = "default"  # Mark as default since we're overriding
+                
+                # Look up product ID for Maxwell
+                product_id = None
+                product_folder_name = "MAXWELL"
+                product_obj = ProductService.get_product_by_folder_name(sql_server_db, product_folder_name)
+                if product_obj:
+                    product_id = product_obj.ID
+                    print(f"DEBUG: Found product ID {product_id} for product 'maxwell' (FolderName: MAXWELL)")
+                else:
+                    print(f"DEBUG: Product 'maxwell' (FolderName: MAXWELL) not found in database")
+                
+                # Look up claim handler ID for MEDNET
+                claim_handler_id = ProductService.get_network_id_by_name(sql_server_db, claim_handler_name)
+                if claim_handler_id:
+                    print(f"DEBUG: Found claim handler ID {claim_handler_id} for network 'MEDNET'")
+                else:
+                    print(f"DEBUG: Claim handler 'MEDNET' not found in database")
+                
+                # Get product result for company_name and other fields (still detect from TOB for reference)
+                await upload_file.seek(0)
+                product_result = await _process_file_for_network_recommendation(upload_file, db)
+                
+                # Combine results for this file
+                combined_response = CombinedTOBAnalysisWithCategoryResponse(
+                    product=product_name,
+                    product_id=product_id,
+                    claim_handler=claim_handler_name,
+                    claim_handler_id=claim_handler_id,
+                    local_network=network_result.local_network,  # Keep detected local network from TOB
+                    source=network_result.source,
+                    allowed_networks=network_result.allowed_networks,
+                    reason=f"Single member detected (total_members={total_members_value}). Product set to 'Maxwell' and claim handler to 'MEDNET'. {network_result.reason}",
+                    company_name=product_result.company_name,
+                    detected_type=product_result.detected_type,
+                    detected_from=product_result.detected_from,
+                    category=category,
+                    filename=filename
+                )
+                results.append(combined_response)
+            else:
+                # Existing flow for total_members > 1 or not provided
+                # Step 1: Detect product from TOB (using logo/company detection)
+                product_result = await _process_file_for_network_recommendation(upload_file, db)
+                product_name = product_result.recommended_network.lower()  # This is actually the product name
+                
+                # Step 2: Based on detected product, detect claim handler and local network
+                # Get allowed networks for this product
+                allowed_networks = _get_allowed_networks_for_product(product_name)
+                
+                # Reset file pointer for second processing (network detection needs to read the file again)
+                await upload_file.seek(0)
+                
+                # Process file for network detection (claim handler + local network)
+                network_result = await _process_file_for_network_detection(upload_file, product_name, allowed_networks, sql_server_db)
+                
+                # Look up product ID by FolderName (product names like "maxmed" map to FolderName "MAXMED")
+                product_id = None
+                product_folder_name = product_name.upper()  # Convert to uppercase (maxmed -> MAXMED)
+                product_obj = ProductService.get_product_by_folder_name(sql_server_db, product_folder_name)
+                if product_obj:
+                    product_id = product_obj.ID
+                    print(f"DEBUG: Found product ID {product_id} for product '{product_name}' (FolderName: {product_folder_name})")
+                else:
+                    print(f"DEBUG: Product '{product_name}' (FolderName: {product_folder_name}) not found in database")
+                
+                # Look up claim handler (network) ID by name
+                claim_handler_id = None
+                if network_result.detected_network:
+                    claim_handler_id = ProductService.get_network_id_by_name(sql_server_db, network_result.detected_network)
+                    if claim_handler_id:
+                        print(f"DEBUG: Found claim handler ID {claim_handler_id} for network '{network_result.detected_network}'")
+                    else:
+                        print(f"DEBUG: Claim handler '{network_result.detected_network}' not found in database")
+                
+                # Combine results for this file
+                combined_response = CombinedTOBAnalysisWithCategoryResponse(
+                    product=product_name,
+                    product_id=product_id,
+                    claim_handler=network_result.detected_network,
+                    claim_handler_id=claim_handler_id,
+                    local_network=network_result.local_network,
+                    source=network_result.source,
+                    allowed_networks=network_result.allowed_networks,
+                    reason=f"Product '{product_name}' detected from TOB. {network_result.reason}",
+                    company_name=product_result.company_name,
+                    detected_type=product_result.detected_type,
+                    detected_from=product_result.detected_from,
+                    category=category,
+                    filename=filename
+                )
+                results.append(combined_response)
+        
+        # Organize results by category for easier access
+        results_by_category = {}
+        for result in results:
+            results_by_category[result.category] = result
+        
+        return MultipleTOBAnalysisWrapperResponse(
+            data=MultipleTOBAnalysisResponse(
+                results=results,
+                results_by_category=results_by_category
+            )
+        )
+    else:
+        # Handle multipart/form-data (backward compatibility - single file only)
+        if not file:
+            raise HTTPException(
+                status_code=400,
+                detail="No file provided. For multipart/form-data, use 'file' field. For JSON, send JSON body with 'tobFiles' array."
+            )
+        upload_file = file
+        
+        # total_members is available from Query parameter (or Form parameter)
+        # Convert to int if it's a string
+        total_members_value = total_members
+        if total_members_value is not None:
+            try:
+                total_members_value = int(total_members_value)
+            except (ValueError, TypeError):
+                total_members_value = None
+        
+        # Process single file for multipart/form-data
+        from app.services.product_service import ProductService
+        
+        if total_members_value == 1:
+            # For single member, always use Maxwell product and MEDNET claim handler
+            product_name = "maxwell"
+            claim_handler_name = "MEDNET"
+            
+            # Still detect local network from TOB
+            allowed_networks = _get_allowed_networks_for_product(product_name)
+            await upload_file.seek(0)
+            network_result = await _process_file_for_network_detection(upload_file, product_name, allowed_networks, sql_server_db)
+            
+            # Override claim handler to MEDNET but keep local_network from detection
+            network_result.detected_network = claim_handler_name
+            network_result.source = "default"  # Mark as default since we're overriding
+            
+            # Look up product ID for Maxwell
+            product_id = None
+            product_folder_name = "MAXWELL"
+            product_obj = ProductService.get_product_by_folder_name(sql_server_db, product_folder_name)
+            if product_obj:
+                product_id = product_obj.ID
+                print(f"DEBUG: Found product ID {product_id} for product 'maxwell' (FolderName: MAXWELL)")
+            else:
+                print(f"DEBUG: Product 'maxwell' (FolderName: MAXWELL) not found in database")
+            
+            # Look up claim handler ID for MEDNET
+            claim_handler_id = ProductService.get_network_id_by_name(sql_server_db, claim_handler_name)
+            if claim_handler_id:
+                print(f"DEBUG: Found claim handler ID {claim_handler_id} for network 'MEDNET'")
+            else:
+                print(f"DEBUG: Claim handler 'MEDNET' not found in database")
+            
+            # Get product result for company_name and other fields (still detect from TOB for reference)
+            await upload_file.seek(0)
+            product_result = await _process_file_for_network_recommendation(upload_file, db)
+            
+            # Combine results
+            combined_response = CombinedTOBAnalysisWithCategoryResponse(
+                product=product_name,
+                product_id=product_id,
+                claim_handler=claim_handler_name,
+                claim_handler_id=claim_handler_id,
+                local_network=network_result.local_network,  # Keep detected local network from TOB
+                source=network_result.source,
+                allowed_networks=network_result.allowed_networks,
+                reason=f"Single member detected (total_members=1). Product set to 'Maxwell' and claim handler to 'MEDNET'. {network_result.reason}",
+                company_name=product_result.company_name,
+                detected_type=product_result.detected_type,
+                detected_from=product_result.detected_from,
+                category="",  # No category for multipart/form-data
+                filename=file.filename if file else "unknown.pdf"
+            )
+        else:
+            # Existing flow for total_members > 1 or not provided
             # Step 1: Detect product from TOB (using logo/company detection)
             product_result = await _process_file_for_network_recommendation(upload_file, db)
             product_name = product_result.recommended_network.lower()  # This is actually the product name
@@ -1966,7 +2171,7 @@ async def analyze_tob(
                 else:
                     print(f"DEBUG: Claim handler '{network_result.detected_network}' not found in database")
             
-            # Combine results for this file
+            # Combine results (for backward compatibility, return as single result in array)
             combined_response = CombinedTOBAnalysisWithCategoryResponse(
                 product=product_name,
                 product_id=product_id,
@@ -1979,83 +2184,9 @@ async def analyze_tob(
                 company_name=product_result.company_name,
                 detected_type=product_result.detected_type,
                 detected_from=product_result.detected_from,
-                category=category,
-                filename=filename
+                category="",  # No category for multipart/form-data
+                filename=file.filename if file else "unknown.pdf"
             )
-            results.append(combined_response)
-        
-        # Organize results by category for easier access
-        results_by_category = {}
-        for result in results:
-            results_by_category[result.category] = result
-        
-        return MultipleTOBAnalysisWrapperResponse(
-            data=MultipleTOBAnalysisResponse(
-                results=results,
-                results_by_category=results_by_category
-            )
-        )
-    else:
-        # Handle multipart/form-data (backward compatibility - single file only)
-        if not file:
-            raise HTTPException(
-                status_code=400,
-                detail="No file provided. For multipart/form-data, use 'file' field. For JSON, send JSON body with 'tobFiles' array."
-            )
-        upload_file = file
-        
-        # Process single file for multipart/form-data
-        from app.services.product_service import ProductService
-        
-        # Step 1: Detect product from TOB (using logo/company detection)
-        product_result = await _process_file_for_network_recommendation(upload_file, db)
-        product_name = product_result.recommended_network.lower()  # This is actually the product name
-        
-        # Step 2: Based on detected product, detect claim handler and local network
-        # Get allowed networks for this product
-        allowed_networks = _get_allowed_networks_for_product(product_name)
-        
-        # Reset file pointer for second processing (network detection needs to read the file again)
-        await upload_file.seek(0)
-        
-        # Process file for network detection (claim handler + local network)
-        network_result = await _process_file_for_network_detection(upload_file, product_name, allowed_networks, sql_server_db)
-        
-        # Look up product ID by FolderName (product names like "maxmed" map to FolderName "MAXMED")
-        product_id = None
-        product_folder_name = product_name.upper()  # Convert to uppercase (maxmed -> MAXMED)
-        product_obj = ProductService.get_product_by_folder_name(sql_server_db, product_folder_name)
-        if product_obj:
-            product_id = product_obj.ID
-            print(f"DEBUG: Found product ID {product_id} for product '{product_name}' (FolderName: {product_folder_name})")
-        else:
-            print(f"DEBUG: Product '{product_name}' (FolderName: {product_folder_name}) not found in database")
-        
-        # Look up claim handler (network) ID by name
-        claim_handler_id = None
-        if network_result.detected_network:
-            claim_handler_id = ProductService.get_network_id_by_name(sql_server_db, network_result.detected_network)
-            if claim_handler_id:
-                print(f"DEBUG: Found claim handler ID {claim_handler_id} for network '{network_result.detected_network}'")
-            else:
-                print(f"DEBUG: Claim handler '{network_result.detected_network}' not found in database")
-        
-        # Combine results (for backward compatibility, return as single result in array)
-        combined_response = CombinedTOBAnalysisWithCategoryResponse(
-            product=product_name,
-            product_id=product_id,
-            claim_handler=network_result.detected_network,
-            claim_handler_id=claim_handler_id,
-            local_network=network_result.local_network,
-            source=network_result.source,
-            allowed_networks=network_result.allowed_networks,
-            reason=f"Product '{product_name}' detected from TOB. {network_result.reason}",
-            company_name=product_result.company_name,
-            detected_type=product_result.detected_type,
-            detected_from=product_result.detected_from,
-            category="",  # No category for multipart/form-data
-            filename=file.filename if file else "unknown.pdf"
-        )
         
         # For single file (multipart), create empty results_by_category
         results_by_category = {}
