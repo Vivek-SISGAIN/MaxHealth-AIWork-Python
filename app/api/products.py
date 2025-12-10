@@ -9,6 +9,7 @@ import io
 import re
 import httpx
 import asyncio
+import hashlib
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, date
@@ -3443,8 +3444,8 @@ async def calculate_target_premium(
                     status_code=404,
                     detail=f"No plans found for product {product_id}" + (f" in category {category}" if category else "")
                 )
-        
-        plan_id_final = plan.ID
+            
+            plan_id_final = plan.ID
         
         # Calculate demographics for category members
         member_demographics = []
@@ -3960,18 +3961,45 @@ async def extract_tob_benefits(
         # Save file temporarily
         temp_file_path = None
         try:
+            # Ensure file pointer is at the start before reading
+            await upload_file.seek(0)
             content = await upload_file.read()
-            with tempfile.NamedTemporaryFile(delete=False, suffix='.pdf', mode='w+b') as temp_file:
+            
+            # Validate that we got content
+            if not content or len(content) == 0:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Empty file content for '{filename}'"
+                )
+            
+            # Validate PDF header
+            if not content.startswith(b'%PDF'):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"File '{filename}' does not appear to be a valid PDF file"
+                )
+            
+            # Create unique temp file with filename in the path for better isolation
+            # Use filename (sanitized) to help with debugging and ensure uniqueness
+            file_hash = hashlib.md5(content).hexdigest()[:8]
+            safe_filename = filename.replace(' ', '_').replace('/', '_').replace('\\', '_')[:50]
+            temp_prefix = f"tob_{file_hash}_{safe_filename}_"
+            
+            with tempfile.NamedTemporaryFile(delete=False, suffix='.pdf', prefix=temp_prefix, mode='w+b') as temp_file:
                 temp_file.write(content)
                 temp_file.flush()
                 temp_file_path = temp_file.name
             
             # Extract benefit pointers using thread pool to avoid blocking
+            # Create a new instance of the extraction service for each file to ensure complete isolation
+            from app.services.tob_benefit_extraction_service import TOBBenefitExtractionService
+            file_extraction_service = TOBBenefitExtractionService()
+            
             loop = asyncio.get_event_loop()
             with ThreadPoolExecutor() as executor:
                 benefit_pointers = await loop.run_in_executor(
                     executor,
-                    extraction_service.extract_benefit_pointers,
+                    file_extraction_service.extract_benefit_pointers,
                     temp_file_path
                 )
             

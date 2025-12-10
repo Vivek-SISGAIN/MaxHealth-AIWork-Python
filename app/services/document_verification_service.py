@@ -4,7 +4,8 @@ LLM-only approach with incremental text extraction
 Scans PDF incrementally until LLM can determine document category
 """
 import re
-from typing import Dict, Any, List, Optional
+import os
+from typing import Dict, Any, List, Optional, Tuple
 from pathlib import Path
 import json
 
@@ -24,6 +25,7 @@ class DocumentVerificationService:
         "Census List",
         "Ratesheet",
         "Certificate of Continuity (COC) – for Abu Dhabi policy",
+        "Member Documents",
         "Member Documents – if member wise, they need to upload (ei. Golden visa, Change status form / Birth Certificate)",
         "LSB declaration",
         "MOL list / Employee list"
@@ -67,12 +69,24 @@ class DocumentVerificationService:
         self._initialize_textract()
         
     def _initialize_textract(self):
-        """Initialize Textract parser if available"""
+        """Initialize Textract parser if AWS credentials are available"""
         try:
-            if settings.AWS_ACCESS_KEY_ID and settings.AWS_SECRET_ACCESS_KEY:
+            # Check if AWS credentials are configured (either direct or via Secrets Manager)
+            has_direct_creds = settings.AWS_ACCESS_KEY_ID and settings.AWS_SECRET_ACCESS_KEY
+            has_secrets_manager = settings.AWS_SECRETS_MANAGER_ARN is not None
+            
+            if has_direct_creds or has_secrets_manager:
                 self.textract_parser = TextractParser()
+                if self.textract_parser.client:
+                    print("DEBUG: AWS Textract initialized successfully for image-based PDF support")
+                else:
+                    print("DEBUG: AWS Textract parser created but client not initialized. Check AWS credentials.")
+                    self.textract_parser = None
+            else:
+                print("DEBUG: AWS Textract not initialized - no AWS credentials found in environment")
+                self.textract_parser = None
         except Exception as e:
-            print(f"Textract not available: {e}")
+            print(f"DEBUG: Failed to initialize Textract: {e}")
             self.textract_parser = None
     
     def _get_openai_client(self):
@@ -135,7 +149,7 @@ class DocumentVerificationService:
         Returns:
             {
                 "is_correct": bool,
-                "confidence": float (0-1),
+                "confidence": float (0-100, percentage),
                 "reasoning": str,
                 "indicators_found": List[str],
                 "verification_method": str,
@@ -188,24 +202,37 @@ class DocumentVerificationService:
         max_pages = 5  # Maximum pages to scan (usually first page is enough)
         
         pages_scanned = 0
+        llm_result = None  # Initialize to avoid UnboundLocalError
         
         # Check if file is Excel based on sub-category
         is_excel = sub_category in self.EXCEL_SUB_CATEGORIES
         
+        # Get actual page count to avoid processing more pages than exist
+        actual_pages = self._get_document_page_count(file_path, is_excel)
+        max_pages = min(max_pages, actual_pages) if actual_pages > 0 else max_pages
+        
+        # Cache for Textract results (to avoid calling it multiple times)
+        textract_cache = None
+        
         for page_count in range(1, max_pages + 1):
             # Extract text from first N pages/sheets
-            extracted_text = self._extract_pages_incremental(file_path, page_count, is_excel=is_excel)
+            extracted_text, textract_cache = self._extract_pages_incremental(
+                file_path, page_count, is_excel=is_excel, textract_cache=textract_cache
+            )
             
             if not extracted_text:
                 break
             
             pages_scanned = page_count
             
+            # Get filename for context
+            filename = os.path.basename(file_path) if file_path else ""
+            
             # Ask LLM to verify with current text
-            llm_result = self._llm_verification(extracted_text, main_category, sub_category)
+            llm_result = self._llm_verification(extracted_text, main_category, sub_category, filename=filename)
             
             # Validate and fix LLM response for consistency
-            llm_result = self._validate_llm_response(llm_result, sub_category)
+            llm_result = self._validate_llm_response(llm_result, sub_category, filename=filename)
             
             confidence = llm_result.get("confidence", 0.0)
             is_match = llm_result.get("is_match", False)
@@ -214,7 +241,7 @@ class DocumentVerificationService:
             if confidence >= min_confidence:
                 return {
                     "is_correct": is_match,
-                    "confidence": confidence,
+                    "confidence": round(confidence * 100, 2),  # Convert to percentage
                     # "matched_type": selected_type if is_match else llm_result.get("detected_type", selected_type),
                     "reasoning": llm_result.get("reasoning", ""),
                     "indicators_found": llm_result.get("indicators_found", []),
@@ -226,7 +253,7 @@ class DocumentVerificationService:
             if confidence >= 0.7 and is_match:
                 return {
                     "is_correct": True,
-                    "confidence": max(confidence, 0.85),  # Boost to minimum 0.85 for matches
+                    "confidence": round(max(confidence, 0.85) * 100, 2),  # Boost to minimum 0.85 for matches, convert to percentage
                     # "matched_type": selected_type,
                     "reasoning": llm_result.get("reasoning", ""),
                     "indicators_found": llm_result.get("indicators_found", []),
@@ -235,12 +262,24 @@ class DocumentVerificationService:
                 }
         
         # If we've scanned max pages and still low confidence, return last result
+        # Handle case where no text was extracted or LLM never ran
+        if llm_result is None:
+            return {
+                "is_correct": False,
+                "confidence": 0.0,  # Already 0%, no conversion needed
+                "reasoning": "Could not extract text from document or document is empty",
+                "indicators_found": [],
+                "verification_method": "error",
+                "pages_scanned": pages_scanned
+            }
+        
         # Validate the final result
         llm_result = self._validate_llm_response(llm_result, sub_category)
         
+        final_confidence = llm_result.get("confidence", 0.0)
         return {
             "is_correct": llm_result.get("is_match", False),
-            "confidence": llm_result.get("confidence", 0.0),
+            "confidence": round(final_confidence * 100, 2),  # Convert to percentage
             # "matched_type": selected_type if llm_result.get("is_match") else llm_result.get("detected_type", selected_type),
             "reasoning": llm_result.get("reasoning", "Scanned multiple pages but confidence remains low"),
             "indicators_found": llm_result.get("indicators_found", []),
@@ -248,20 +287,243 @@ class DocumentVerificationService:
             "pages_scanned": pages_scanned
         }
     
-    def _validate_llm_response(self, llm_result: Dict[str, Any], selected_type: str) -> Dict[str, Any]:
+    def _validate_llm_response(self, llm_result: Dict[str, Any], selected_type: str, filename: str = "") -> Dict[str, Any]:
         """
         Validate and fix LLM response for consistency
         Ensures is_match, detected_type, and reasoning are consistent
         """
         is_match = llm_result.get("is_match", False)
         detected_type = llm_result.get("detected_type", "")
-        reasoning = llm_result.get("reasoning", "").lower()
+        reasoning = llm_result.get("reasoning", "")
+        reasoning_lower = reasoning.lower()
         indicators_found = llm_result.get("indicators_found", [])
         confidence = llm_result.get("confidence", 0.0)
         
         # Normalize selected_type for comparison (handle variations)
         selected_type_lower = selected_type.lower().strip()
         selected_type_normalized = selected_type_lower.replace(" ", "").replace("-", "").replace("/", "")
+        
+        # PRIORITY 1: Check reasoning for STRONG negative indicators (highest priority)
+        # These phrases clearly indicate the document does NOT match
+        strong_negative_phrases = [
+            "does not match", "does not contain", "does not appear to be",
+            "doesn't match", "doesn't contain", "not a match", "not match",
+            "not the same", "is not", "is not a", "is not the",
+            "does not belong to", "does not serve as", "does not qualify as",
+            "unrelated", "incorrect", "wrong type", "different type",
+            "not this", "not related to", "does not align with",
+            "does not fall under", "does not correspond to", "not applicable",
+            "rather than", "instead of", "no match"
+        ]
+        
+        # Check for strong negative phrases in reasoning
+        has_strong_negative = any(phrase in reasoning_lower for phrase in strong_negative_phrases)
+        
+        # Also check for patterns like "does not contain any key indicators"
+        negative_patterns = [
+            "does not contain any",
+            "does not contain key",
+            "does not have any",
+            "does not have key",
+            "no indicators",
+            "no key indicators",
+            "not contain indicators",
+            "not have indicators"
+        ]
+        
+        has_negative_pattern = any(pattern in reasoning_lower for pattern in negative_patterns)
+        
+        # Check if reasoning explicitly states it's a different document type
+        # Pattern: "is [different type] ... not [selected type]"
+        different_type_patterns = [
+            f"is {detected_type.lower()}",
+            f"is an {detected_type.lower()}",
+            f"is a {detected_type.lower()}",
+        ]
+        
+        mentions_different_type = False
+        if detected_type and detected_type.strip():
+            detected_type_lower = detected_type.lower().strip()
+            for pattern in different_type_patterns:
+                if pattern in reasoning_lower and selected_type_lower not in reasoning_lower:
+                    # Check if reasoning says it's NOT the selected type
+                    if "not " + selected_type_lower in reasoning_lower or \
+                       "not the " + selected_type_lower in reasoning_lower or \
+                       "rather than" in reasoning_lower or \
+                       "instead of" in reasoning_lower:
+                        mentions_different_type = True
+                        break
+        
+        # If reasoning has strong negative indicators, override is_match to False
+        if has_strong_negative or has_negative_pattern or mentions_different_type:
+            is_match = False
+            confidence = min(confidence, 0.3)  # Very low confidence for clear negatives
+            # Don't proceed with other rules if we have clear negative indicators
+            llm_result["is_match"] = is_match
+            llm_result["confidence"] = confidence
+            return llm_result
+        
+        # PRIORITY CHECK: If reasoning explicitly states it's a match, trust it IMMEDIATELY
+        # This must happen BEFORE filename validation and other checks to prevent overrides
+        # Check for explicit positive statements in reasoning (e.g., "is a Census List", "align perfectly")
+        explicit_match_phrases = [
+            f"is a {selected_type_lower}",
+            f"is an {selected_type_lower}",
+            f"is the {selected_type_lower}",
+            f"matches the {selected_type_lower}",
+            f"exactly matches",
+            f"exactly matches the",
+            f"exactly matches the sub-category",
+            f"matches the sub-category",
+            f"aligns with the {selected_type_lower}",
+            f"align perfectly",
+            f"aligns perfectly",
+            f"align perfectly with",
+            f"aligns perfectly with",
+            f"corresponds to the {selected_type_lower}",
+            f"is {selected_type_lower}",
+            f"document is a {selected_type_lower}",
+            f"document is an {selected_type_lower}",
+            f"document is the {selected_type_lower}",
+            f"document is {selected_type_lower}",
+        ]
+        
+        # Check if reasoning explicitly states it matches
+        has_explicit_match = any(phrase in reasoning_lower for phrase in explicit_match_phrases)
+        
+        # Also check if reasoning contains the type name with positive match words
+        type_in_reasoning = selected_type_lower in reasoning_lower
+        positive_match_words = [
+            "exactly matches", "matches", "is a", "is an", "is the", 
+            "aligns", "align perfectly", "aligns perfectly", 
+            "corresponds", "perfectly with", "align with"
+        ]
+        has_positive_match_word = any(word in reasoning_lower for word in positive_match_words)
+        
+        # CRITICAL: If reasoning explicitly states it's a match, trust it IMMEDIATELY
+        # This overrides any previous is_match value and returns early
+        if has_explicit_match or (type_in_reasoning and has_positive_match_word):
+            # Explicit positive match - trust LLM even if confidence is low
+            is_match = True
+            # Boost confidence if it was too low (LLM was correct but conservative)
+            if confidence < 0.7:
+                confidence = max(confidence, 0.75)  # Boost to minimum 0.75 for explicit matches
+            llm_result["is_match"] = is_match
+            llm_result["confidence"] = confidence
+            # CRITICAL: Return immediately to prevent other rules from overriding
+            return llm_result
+        
+        # CRITICAL CONTENT-BASED VALIDATION: Census List vs Ratesheet - NEVER confuse them
+        # Census List: name, gender, location, salary, personal details, demographic data
+        # Ratesheet: rates, amounts, pricing, fees, commissions - NEVER has personal data
+        census_personal_fields = [
+            "name", "gender", "location", "salary", "personal", "emirates id", "passport", 
+            "visa", "member", "employee", "demographic", "identification", "date of birth", 
+            "dob", "marital status", "relation", "nationality", "emirate", "category",
+            "first name", "last name", "full name", "job title", "contact", "address"
+        ]
+        
+        ratesheet_pricing_fields = [
+            "rate", "rates", "amount", "amounts", "pricing", "premium", "premiums",
+            "fee", "fees", "commission", "commissions", "rate table", "pricing tier",
+            "fee allocation", "percentage", "%", "price", "prices", "cost", "costs",
+            "charge", "charges", "tariff", "tariffs", "tier", "tiers"
+        ]
+        
+        # Check reasoning and indicators for content type
+        reasoning_text = reasoning_lower + " " + " ".join([ind.lower() for ind in indicators_found])
+        
+        has_census_fields = any(field in reasoning_text for field in census_personal_fields)
+        has_ratesheet_fields = any(field in reasoning_text for field in ratesheet_pricing_fields)
+        
+        # CRITICAL RULE: Census List should NEVER have rates/pricing data
+        if selected_type_lower == "census list":
+            if has_ratesheet_fields and not has_census_fields:
+                # Document has rates/pricing but no personal data → it's a Ratesheet, not Census
+                is_match = False
+                confidence = 0.0
+                llm_result["is_match"] = is_match
+                llm_result["confidence"] = confidence
+                llm_result["reasoning"] = f"Document contains rates/pricing/amount data (Ratesheet indicators), not personal/demographic data (Census List indicators). Census List should contain: name, gender, location, salary, personal details - NOT rates or pricing."
+                return llm_result
+            
+            if has_ratesheet_fields and has_census_fields:
+                # Mixed content - if rates are mentioned, it's likely a Ratesheet
+                is_match = False
+                confidence = 0.0
+                llm_result["is_match"] = is_match
+                llm_result["confidence"] = confidence
+                llm_result["reasoning"] = f"Document contains both rates/pricing data AND personal data. Census List should ONLY contain personal/demographic fields (name, gender, location, salary) and NEVER mention rates or pricing."
+                return llm_result
+        
+        # CRITICAL RULE: Ratesheet should NEVER have personal/demographic data
+        if selected_type_lower in ["ratesheet", "rate sheet"]:
+            if has_census_fields and not has_ratesheet_fields:
+                # Document has personal data but no rates/pricing → it's a Census List, not Ratesheet
+                is_match = False
+                confidence = 0.0
+                llm_result["is_match"] = is_match
+                llm_result["confidence"] = confidence
+                llm_result["reasoning"] = f"Document contains personal/demographic data (Census List indicators: name, gender, location, salary), not rates/pricing/amount data (Ratesheet indicators). Ratesheet should contain: rates, amounts, pricing, fees - NOT personal details."
+                return llm_result
+            
+            if has_census_fields and has_ratesheet_fields:
+                # Mixed content - if personal data is mentioned, it's likely a Census List
+                is_match = False
+                confidence = 0.0
+                llm_result["is_match"] = is_match
+                llm_result["confidence"] = confidence
+                llm_result["reasoning"] = f"Document contains both personal/demographic data AND rates/pricing data. Ratesheet should ONLY contain rates, amounts, pricing, fees and NEVER mention personal details like name, gender, location, salary."
+                return llm_result
+        
+        # FILENAME-BASED VALIDATION: Use filename as hint, but CONTENT is PRIMARY
+        # CRITICAL: Content overrides filename - filename can be misleading (e.g., ratesheet named "census.xlsx")
+        if filename:
+            filename_lower = filename.lower()
+            file_ext = Path(filename).suffix.lower()
+            is_excel_file = file_ext in ['.xlsx', '.xls', '.csv']
+            
+            # Census List validation - CONTENT FIRST
+            if selected_type_lower == "census list" and is_excel_file:
+                # If filename suggests census BUT content has pricing data → REJECT (misnamed file)
+                if "census" in filename_lower and has_ratesheet_fields and not has_census_fields:
+                    # Filename says census but content is pricing → wrong file type
+                    is_match = False
+                    confidence = 0.0
+                    llm_result["is_match"] = is_match
+                    llm_result["confidence"] = confidence
+                    llm_result["reasoning"] = f"Filename suggests Census List, but document content contains rates/pricing/amount data (Ratesheet), not personal/demographic data. Content takes precedence over filename."
+                    return llm_result
+                
+                # If filename suggests census AND content has personal data → ACCEPT
+                if "census" in filename_lower and has_census_fields and not has_ratesheet_fields:
+                    # Both filename and content match → strong match
+                    is_match = True
+                    confidence = max(confidence, 0.85)
+                    # Update reasoning to reflect both filename and content match
+                    if "filename" not in reasoning_lower.lower():
+                        reasoning = f"Filename '{filename}' contains 'census' and content contains personal/demographic data. " + reasoning
+            
+            # Ratesheet validation - CONTENT FIRST
+            if selected_type_lower in ["ratesheet", "rate sheet"] and is_excel_file:
+                # If filename suggests ratesheet BUT content has personal data → REJECT (misnamed file)
+                if ("rate" in filename_lower or "ratesheet" in filename_lower) and has_census_fields and not has_ratesheet_fields:
+                    # Filename says ratesheet but content is personal data → wrong file type
+                    is_match = False
+                    confidence = 0.0
+                    llm_result["is_match"] = is_match
+                    llm_result["confidence"] = confidence
+                    llm_result["reasoning"] = f"Filename suggests Ratesheet, but document content contains personal/demographic data (Census List), not rates/pricing/amount data. Content takes precedence over filename."
+                    return llm_result
+                
+                # If filename suggests ratesheet AND content has pricing data → ACCEPT
+                if ("rate" in filename_lower or "ratesheet" in filename_lower) and has_ratesheet_fields and not has_census_fields:
+                    # Both filename and content match → strong match
+                    is_match = True
+                    confidence = max(confidence, 0.85)
+                    # Update reasoning to reflect both filename and content match
+                    if "filename" not in reasoning_lower.lower():
+                        reasoning = f"Filename '{filename}' contains 'rate' and content contains rates/pricing/amount data. " + reasoning
         
         # Check if indicators contain keywords matching the selected type
         indicators_lower = [ind.lower() for ind in indicators_found]
@@ -275,73 +537,167 @@ class DocumentVerificationService:
                 has_matching_indicator = True
                 break
         
+        # For Census List and Ratesheet, check for content-based indicators
+        if selected_type_lower == "census list":
+            census_indicators = ["list", "employees", "members", "personal details", "demographic", "emirates id", "passport", "visa"]
+            if any(ind in " ".join(indicators_lower) for ind in census_indicators):
+                has_matching_indicator = True
+        elif selected_type_lower in ["ratesheet", "rate sheet"]:
+            ratesheet_indicators = ["rate", "pricing", "premium", "fee", "commission"]
+            if any(ind in " ".join(indicators_lower) for ind in ratesheet_indicators):
+                has_matching_indicator = True
+        
         # Check reasoning for positive indicators (document type mentioned)
         positive_keywords = [
             "contains", "is a", "appears to be", "shows", "displays",
-            "includes", "presents", "details", "information about"
+            "includes", "presents", "details", "information about",
+            "matches", "aligns with", "corresponds to", "is the"
         ]
-        reasoning_positive = any(keyword in reasoning for keyword in positive_keywords)
+        reasoning_positive = any(keyword in reasoning_lower for keyword in positive_keywords)
         
         # Check if reasoning mentions the document type (even if not exact match)
         reasoning_mentions_type = False
-        if selected_type_lower in reasoning:
+        if selected_type_lower in reasoning_lower:
             reasoning_mentions_type = True
         # Check for variations (e.g., "rate sheet" vs "ratesheet")
-        if selected_type_normalized in reasoning.replace(" ", "").replace("-", ""):
+        if selected_type_normalized in reasoning_lower.replace(" ", "").replace("-", ""):
             reasoning_mentions_type = True
         
-        # Rule 1: If detected_type is different from selected_type, check if it's a close match
+        # CRITICAL RULE 1: If detected_type is different from selected_type, it's NOT a match
+        # This is the most important rule - if LLM detected a different type, reject it
         if detected_type and detected_type.strip():
             detected_type_lower = detected_type.lower().strip()
             detected_type_normalized = detected_type_lower.replace(" ", "").replace("-", "").replace("/", "")
+            selected_type_normalized = selected_type_lower.replace(" ", "").replace("-", "").replace("/", "")
             
-            # If detected type matches selected type (exact or normalized), it's a match
+            # Only match if detected type EXACTLY matches selected type
             if detected_type_lower == selected_type_lower or detected_type_normalized == selected_type_normalized:
-                is_match = True
-                confidence = max(confidence, 0.7)  # Boost confidence for exact match
-            elif detected_type_normalized in selected_type_normalized or selected_type_normalized in detected_type_normalized:
-                # Partial match - likely correct
-                is_match = True
-                confidence = max(confidence, 0.6)
+                # Exact match - keep current is_match value
+                pass
             else:
-                # Different type - reduce confidence but don't immediately reject
-                confidence = min(confidence, 0.5)
+                # Different type detected - REJECT immediately
+                is_match = False
+                confidence = min(confidence, 0.3)  # Very low confidence for wrong type
+                llm_result["is_match"] = is_match
+                llm_result["confidence"] = confidence
+                return llm_result
         
-        # Rule 2: Check reasoning for negative indicators
+        # CRITICAL RULE 2: Specific type mismatches that should NEVER match
+        # Census List vs Ratesheet - completely different (CRITICAL DISTINCTION)
+        census_keywords = ["census", "employee list", "member list", "personal details", "emirates id", "passport", "visa", "demographic", "member reference"]
+        ratesheet_keywords = ["ratesheet", "rate sheet", "pricing", "premium", "fee", "commission", "rate table", "pricing tier", "fee allocation"]
+        
+        has_census_keywords = any(keyword in reasoning_lower for keyword in census_keywords)
+        has_ratesheet_keywords = any(keyword in reasoning_lower for keyword in ratesheet_keywords)
+        
+        # If testing for Census List but document has ratesheet keywords, reject
+        if selected_type_lower in ["census list"] and has_ratesheet_keywords:
+            is_match = False
+            confidence = 0.0
+            llm_result["is_match"] = is_match
+            llm_result["confidence"] = confidence
+            return llm_result
+        
+        # If testing for Ratesheet but document has census keywords, reject
+        if selected_type_lower in ["ratesheet", "rate sheet"] and has_census_keywords:
+            is_match = False
+            confidence = 0.0
+            llm_result["is_match"] = is_match
+            llm_result["confidence"] = confidence
+            return llm_result
+        
+        # MOL list / Employee list should ONLY match its specific category
+        mol_indicators = ["mol list", "employee list", "list of employees", "employee report"]
+        has_mol_indicators = any(indicator in reasoning_lower for indicator in mol_indicators)
+        
+        if has_mol_indicators:
+            # MOL list should only match "MOL list / Employee list"
+            mol_types = ["mol list / employee list", "mol list", "employee list"]
+            if selected_type_lower not in mol_types:
+                is_match = False
+                confidence = min(confidence, 0.2)
+                llm_result["is_match"] = is_match
+                llm_result["confidence"] = confidence
+                return llm_result
+        
+        # Questionnaire should NOT match multiple categories
+        questionnaire_indicators = ["questionnaire", "standard questionnaire", "group standard questionnaire"]
+        has_questionnaire_indicators = any(indicator in reasoning_lower for indicator in questionnaire_indicators)
+        
+        if has_questionnaire_indicators:
+            # Questionnaire should only match "Standard Questionnaire" or "Medical Application Form" (if it's a medical questionnaire)
+            if selected_type_lower not in ["standard questionnaire", "medical application form"]:
+                # If it's clearly a questionnaire but not matching questionnaire types, reject
+                if "medical" not in reasoning_lower or "application form" not in reasoning_lower:
+                    is_match = False
+                    confidence = min(confidence, 0.2)
+                    llm_result["is_match"] = is_match
+                    llm_result["confidence"] = confidence
+                    return llm_result
+        
+        # Quote vs Table of Benefits - different documents
+        if selected_type_lower in ["signed and stamped quote"] and ("table of benefits" in reasoning_lower or "tob" in reasoning_lower):
+            is_match = False
+            confidence = min(confidence, 0.3)
+            llm_result["is_match"] = is_match
+            llm_result["confidence"] = confidence
+            return llm_result
+        
+        if selected_type_lower in ["signed and stamped table of benefits"] and ("quote" in reasoning_lower and "table of benefits" not in reasoning_lower):
+            is_match = False
+            confidence = min(confidence, 0.3)
+            llm_result["is_match"] = is_match
+            llm_result["confidence"] = confidence
+            return llm_result
+        
+        # Rule 2: Check reasoning for weaker negative indicators (only if not already handled)
         negative_keywords = [
-            "does not match", "not match", "doesn't match", "not a match",
-            "not the same", "different", "incorrect", "wrong type",
-            "not this", "is not", "does not appear to be", "unrelated"
+            "not match", "not the same", "different", "incorrect", "wrong type",
+            "not this", "unrelated"
         ]
         
-        has_negative_indicator = any(keyword in reasoning for keyword in negative_keywords)
+        has_negative_indicator = any(keyword in reasoning_lower for keyword in negative_keywords)
         
         if has_negative_indicator:
             is_match = False
             confidence = min(confidence, 0.4)
         
-        # Rule 3: If reasoning is positive and mentions the type, boost confidence
-        if reasoning_positive and reasoning_mentions_type and not has_negative_indicator:
-            is_match = True
-            confidence = max(confidence, 0.7)  # Boost confidence
+        # STRICT RULE 3: Require explicit positive indicators AND high confidence
+        # Don't auto-boost - be conservative
+        if is_match and confidence < 0.7:
+            # If confidence is below 0.7, require strong positive indicators
+            if not (has_matching_indicator and reasoning_positive and reasoning_mentions_type):
+                # Not enough positive indicators - reject
+                is_match = False
+                confidence = min(confidence, 0.4)
         
-        # Rule 4: If indicators match and reasoning is positive, trust it
-        if has_matching_indicator and reasoning_positive and not has_negative_indicator:
-            is_match = True
-            confidence = max(confidence, 0.75)  # High confidence when indicators match
-        
-        # Rule 5: If confidence is very low (< 0.2), it's likely not a match
-        if confidence < 0.2:
+        # STRICT RULE 4: If confidence is very low (< 0.3) and no positive indicators, reject
+        if confidence < 0.3 and not has_matching_indicator and not reasoning_positive:
             is_match = False
         
-        # Rule 6: If is_match is True but confidence is still low, check if we have positive indicators
-        if is_match and confidence < 0.5:
-            # If we have matching indicators or positive reasoning, boost confidence
-            if has_matching_indicator or (reasoning_positive and reasoning_mentions_type):
-                confidence = max(confidence, 0.6)
-            else:
-                # No positive indicators - might be false positive
-                confidence = min(confidence, 0.4)
+        # STRICT RULE 5: Require explicit mention of the document type in reasoning for high confidence
+        if is_match and confidence >= 0.7:
+            # For high confidence matches, reasoning should explicitly mention the type
+            if not reasoning_mentions_type and not has_matching_indicator:
+                # Missing explicit indicators - reduce confidence
+                confidence = min(confidence, 0.6)
+                if confidence < 0.5:
+                    is_match = False
+        
+        # STRICT RULE 6: If is_match is True but reasoning is ambiguous, reject
+        ambiguous_phrases = ["may be", "could be", "might be", "appears to be", "seems like", "resembles", "likely", "probably"]
+        if is_match and any(phrase in reasoning_lower for phrase in ambiguous_phrases):
+            # Ambiguous reasoning - reject
+            is_match = False
+            confidence = min(confidence, 0.4)
+        
+        # STRICT RULE 7: Final check - if detected_type was set and doesn't match, ensure is_match is False
+        if detected_type and detected_type.strip():
+            detected_type_lower = detected_type.lower().strip()
+            if detected_type_lower != selected_type_lower:
+                # Different type detected - final rejection
+                is_match = False
+                confidence = min(confidence, 0.2)
         
         # Update the result
         llm_result["is_match"] = is_match
@@ -349,10 +705,237 @@ class DocumentVerificationService:
         
         return llm_result
     
-    def _extract_pages_incremental(self, file_path: str, num_pages: int, is_excel: bool = False) -> str:
+    def detect_document_type(
+        self,
+        file_path: str,
+        main_category: str,
+        filename: str = ""
+    ) -> Dict[str, Any]:
+        """
+        Detect/Analyze document type and return the best matching sub-category
+        
+        Args:
+            file_path: Path to uploaded file (PDF or Excel)
+            main_category: Main category ("Document verification" or "KYC Documents")
+            filename: Filename for context
+            
+        Returns:
+            {
+                "detected_sub_category": str,
+                "confidence": float (0-100, percentage),
+                "reasoning": str,
+                "indicators_found": List[str],
+                "verification_method": str,
+                "pages_scanned": int,
+                "all_matches": List[Dict] (optional - top matches with confidence)
+            }
+        """
+        # Validate main category
+        if main_category not in self.MAIN_CATEGORIES:
+            return {
+                "detected_sub_category": "",
+                "confidence": 0.0,
+                "reasoning": f"Invalid main category: {main_category}. Must be one of: {', '.join(self.MAIN_CATEGORIES)}",
+                "indicators_found": [],
+                "verification_method": "error",
+                "pages_scanned": 0
+            }
+        
+        # Get valid sub-categories for this main category
+        if main_category == "Document verification":
+            valid_sub_categories = self.DOCUMENT_VERIFICATION_SUB_CATEGORIES
+        elif main_category == "KYC Documents":
+            valid_sub_categories = self.KYC_DOCUMENTS_SUB_CATEGORIES
+        else:
+            valid_sub_categories = []
+        
+        if not valid_sub_categories:
+            return {
+                "detected_sub_category": "",
+                "confidence": 0.0,
+                "reasoning": f"No valid sub-categories found for main category: {main_category}",
+                "indicators_found": [],
+                "verification_method": "error",
+                "pages_scanned": 0
+            }
+        
+        # Check if file is Excel based on extension
+        filename_lower = filename.lower() if filename else ""
+        is_excel = filename_lower.endswith(('.xlsx', '.xls', '.csv')) or file_path.lower().endswith(('.xlsx', '.xls', '.csv'))
+        
+        # Get actual page count
+        actual_pages = self._get_document_page_count(file_path, is_excel)
+        max_pages = min(5, actual_pages) if actual_pages > 0 else 5
+        
+        # Extract text from document
+        textract_cache = None
+        extracted_text = ""
+        pages_scanned = 0
+        
+        for page_count in range(1, max_pages + 1):
+            extracted_text, textract_cache = self._extract_pages_incremental(
+                file_path, page_count, is_excel=is_excel, textract_cache=textract_cache
+            )
+            
+            if not extracted_text:
+                break
+            
+            pages_scanned = page_count
+            
+            # If we have enough text, stop early
+            if len(extracted_text.strip()) > 500:
+                break
+        
+        if not extracted_text:
+            return {
+                "detected_sub_category": "",
+                "confidence": 0.0,
+                "reasoning": "Could not extract text from document or document is empty",
+                "indicators_found": [],
+                "verification_method": "error",
+                "pages_scanned": pages_scanned
+            }
+        
+        # Use LLM to detect document type
+        detection_result = self._llm_detect_document_type(
+            text_sample=extracted_text,
+            main_category=main_category,
+            valid_sub_categories=valid_sub_categories,
+            filename=filename
+        )
+        
+        detected_sub_category = detection_result.get("detected_type", "")
+        confidence = detection_result.get("confidence", 0.0)
+        reasoning = detection_result.get("reasoning", "")
+        indicators_found = detection_result.get("indicators_found", [])
+        
+        return {
+            "detected_sub_category": detected_sub_category,
+            "confidence": round(confidence * 100, 2),  # Convert to percentage
+            "reasoning": reasoning,
+            "indicators_found": indicators_found,
+            "verification_method": "llm_detection",
+            "pages_scanned": pages_scanned
+        }
+    
+    def _llm_detect_document_type(
+        self,
+        text_sample: str,
+        main_category: str,
+        valid_sub_categories: List[str],
+        filename: str = ""
+    ) -> Dict[str, Any]:
+        """
+        Use LLM to detect which sub-category the document matches
+        
+        Args:
+            text_sample: Extracted text from document
+            main_category: Main category
+            valid_sub_categories: List of valid sub-categories for this main category
+            filename: Filename for context
+            
+        Returns:
+            Dictionary with detected_type, confidence, reasoning, indicators_found
+        """
+        llm_provider = getattr(settings, 'LLM_PROVIDER', 'openai').lower()
+        
+        # Build detection prompt
+        prompt = self._build_detection_prompt(text_sample, main_category, valid_sub_categories, filename)
+        
+        try:
+            if llm_provider == 'openai':
+                result = self._call_openai_llm(prompt)
+            elif llm_provider == 'anthropic':
+                result = self._call_anthropic_llm(prompt)
+            else:
+                raise ValueError(f"LLM provider {llm_provider} not supported")
+            
+            return result
+        except Exception as e:
+            return {
+                "detected_type": "",
+                "confidence": 0.0,
+                "reasoning": f"LLM detection failed: {str(e)}",
+                "indicators_found": []
+            }
+    
+    def _build_detection_prompt(self, sample_text: str, main_category: str, valid_sub_categories: List[str], filename: str = "") -> str:
+        """Build prompt for document type detection"""
+        # Limit sample text to 2000 chars
+        text_sample = sample_text[:2000] if len(sample_text) > 2000 else sample_text
+        
+        # Build sub-category list
+        sub_categories_list = "\n".join([f"- {cat}" for cat in valid_sub_categories])
+        
+        # Add filename context if available
+        filename_context = ""
+        if filename:
+            file_ext = Path(filename).suffix.lower()
+            filename_context = f"\nFILE CONTEXT:\n- Filename: {filename}\n- File Type: {file_ext}\n"
+        
+        prompt = f"""Analyze the provided document and determine which sub-category it belongs to under the main category "{main_category}".
+
+DOCUMENT TEXT:
+{text_sample}
+{filename_context}
+MAIN CATEGORY: {main_category}
+
+VALID SUB-CATEGORIES:
+{sub_categories_list}
+
+TASK:
+1. Analyze the document content carefully
+2. Determine which sub-category best matches this document
+3. Provide confidence score (0.0-1.0) indicating how certain you are
+4. List specific indicators found in the document that support your detection
+
+IMPORTANT RULES:
+- For "Census List": Document must contain personal/demographic fields (name, gender, location, salary, Emirates ID, passport, visa) - NEVER rates or pricing
+- For "Ratesheet": Document must contain rates, amounts, pricing, fees - NEVER personal details like name, gender, location, salary
+- Be accurate and specific - choose the sub-category that BEST matches the document content
+- If unsure, choose the most likely match but indicate lower confidence
+
+Respond in JSON format:
+{{
+    "detected_type": "exact sub-category name from the list above",
+    "confidence": 0.0-1.0,
+    "reasoning": "detailed explanation of why this sub-category was detected",
+    "indicators_found": ["specific indicators found in the document"]
+}}"""
+        
+        return prompt
+    
+    def _get_document_page_count(self, file_path: str, is_excel: bool = False) -> int:
+        """
+        Get total number of pages/sheets in document
+        
+        Args:
+            file_path: Path to PDF or Excel file
+            is_excel: Whether the file is an Excel file
+            
+        Returns:
+            Total number of pages/sheets
+        """
+        try:
+            if is_excel:
+                import pandas as pd
+                excel_file = pd.ExcelFile(file_path)
+                return len(excel_file.sheet_names)
+            else:
+                import fitz  # PyMuPDF
+                pdf_document = fitz.open(file_path)
+                page_count = len(pdf_document)
+                pdf_document.close()
+                return page_count
+        except Exception as e:
+            print(f"DEBUG: Could not determine page count: {e}")
+            return 0
+    
+    def _extract_pages_incremental(self, file_path: str, num_pages: int, is_excel: bool = False, textract_cache: Optional[Dict[str, Any]] = None) -> Tuple[str, Optional[Dict[str, Any]]]:
         """
         Extract text from first N pages of PDF or Excel file
         Incremental extraction - only extracts what's needed
+        Automatically detects image-based PDFs and uses AWS Textract for OCR
         
         Args:
             file_path: Path to PDF or Excel file
@@ -363,8 +946,9 @@ class DocumentVerificationService:
             Extracted text from first N pages/sheets
         """
         if is_excel:
-            return self._extract_excel_text(file_path, num_pages)
+            return self._extract_excel_text(file_path, num_pages, textract_cache)
         
+        # Try text-based extraction first
         try:
             import fitz  # PyMuPDF
             pdf_document = fitz.open(file_path)
@@ -385,40 +969,79 @@ class DocumentVerificationService:
             # Combine pages
             combined_text = "\n\n".join(extracted_pages)
             
-            # Limit to reasonable size for LLM (1500 chars per page, max 3000 for 2 pages)
+            # Check if this is an image-based PDF (very little or no text extracted)
+            # Threshold: less than 50 characters per page suggests image-based PDF
+            min_text_threshold = 50 * pages_to_extract
+            
+            if len(combined_text.strip()) < min_text_threshold and self.textract_parser:
+                # Likely an image-based PDF, use Textract for OCR
+                # Use cached Textract result if available (to avoid calling it multiple times)
+                if textract_cache is None:
+                    print(f"DEBUG: Detected image-based PDF (only {len(combined_text)} chars extracted). Using AWS Textract for OCR...")
+                    try:
+                        textract_cache = self.textract_parser.analyze_document(file_path)
+                        print(f"DEBUG: Textract extracted text from image-based PDF (cached for reuse)")
+                    except Exception as textract_error:
+                        print(f"DEBUG: Textract failed: {textract_error}. Using PyMuPDF result.")
+                        textract_cache = {"raw_text": ""}  # Cache empty result to avoid retrying
+                
+                full_text = textract_cache.get("raw_text", "") if textract_cache else ""
+                
+                if full_text and len(full_text.strip()) > len(combined_text.strip()):
+                    # Textract found more text, use it
+                    # Limit to reasonable size for LLM (slice for incremental processing)
+                    max_chars = min(1500 * num_pages, 3000)
+                    sliced_text = full_text[:max_chars] if len(full_text) > max_chars else full_text
+                    return sliced_text, textract_cache
+                else:
+                    # Textract didn't help, return what we have
+                    print(f"DEBUG: Textract didn't extract more text, using PyMuPDF result")
+                    max_chars = min(1500 * num_pages, 3000)
+                    if len(combined_text) > max_chars:
+                        combined_text = combined_text[:max_chars]
+                    return combined_text, textract_cache
+            
+            # Text-based PDF - use extracted text
             max_chars = min(1500 * num_pages, 3000)
             if len(combined_text) > max_chars:
                 combined_text = combined_text[:max_chars]
             
-            return combined_text
+            return combined_text, textract_cache
             
         except ImportError:
             raise ValueError("PyMuPDF is required. Install with: pip install PyMuPDF")
         except Exception as e:
-            # Fallback to Textract if available (for image-based PDFs)
+            # If text extraction fails completely, try Textract as fallback
             if self.textract_parser:
-                try:
-                    # Textract extracts all pages, so we'll use it as fallback
-                    textract_data = self.textract_parser.analyze_document(file_path)
-                    full_text = textract_data.get("raw_text", "")
+                # Use cached Textract result if available
+                if textract_cache is None:
+                    try:
+                        print(f"DEBUG: PyMuPDF extraction failed: {e}. Trying AWS Textract as fallback...")
+                        textract_cache = self.textract_parser.analyze_document(file_path)
+                        print(f"DEBUG: Textract successfully extracted text (cached for reuse)")
+                    except Exception as textract_error:
+                        print(f"DEBUG: Textract fallback also failed: {textract_error}")
+                        raise ValueError(f"Failed to extract text from PDF. PyMuPDF error: {str(e)}. Textract error: {str(textract_error)}")
+                
+                full_text = textract_cache.get("raw_text", "") if textract_cache else ""
+                if full_text:
                     # Limit to first portion
                     max_chars = min(1500 * num_pages, 3000)
-                    return full_text[:max_chars] if len(full_text) > max_chars else full_text
-                except Exception:
-                    pass
+                    return (full_text[:max_chars] if len(full_text) > max_chars else full_text), textract_cache
             
             raise ValueError(f"Failed to extract text from PDF: {str(e)}")
     
-    def _extract_excel_text(self, file_path: str, num_sheets: int = 1) -> str:
+    def _extract_excel_text(self, file_path: str, num_sheets: int = 1, textract_cache: Optional[Dict[str, Any]] = None) -> Tuple[str, Optional[Dict[str, Any]]]:
         """
         Extract text from Excel file
         
         Args:
             file_path: Path to Excel file
             num_sheets: Number of sheets to extract (default: 1)
+            textract_cache: Cached Textract result (not used for Excel, but kept for consistency)
             
         Returns:
-            Extracted text from Excel sheets
+            Tuple of (extracted text, textract_cache)
         """
         try:
             import pandas as pd
@@ -444,7 +1067,7 @@ class DocumentVerificationService:
             if len(combined_text) > max_chars:
                 combined_text = combined_text[:max_chars]
             
-            return combined_text
+            return combined_text, textract_cache
             
         except ImportError:
             raise ValueError("pandas and openpyxl are required for Excel file processing. Install with: pip install pandas openpyxl")
@@ -455,7 +1078,8 @@ class DocumentVerificationService:
         self,
         text_sample: str,
         main_category: str,
-        sub_category: str
+        sub_category: str,
+        filename: str = ""
     ) -> Dict[str, Any]:
         """
         LLM-based verification using text sample
@@ -464,6 +1088,7 @@ class DocumentVerificationService:
             text_sample: Extracted text from document
             main_category: Main category ("Document verification" or "KYC Documents")
             sub_category: Sub-category name
+            filename: Filename for context hints
             
         Returns:
             Dictionary with verification result
@@ -471,7 +1096,7 @@ class DocumentVerificationService:
         llm_provider = getattr(settings, 'LLM_PROVIDER', 'openai').lower()
         
         # Build concise prompt
-        prompt = self._build_verification_prompt(text_sample, main_category, sub_category)
+        prompt = self._build_verification_prompt(text_sample, main_category, sub_category, filename=filename)
         
         try:
             if llm_provider == 'openai':
@@ -491,10 +1116,15 @@ class DocumentVerificationService:
                 "indicators_found": []
             }
     
-    def _build_verification_prompt(self, sample_text: str, main_category: str, sub_category: str) -> str:
-        """Build concise verification prompt - optimized for speed"""
+    def _build_verification_prompt(self, sample_text: str, main_category: str, sub_category: str, filename: str = "") -> str:
+        """Build strict verification prompt with clear definitions"""
         # Limit sample text to 2000 chars (enough for 1-2 pages)
         text_sample = sample_text[:2000] if len(sample_text) > 2000 else sample_text
+        
+        # Determine file type from filename
+        file_ext = Path(filename).suffix.lower() if filename else ""
+        is_excel = file_ext in ['.xlsx', '.xls', '.csv']
+        is_pdf = file_ext == '.pdf'
         
         # Build sub-category list based on main category
         if main_category == "Document verification":
@@ -504,34 +1134,187 @@ class DocumentVerificationService:
         else:
             sub_categories_list = ""
         
-        # Clear, focused prompt that emphasizes accuracy
-        prompt = f"""Verify if this document matches the sub-category "{sub_category}" under the main category "{main_category}".
+        # Get specific definition for the sub-category
+        sub_category_definition = self._get_sub_category_definition(sub_category, main_category)
+        
+        # Add filename context if available
+        filename_context = ""
+        if filename:
+            filename_lower = filename.lower()
+            # Add filename hints for Excel files
+            if is_excel:
+                filename_context = f"\nFILE CONTEXT:\n- Filename: {filename}\n- File Type: Excel/CSV ({file_ext})\n"
+                # Add filename-based hints
+                if "census" in filename_lower and sub_category == "Census List":
+                    filename_context += "- IMPORTANT: Filename contains 'census' and file is Excel/CSV - this strongly suggests it's a Census List\n"
+                elif ("rate" in filename_lower or "ratesheet" in filename_lower) and sub_category == "Ratesheet":
+                    filename_context += "- IMPORTANT: Filename contains 'rate' or 'ratesheet' and file is Excel/CSV - this strongly suggests it's a Ratesheet\n"
+            elif is_pdf:
+                filename_context = f"\nFILE CONTEXT:\n- Filename: {filename}\n- File Type: PDF\n"
+        
+        # Build strict prompt with clear definitions
+        prompt = f"""You are a strict document verification expert. Your task is to verify if the provided document EXACTLY matches the sub-category "{sub_category}".
 
-Document text:
+CRITICAL RULES:
+1. Set "is_match" to TRUE ONLY if the document is EXACTLY the type specified by "{sub_category}"
+2. Set "is_match" to FALSE if:
+   - The document is a different sub-category
+   - The document contains similar keywords but is NOT the exact type
+   - The document type is ambiguous or unclear
+3. Be VERY STRICT - false positives are unacceptable
+4. If reasoning indicates it's NOT a match, is_match MUST be FALSE
+5. For Excel/CSV files: When Excel is converted to text, the structure may not be obvious, but the CONTENT matters more than format appearance
+
+SUB-CATEGORY DEFINITION:
+{sub_category_definition}
+{filename_context}
+DOCUMENT TEXT TO VERIFY:
 {text_sample}
 
-Main Category: {main_category}
-
-Valid Sub-Categories for {main_category}:
+VALID SUB-CATEGORIES FOR {main_category}:
 {sub_categories_list}
 
-IMPORTANT: 
-- Set "is_match" to TRUE only if the document clearly matches the sub-category "{sub_category}"
-- Set "is_match" to FALSE if the document is a different sub-category or type
-- If document is a different type, set "detected_type" to the actual sub-category found
-- Be accurate: if reasoning says it doesn't match, is_match must be FALSE
-- Analyze the document content carefully - look for specific indicators that match "{sub_category}"
+VERIFICATION INSTRUCTIONS:
+- Analyze the document content carefully
+- Check if it matches the EXACT definition of "{sub_category}"
+- If the document is clearly a different type, set is_match to FALSE
+- If unsure, set is_match to FALSE (be conservative)
+- Look for specific, unambiguous indicators that match "{sub_category}"
 
-Respond in JSON:
+EXAMPLES OF FALSE MATCHES TO AVOID:
+- An employee list should NOT match "Medical Application Form" just because it has employee details
+- A Census List should NOT match "Ratesheet" - they are completely different document types
+- A Table of Benefits should NOT match "Signed and Stamped Quote" - they are different documents
+- A questionnaire should NOT match multiple categories - it should match only its specific type
+
+Respond in JSON format:
 {{
     "is_match": true/false,
     "confidence": 0.0-1.0,
-    "detected_type": "actual sub-category found (only if different from selected)",
-    "reasoning": "brief explanation",
-    "indicators_found": ["key indicators found"]
-}}"""
+    "detected_type": "actual sub-category found (only if different from selected, otherwise empty string)",
+    "reasoning": "detailed explanation of why it matches or doesn't match",
+    "indicators_found": ["specific indicators that match or don't match"]
+}}
+
+Remember: When in doubt, set is_match to FALSE. Accuracy is more important than matching."""
         
         return prompt
+    
+    def _get_sub_category_definition(self, sub_category: str, main_category: str) -> str:
+        """Get specific definition for a sub-category to help LLM verify accurately"""
+        definitions = {
+            "Document verification": {
+                "Signed and Stamped Quote": """A QUOTE document that contains:
+- Insurance premium quotes/pricing information
+- Must be SIGNED and STAMPED
+- Contains pricing, coverage details, and terms
+- NOT a Table of Benefits (different document)
+- NOT a questionnaire or application form""",
+                
+                "Signed and Stamped Table of Benefits": """A TABLE OF BENEFITS document that contains:
+- Detailed list of medical benefits and coverage limits
+- Must be SIGNED and STAMPED
+- Contains benefit categories, limits, deductibles, co-payments
+- NOT a Quote (different document)
+- NOT a questionnaire or application form""",
+                
+                "Medical Application Form": """A MEDICAL APPLICATION FORM that contains:
+- Form fields for medical history, health conditions
+- Questions about medical conditions, treatments
+- Application for medical insurance coverage
+- NOT an employee list or census
+- NOT a questionnaire (different type)""",
+                
+                "Standard Questionnaire": """A STANDARD QUESTIONNAIRE that contains:
+- Questions about health, medical history, or insurance needs
+- Form-style questions with answer fields
+- Questionnaire format (not an application form)
+- NOT an employee list
+- NOT a quote or table of benefits""",
+                
+                "Census List": """A CENSUS LIST (Excel/CSV format) that contains:
+- List of employees/members with personal details
+- Columns: Name, Emirates ID, Passport, Visa, DOB, etc.
+- Demographic and identification data
+- Excel or CSV format ONLY (not PDF)
+- NOT a Ratesheet (completely different - ratesheet has pricing/rates)
+- NOT an employee list PDF (different format)""",
+                
+                "Ratesheet": """A RATESHEET (Excel/CSV format) that contains:
+- Insurance rates, premiums, pricing information
+- Fee structures, commission rates, pricing tiers, rate tables
+- Pricing data, premium calculations, fee allocations
+- Excel or CSV format ONLY (not PDF)
+- When Excel is converted to text, it shows pricing/rate data
+- If filename contains "rate" or "ratesheet" and file is Excel/CSV, it's likely a Ratesheet
+- NOT a Census List (completely different - census has employee/member personal data, not pricing)
+- NOT a quote PDF (different format)""",
+                
+                "Certificate of Continuity (COC) – for Abu Dhabi policy": """A CERTIFICATE OF CONTINUITY document that contains:
+- Certificate format with continuity information
+- Abu Dhabi policy specific information
+- Certificate of insurance continuity
+- NOT an employee list
+- NOT a questionnaire""",
+                
+                "Member Documents": """MEMBER DOCUMENTS that contain:
+- Individual member-specific documents
+- Personal identification documents
+- Member-related certificates or forms
+- Individual member information
+- NOT group documents or lists
+- NOT questionnaires or application forms
+- NOT employee lists or census data""",
+                
+                "Member Documents – if member wise, they need to upload (ei. Golden visa, Change status form / Birth Certificate)": """MEMBER DOCUMENTS that contain:
+- Golden visa documents
+- Change status forms
+- Birth certificates
+- Individual member-specific documents
+- NOT group documents or lists
+- NOT questionnaires or application forms""",
+                
+                "LSB declaration": """An LSB (Letter of Substitution) DECLARATION that contains:
+- LSB declaration text
+- Letter of substitution information
+- Declaration format
+- NOT an employee list
+- NOT a questionnaire""",
+                
+                "MOL list / Employee list": """An MOL LIST or EMPLOYEE LIST (PDF format) that contains:
+- List of employees with details (names, job titles, passport info)
+- Employee information in list format
+- MOL (Ministry of Labour) related employee data
+- PDF format (not Excel)
+- NOT a Census List Excel (different format)
+- NOT a questionnaire or application form"""
+            },
+            "KYC Documents": {
+                "Trade License copy including Partners page": """A TRADE LICENSE document that contains:
+- Trade license number and details
+- Business license information
+- Partners page with partner details
+- NOT Articles of Association (different document)
+- NOT VAT Certificate (different document)""",
+                
+                "VAT Certificate": """A VAT CERTIFICATE that contains:
+- VAT registration number
+- Tax registration certificate
+- Value Added Tax certificate
+- NOT a Trade License (different document)
+- NOT an Establishment Card (different document)""",
+                
+                "Establishment Card": """An ESTABLISHMENT CARD that contains:
+- Establishment card title/heading
+- General Directorate of Residency and Foreigners Affairs
+- Establishment card specific format
+- NOT a Trade License (different document)
+- NOT a VAT Certificate (different document)"""
+            }
+        }
+        
+        category_defs = definitions.get(main_category, {})
+        return category_defs.get(sub_category, f'A document of type "{sub_category}"')
     
     def _call_openai_llm(self, prompt: str) -> Dict[str, Any]:
         """Call OpenAI for document verification"""
@@ -543,12 +1326,12 @@ Respond in JSON:
             response = client.chat.completions.create(
                 model=model,
                 messages=[
-                    {"role": "system", "content": "You are a document verification expert. Always return valid JSON."},
+                    {"role": "system", "content": "You are a STRICT document verification expert. Be very conservative - only match documents that EXACTLY match the specified type. When in doubt, set is_match to FALSE. Always return valid JSON."},
                     {"role": "user", "content": prompt}
                 ],
-                temperature=0.1,  # Low temperature for accurate verification
+                temperature=0.0,  # Zero temperature for most accurate verification
                 response_format={"type": "json_object"},
-                max_tokens=200  # Reduced for faster response
+                max_tokens=300  # More tokens for detailed reasoning
             )
             
             result = json.loads(response.choices[0].message.content)
@@ -565,8 +1348,8 @@ Respond in JSON:
             
             response = client.messages.create(
                 model=model,
-                max_tokens=200,  # Limit response tokens
-                temperature=0.1,
+                max_tokens=300,  # More tokens for detailed reasoning
+                temperature=0.0,  # Zero temperature for most accurate verification
                 messages=[
                     {"role": "user", "content": prompt}
                 ]

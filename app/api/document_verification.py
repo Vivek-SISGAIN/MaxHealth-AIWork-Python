@@ -20,26 +20,28 @@ verification_service = DocumentVerificationService()
 async def verify_document_type(
     file: UploadFile = File(..., description="PDF or Excel file to verify"),
     main_category: str = Form(..., description="Main category: 'Document verification' or 'KYC Documents'"),
-    sub_category: str = Form(..., description="Sub-category name"),
+    sub_category: Optional[str] = Form(None, description="Sub-category name (optional - if not provided, AI will detect the document type)"),
     use_llm: bool = Form(True, description="Use LLM for document verification")
 ) -> JSONResponse:
     """
-    Verify if uploaded document matches the selected main category and sub-category
+    Verify if uploaded document matches the selected main category and sub-category.
+    If sub_category is not provided, AI will analyze and detect the document type.
     
     Args:
         file: Uploaded PDF or Excel file
         main_category: Main category ("Document verification" or "KYC Documents")
-        sub_category: Sub-category name (e.g., "Signed and Stamped Quote", "Trade License copy including Partners page")
+        sub_category: Sub-category name (optional - if not provided, AI will detect it)
         use_llm: Whether to use LLM for document verification
         
     Returns:
         {
             "is_correct": bool,
-            "confidence": float (0-1),
+            "confidence": float (0-100, percentage),
             "reasoning": str,
             "indicators_found": List[str],
             "verification_method": str,
-            "pages_scanned": int
+            "pages_scanned": int,
+            "detected_sub_category": str (if sub_category was not provided)
         }
     """
     # Determine file type based on extension
@@ -54,13 +56,15 @@ async def verify_document_type(
             detail="Only PDF and Excel files are supported"
         )
     
-    # Check if Excel is allowed for this sub-category
-    excel_allowed_sub_categories = ["Census List", "Ratesheet"]
-    if is_excel and sub_category not in excel_allowed_sub_categories:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Excel files are only allowed for: {', '.join(excel_allowed_sub_categories)}"
-        )
+    # If sub_category is provided, validate it
+    if sub_category:
+        # Check if Excel is allowed for this sub-category
+        excel_allowed_sub_categories = ["Census List", "Ratesheet"]
+        if is_excel and sub_category not in excel_allowed_sub_categories:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Excel files are only allowed for: {', '.join(excel_allowed_sub_categories)}"
+            )
     
     # Check if PDF is required for KYC Documents
     if main_category == "KYC Documents" and is_excel:
@@ -102,7 +106,17 @@ async def verify_document_type(
             temp_file.flush()
             temp_file_path = temp_file.name
         
-        # Verify document type
+        # If sub_category is not provided, detect it first
+        if not sub_category:
+            detection_result = verification_service.detect_document_type(
+                file_path=temp_file_path,
+                main_category=main_category,
+                filename=file.filename
+            )
+            # Return detection result with detected_sub_category
+            return JSONResponse(content=detection_result)
+        
+        # Verify document type against provided sub_category
         result = verification_service.verify_document_type(
             file_path=temp_file_path,
             main_category=main_category,

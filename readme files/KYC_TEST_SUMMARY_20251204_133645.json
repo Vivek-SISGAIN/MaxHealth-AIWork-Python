@@ -1,0 +1,3302 @@
+{
+  "summary": {
+    "total_pdfs": 7,
+    "total_tests": 98,
+    "successful_tests": 98,
+    "accurate_detections": 56,
+    "accuracy_rate": 57.14285714285714,
+    "total_time_seconds": 510.15,
+    "average_time_seconds": 5.205612244897959
+  },
+  "results_by_pdf": {
+    "AOA.pdf": {
+      "best_match": {
+        "success": true,
+        "filename": "AOA.pdf",
+        "sub_category": "Trade License copy including Partners page",
+        "is_correct": true,
+        "confidence": 0.9,
+        "reasoning": "The document contains information related to the Articles of Association of a company operating within the DMCC Free Zone, which is a key indicator for a Trade License copy. Additionally, it mentions the Licence granted to the Company by the Registrar for business activities within the DMCC Free Zone, further supporting the match.",
+        "indicators_found": [
+          "Articles of Association",
+          "Licence granted by the Registrar for business activities within the DMCC Free Zone"
+        ],
+        "verification_method": "llm_incremental",
+        "pages_scanned": 5,
+        "time_taken_seconds": 11.28,
+        "error": null
+      },
+      "all_results": [
+        {
+          "success": true,
+          "filename": "AOA.pdf",
+          "sub_category": "Trade License copy including Partners page",
+          "is_correct": true,
+          "confidence": 0.9,
+          "reasoning": "The document contains information related to the Articles of Association of a company operating within the DMCC Free Zone, which is a key indicator for a Trade License copy. Additionally, it mentions the Licence granted to the Company by the Registrar for business activities within the DMCC Free Zone, further supporting the match.",
+          "indicators_found": [
+            "Articles of Association",
+            "Licence granted by the Registrar for business activities within the DMCC Free Zone"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 5,
+          "time_taken_seconds": 11.28,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "AOA.pdf",
+          "sub_category": "VAT Certificate",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The document provided is the Articles of Association of a company, which falls under the sub-category 'Memorandum of Association / Article of Association' rather than 'VAT Certificate'.",
+          "indicators_found": [
+            "Articles of Association",
+            "Company Regulations 2020"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 5,
+          "time_taken_seconds": 21.0,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "AOA.pdf",
+          "sub_category": "Establishment Card",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The document provided is the Articles of Association of a company, which falls under the sub-category 'Memorandum of Association / Article of Association' rather than 'Establishment Card'.",
+          "indicators_found": [
+            "Articles of Association",
+            "Company Regulations 2020"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 5,
+          "time_taken_seconds": 9.39,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "AOA.pdf",
+          "sub_category": "KYC Form",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The document provided is the Articles of Association of a company, which falls under the sub-category 'Memorandum of Association / Article of Association' rather than 'KYC Form'.",
+          "indicators_found": [
+            "Articles of Association",
+            "Company Regulations",
+            "Shareholder/s"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 5,
+          "time_taken_seconds": 7.29,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "AOA.pdf",
+          "sub_category": "Certificate of Incumbency / Company Extract",
+          "is_correct": true,
+          "confidence": 0.9,
+          "reasoning": "The document clearly states 'ARTICLES OF ASSOCIATION OF CUBIC INFORMATION SYSTEMS DMCC', which is a key indicator of a Certificate of Incumbency / Company Extract.",
+          "indicators_found": [
+            "ARTICLES OF ASSOCIATION"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.51,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "AOA.pdf",
+          "sub_category": "Memorandum of Association / Article of Association",
+          "is_correct": true,
+          "confidence": 0.9,
+          "reasoning": "The document clearly states that it contains the Articles of Association of the company, which falls under the sub-category 'Memorandum of Association / Article of Association'. The document also mentions the superseding of the previous Memorandum and Articles of Association.",
+          "indicators_found": [
+            "Articles of Association mentioned",
+            "Superseding previous Memorandum and Articles of Association"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.94,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "AOA.pdf",
+          "sub_category": "Power of Attorney",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The document provided is the Articles of Association of a company, which falls under the sub-category 'Memorandum of Association / Article of Association' and not 'Power of Attorney'.",
+          "indicators_found": [
+            "Articles of Association",
+            "Company Regulations"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 5,
+          "time_taken_seconds": 8.3,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "AOA.pdf",
+          "sub_category": "Shareholders, Managers and Directors Passport, Visa, and Emirates ID copies",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The document provided is the Articles of Association of the company, which falls under the sub-category 'Memorandum of Association / Article of Association' and not 'Shareholders, Managers and Directors Passport, Visa, and Emirates ID copies'.",
+          "indicators_found": [
+            "Articles of Association"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 5,
+          "time_taken_seconds": 6.36,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "AOA.pdf",
+          "sub_category": "UBO / Shareholders Documents",
+          "is_correct": true,
+          "confidence": 0.9,
+          "reasoning": "The document provided is the Articles of Association of the company, which is a key document related to the shareholders and ultimate beneficial owners (UBO) of the company. It specifically mentions the Shareholders and the amendments made by them, indicating a direct link to UBO / Shareholders Documents sub-category.",
+          "indicators_found": [
+            "Mentions Shareholders",
+            "Refers to amendments made by Shareholders"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.51,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "AOA.pdf",
+          "sub_category": "Proof of Address",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The document provided is the Articles of Association of the company, which falls under the sub-category 'Memorandum of Association / Article of Association' and not 'Proof of Address'.",
+          "indicators_found": [
+            "Articles of Association"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 5,
+          "time_taken_seconds": 7.07,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "AOA.pdf",
+          "sub_category": "Declaration Letter",
+          "is_correct": true,
+          "confidence": 0.9,
+          "reasoning": "The document clearly states that it is the 'Articles of Association' of the company, which is a formal declaration of the regulations and rules governing the company's operations. This can be considered equivalent to a Declaration Letter in the context of KYC documentation.",
+          "indicators_found": [
+            "Articles of Association",
+            "Regulations and rules governing the company"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.24,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "AOA.pdf",
+          "sub_category": "Company Ownership Structure Chart",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The document provided is the Articles of Association of the company, which falls under the sub-category 'Memorandum of Association / Article of Association' rather than 'Company Ownership Structure Chart'.",
+          "indicators_found": [
+            "Articles of Association",
+            "Company Regulations 2020"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 5,
+          "time_taken_seconds": 8.39,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "AOA.pdf",
+          "sub_category": "Labour Card of the insured Person / Principal",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The document provided is the Articles of Association of a company, which falls under the sub-category 'Memorandum of Association / Article of Association' and not 'Labour Card of the insured Person / Principal'.",
+          "indicators_found": [
+            "Articles of Association",
+            "Company Regulations",
+            "Shareholder/s"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 5,
+          "time_taken_seconds": 8.36,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "AOA.pdf",
+          "sub_category": "Sponsor documents (Spouse / or Parents only - Passport, Visa, and Emirates ID)",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The document provided is the Articles of Association of a company, not a Sponsor document (Spouse / or Parents only - Passport, Visa, and Emirates ID). It does not contain any indicators related to passport, visa, or Emirates ID of spouses or parents.",
+          "indicators_found": [],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 5,
+          "time_taken_seconds": 8.87,
+          "error": null
+        }
+      ]
+    },
+    "ESTABLISHMENT CARD.pdf": {
+      "best_match": {
+        "success": true,
+        "filename": "ESTABLISHMENT CARD.pdf",
+        "sub_category": "Establishment Card",
+        "is_correct": true,
+        "confidence": 0.95,
+        "reasoning": "The document contains key indicators such as 'Establishment Card' title, mention of General Directorate of Residency and Foreigners Affairs Dubai, terms and conditions for use, notification in case of loss, and return instructions to the police station.",
+        "indicators_found": [
+          "Establishment Card title",
+          "General Directorate of Residency and Foreigners Affairs Dubai",
+          "Terms and conditions for use",
+          "Notification in case of loss",
+          "Return instructions to the police station"
+        ],
+        "verification_method": "llm_incremental",
+        "pages_scanned": 1,
+        "time_taken_seconds": 6.04,
+        "error": null
+      },
+      "all_results": [
+        {
+          "success": true,
+          "filename": "ESTABLISHMENT CARD.pdf",
+          "sub_category": "Trade License copy including Partners page",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The document provided is an Establishment Card issued by the General Directorate of Residency and Foreigners Affairs in Dubai. It does not match the sub-category 'Trade License copy including Partners page'.",
+          "indicators_found": [
+            "Establishment Card details",
+            "General Directorate of Residency and Foreigners Affairs Dubai"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 10.0,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "ESTABLISHMENT CARD.pdf",
+          "sub_category": "VAT Certificate",
+          "is_correct": true,
+          "confidence": 0.85,
+          "reasoning": "The document provided is an Establishment Card issued by the General Directorate of Residency and Foreigners Affairs in Dubai. It does not contain any key indicators specific to a VAT Certificate.",
+          "indicators_found": [],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 5.74,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "ESTABLISHMENT CARD.pdf",
+          "sub_category": "Establishment Card",
+          "is_correct": true,
+          "confidence": 0.95,
+          "reasoning": "The document contains key indicators such as 'Establishment Card' title, mention of General Directorate of Residency and Foreigners Affairs Dubai, terms and conditions for use, notification in case of loss, and return instructions to the police station.",
+          "indicators_found": [
+            "Establishment Card title",
+            "General Directorate of Residency and Foreigners Affairs Dubai",
+            "Terms and conditions for use",
+            "Notification in case of loss",
+            "Return instructions to the police station"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 6.04,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "ESTABLISHMENT CARD.pdf",
+          "sub_category": "KYC Form",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The document provided is an Establishment Card issued by the General Directorate of Residency and Foreigners Affairs in Dubai. It does not match the sub-category 'KYC Form'.",
+          "indicators_found": [
+            "Establishment Card details",
+            "General Directorate of Residency and Foreigners Affairs information"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 5.53,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "ESTABLISHMENT CARD.pdf",
+          "sub_category": "Certificate of Incumbency / Company Extract",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The document provided is an Establishment Card issued by the General Directorate of Residency and Foreigners Affairs in Dubai. It does not match the sub-category 'Certificate of Incumbency / Company Extract'.",
+          "indicators_found": [
+            "Establishment Card details",
+            "General Directorate of Residency and Foreigners Affairs Dubai"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 6.42,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "ESTABLISHMENT CARD.pdf",
+          "sub_category": "Memorandum of Association / Article of Association",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The document provided is an Establishment Card issued by the General Directorate of Residency and Foreigners Affairs in Dubai. It does not match the sub-category 'Memorandum of Association / Article of Association'.",
+          "indicators_found": [
+            "Establishment Card details",
+            "General Directorate of Residency and Foreigners Affairs information"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 5.94,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "ESTABLISHMENT CARD.pdf",
+          "sub_category": "Power of Attorney",
+          "is_correct": true,
+          "confidence": 0.85,
+          "reasoning": "The document provided is an Establishment Card issued by the General Directorate of Residency and Foreigners Affairs in Dubai. It does not contain any key indicators or elements that match the sub-category 'Power of Attorney'.",
+          "indicators_found": [],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 5.72,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "ESTABLISHMENT CARD.pdf",
+          "sub_category": "Shareholders, Managers and Directors Passport, Visa, and Emirates ID copies",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The document provided is an Establishment Card issued by the General Directorate of Residency and Foreigners Affairs in Dubai. It does not match the sub-category 'Shareholders, Managers and Directors Passport, Visa, and Emirates ID copies'.",
+          "indicators_found": [
+            "Establishment Card details",
+            "General Directorate of Residency and Foreigners Affairs information"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 6.97,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "ESTABLISHMENT CARD.pdf",
+          "sub_category": "UBO / Shareholders Documents",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The document provided is an Establishment Card issued by the General Directorate of Residency and Foreigners Affairs in Dubai. It does not contain information related to UBO (Ultimate Beneficial Owner) or Shareholders of a company.",
+          "indicators_found": [
+            "Establishment Card details",
+            "General Directorate of Residency and Foreigners Affairs Dubai"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 6.96,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "ESTABLISHMENT CARD.pdf",
+          "sub_category": "Proof of Address",
+          "is_correct": true,
+          "confidence": 0.85,
+          "reasoning": "The document provided is an Establishment Card issued by the General Directorate of Residency and Foreigners Affairs in Dubai. While it contains contact information and details related to residency, it does not serve as a traditional Proof of Address document such as a utility bill or bank statement.",
+          "indicators_found": [
+            "Establishment Card",
+            "General Directorate of Residency and Foreigners Affairs",
+            "Dubai"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 14.16,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "ESTABLISHMENT CARD.pdf",
+          "sub_category": "Declaration Letter",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The document provided is an Establishment Card issued by the General Directorate of Residency and Foreigners Affairs in Dubai. It does not match the sub-category 'Declaration Letter'.",
+          "indicators_found": [
+            "Establishment Card details",
+            "General Directorate of Residency and Foreigners Affairs information"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 18.55,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "ESTABLISHMENT CARD.pdf",
+          "sub_category": "Company Ownership Structure Chart",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The document provided is an Establishment Card issued by the General Directorate of Residency and Foreigners Affairs in Dubai. It does not match the sub-category 'Company Ownership Structure Chart'.",
+          "indicators_found": [
+            "General Directorate of Residency and Foreigners Affairs Dubai mentioned",
+            "Establishment Card details"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 7.96,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "ESTABLISHMENT CARD.pdf",
+          "sub_category": "Labour Card of the insured Person / Principal",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The document provided is an Establishment Card issued by the General Directorate of Residency and Foreigners Affairs in Dubai. It does not match the sub-category 'Labour Card of the insured Person / Principal'.",
+          "indicators_found": [
+            "General Directorate of Residency and Foreigners Affairs Dubai",
+            "Establishment Card"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 7.8,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "ESTABLISHMENT CARD.pdf",
+          "sub_category": "Sponsor documents (Spouse / or Parents only - Passport, Visa, and Emirates ID)",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The document provided is an Establishment Card issued by the General Directorate of Residency and Foreigners Affairs in Dubai. It does not match the sub-category 'Sponsor documents (Spouse / or Parents only - Passport, Visa, and Emirates ID)'",
+          "indicators_found": [
+            "Establishment Card details",
+            "General Directorate of Residency and Foreigners Affairs information"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 9.16,
+          "error": null
+        }
+      ]
+    },
+    "KYC.pdf": {
+      "best_match": {
+        "success": true,
+        "filename": "KYC.pdf",
+        "sub_category": "Trade License copy including Partners page",
+        "is_correct": true,
+        "confidence": 0.9,
+        "reasoning": "The document contains information related to the Trade License Number, Licensing Authority, and Business Activity, which are key indicators found in a Trade License copy including Partners page.",
+        "indicators_found": [
+          "Trade License Number",
+          "Licensing Authority",
+          "Business Activity"
+        ],
+        "verification_method": "llm_incremental",
+        "pages_scanned": 1,
+        "time_taken_seconds": 1.35,
+        "error": null
+      },
+      "all_results": [
+        {
+          "success": true,
+          "filename": "KYC.pdf",
+          "sub_category": "Trade License copy including Partners page",
+          "is_correct": true,
+          "confidence": 0.9,
+          "reasoning": "The document contains information related to the Trade License Number, Licensing Authority, and Business Activity, which are key indicators found in a Trade License copy including Partners page.",
+          "indicators_found": [
+            "Trade License Number",
+            "Licensing Authority",
+            "Business Activity"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.35,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "KYC.pdf",
+          "sub_category": "VAT Certificate",
+          "is_correct": true,
+          "confidence": 0.85,
+          "reasoning": "The document provided contains information related to insurance details, applicant details, and licensing authority. It does not contain specific indicators related to a VAT Certificate.",
+          "indicators_found": [],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.26,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "KYC.pdf",
+          "sub_category": "Establishment Card",
+          "is_correct": true,
+          "confidence": 0.85,
+          "reasoning": "The document provided is an insurance application form and does not contain key indicators specific to an Establishment Card.",
+          "indicators_found": [
+            "Insurance Details",
+            "Applicant Details",
+            "Licensing Authority & Legal Status"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.14,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "KYC.pdf",
+          "sub_category": "KYC Form",
+          "is_correct": true,
+          "confidence": 0.9,
+          "reasoning": "The document contains sections related to applicant details, licensing authority, legal status, AML-CFT framework, submission of KYC documents, and other KYC-related information.",
+          "indicators_found": [
+            "Applicant Details section",
+            "Licensing Authority & Legal Status section",
+            "AML-CFT Framework implementation section",
+            "Submission of KYC documents section"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.94,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "KYC.pdf",
+          "sub_category": "Certificate of Incumbency / Company Extract",
+          "is_correct": true,
+          "confidence": 0.9,
+          "reasoning": "The document contains detailed information about the company, including its registration number, registered office address, licensing authority, trade license details, and applicant details. It also mentions the entity's legal status and business activities. These are key indicators found in a Certificate of Incumbency / Company Extract document.",
+          "indicators_found": [
+            "Registration number",
+            "Registered office address",
+            "Licensing authority",
+            "Trade license details",
+            "Applicant details",
+            "Legal status",
+            "Business activities"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 2,
+          "time_taken_seconds": 3.27,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "KYC.pdf",
+          "sub_category": "Memorandum of Association / Article of Association",
+          "is_correct": true,
+          "confidence": 0.9,
+          "reasoning": "The document contains information related to the entity's registration, licensing authority, trade license number, and business activities, which are key indicators found in a Memorandum of Association / Article of Association.",
+          "indicators_found": [
+            "Entity's registration details",
+            "Licensing authority information",
+            "Trade license number",
+            "Business activities"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.51,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "KYC.pdf",
+          "sub_category": "Power of Attorney",
+          "is_correct": true,
+          "confidence": 0.85,
+          "reasoning": "The document provided is an insurance application form requesting details related to insurance, licensing, and entity information. It does not contain any key indicators specific to a Power of Attorney document.",
+          "indicators_found": [],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.4,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "KYC.pdf",
+          "sub_category": "Shareholders, Managers and Directors Passport, Visa, and Emirates ID copies",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The document provided is not related to 'Shareholders, Managers and Directors Passport, Visa, and Emirates ID copies'. It is an insurance application form with details about the insurance company and applicant information.",
+          "indicators_found": [
+            "Insurance Details",
+            "Applicant Details",
+            "Registered Office Address",
+            "Contact Person Name",
+            "Office Landline Number",
+            "Mobile Number",
+            "Email Address",
+            "Company Website Details"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 5,
+          "time_taken_seconds": 8.38,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "KYC.pdf",
+          "sub_category": "UBO / Shareholders Documents",
+          "is_correct": true,
+          "confidence": 0.9,
+          "reasoning": "The document contains specific indicators related to Ultimate Beneficial Ownership (UBO) and Shareholders information.",
+          "indicators_found": [
+            "Entity listed in a Stock Exchange/Financial Market",
+            "Entity classified as a Licensed Financial Institution/Insurance Company/DNFBP/VASP/NPO",
+            "Trust Company holding Shares/Partnership details"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 2.09,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "KYC.pdf",
+          "sub_category": "Proof of Address",
+          "is_correct": true,
+          "confidence": 0.9,
+          "reasoning": "The document contains the registered office address of the entity, which serves as proof of address.",
+          "indicators_found": [
+            "Registered Office Address"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 2,
+          "time_taken_seconds": 2.98,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "KYC.pdf",
+          "sub_category": "Declaration Letter",
+          "is_correct": true,
+          "confidence": 0.9,
+          "reasoning": "The document contains sections related to declarations, entity details, licensing authority, regulatory compliance, and submission of KYC documents, which are typical in a Declaration Letter.",
+          "indicators_found": [
+            "Sections related to entity details and declarations",
+            "Request for submission of KYC documents"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.53,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "KYC.pdf",
+          "sub_category": "Company Ownership Structure Chart",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The document provided is not a Company Ownership Structure Chart. It contains information related to insurance details, applicant details, and company contact information.",
+          "indicators_found": [
+            "Insurance Details",
+            "Applicant Details",
+            "Contact Information"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 5,
+          "time_taken_seconds": 8.29,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "KYC.pdf",
+          "sub_category": "Labour Card of the insured Person / Principal",
+          "is_correct": true,
+          "confidence": 0.85,
+          "reasoning": "The document provided does not contain any indicators related to a Labour Card of the insured Person / Principal. It primarily focuses on insurance application details and licensing information.",
+          "indicators_found": [],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.12,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "KYC.pdf",
+          "sub_category": "Sponsor documents (Spouse / or Parents only - Passport, Visa, and Emirates ID)",
+          "is_correct": true,
+          "confidence": 0.85,
+          "reasoning": "The document provided contains information related to insurance details, applicant details, and licensing authority. It does not contain any indicators related to 'Sponsor documents (Spouse / or Parents only - Passport, Visa, and Emirates ID)' sub-category.",
+          "indicators_found": [],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.61,
+          "error": null
+        }
+      ]
+    },
+    "MOL LIST.pdf": {
+      "best_match": {
+        "success": true,
+        "filename": "MOL LIST.pdf",
+        "sub_category": "Shareholders, Managers and Directors Passport, Visa, and Emirates ID copies",
+        "is_correct": true,
+        "confidence": 1.0,
+        "reasoning": "The document contains passport information of individuals who are likely shareholders, managers, or directors of the company.",
+        "indicators_found": [
+          "Passport Number",
+          "Passport Issue Date",
+          "Passport Expiry Date"
+        ],
+        "verification_method": "llm_incremental",
+        "pages_scanned": 1,
+        "time_taken_seconds": 1.42,
+        "error": null
+      },
+      "all_results": [
+        {
+          "success": true,
+          "filename": "MOL LIST.pdf",
+          "sub_category": "Trade License copy including Partners page",
+          "is_correct": false,
+          "confidence": 0.4,
+          "reasoning": "The document provided is not a Trade License copy including Partners page. It appears to be a report on employees within the company.",
+          "indicators_found": [
+            "Employee details such as names, job titles, passport information, and contact details"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.75,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "MOL LIST.pdf",
+          "sub_category": "VAT Certificate",
+          "is_correct": true,
+          "confidence": 0.85,
+          "reasoning": "The document provided contains employee information such as names, job titles, passport details, and contact information. It does not contain any specific indicators that match a VAT Certificate.",
+          "indicators_found": [],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.56,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "MOL LIST.pdf",
+          "sub_category": "Establishment Card",
+          "is_correct": true,
+          "confidence": 0.85,
+          "reasoning": "The document provided contains employee details such as names, job titles, passport numbers, and contact information. It resembles more of a KYC Form for employees rather than an Establishment Card.",
+          "indicators_found": [
+            "Employee details",
+            "Passport information",
+            "Contact information"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 3.52,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "MOL LIST.pdf",
+          "sub_category": "KYC Form",
+          "is_correct": true,
+          "confidence": 0.9,
+          "reasoning": "The document contains employee information such as names, job titles, nationalities, passport numbers, and contact details. It aligns with the format and content typically found in a KYC Form.",
+          "indicators_found": [
+            "Employee names",
+            "Job titles",
+            "Nationalities",
+            "Passport numbers",
+            "Contact details"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 2.22,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "MOL LIST.pdf",
+          "sub_category": "Certificate of Incumbency / Company Extract",
+          "is_correct": true,
+          "confidence": 0.9,
+          "reasoning": "The document contains detailed information about the company, including employee names, job titles, passport numbers, and contact details. It also includes CEC numbers associated with each employee, which can be considered as a form of company extract.",
+          "indicators_found": [
+            "Company Name",
+            "Employee Details",
+            "CEC Numbers"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.73,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "MOL LIST.pdf",
+          "sub_category": "Memorandum of Association / Article of Association",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The document provided is an Employee Report containing details of employees such as names, job titles, passport numbers, etc. It does not match the sub-category 'Memorandum of Association / Article of Association'.",
+          "indicators_found": [
+            "Employee names",
+            "Job titles",
+            "Passport numbers"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.31,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "MOL LIST.pdf",
+          "sub_category": "Power of Attorney",
+          "is_correct": true,
+          "confidence": 0.85,
+          "reasoning": "The document provided does not contain any indicators or information related to a Power of Attorney. It mainly consists of employee details and does not align with the characteristics of a Power of Attorney document.",
+          "indicators_found": [],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.97,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "MOL LIST.pdf",
+          "sub_category": "Shareholders, Managers and Directors Passport, Visa, and Emirates ID copies",
+          "is_correct": true,
+          "confidence": 1.0,
+          "reasoning": "The document contains passport information of individuals who are likely shareholders, managers, or directors of the company.",
+          "indicators_found": [
+            "Passport Number",
+            "Passport Issue Date",
+            "Passport Expiry Date"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.42,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "MOL LIST.pdf",
+          "sub_category": "UBO / Shareholders Documents",
+          "is_correct": true,
+          "confidence": 0.9,
+          "reasoning": "The document contains detailed information about the company's shareholders, including their names, job titles, nationalities, passport numbers, and contact details. This aligns with the UBO / Shareholders Documents sub-category.",
+          "indicators_found": [
+            "Shareholders' names",
+            "Nationalities",
+            "Passport numbers"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 2.46,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "MOL LIST.pdf",
+          "sub_category": "Proof of Address",
+          "is_correct": false,
+          "confidence": 0.4,
+          "reasoning": "The document provided is not a Proof of Address document. It appears to be an employee report listing employee details such as names, job titles, passport numbers, etc. It does not contain any address information that would qualify it as a Proof of Address document.",
+          "indicators_found": [
+            "Employee names",
+            "Job titles",
+            "Passport numbers",
+            "Phone numbers",
+            "Email addresses"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 2.14,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "MOL LIST.pdf",
+          "sub_category": "Declaration Letter",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The document provided does not match the sub-category 'Declaration Letter' under the main category 'KYC Documents'. The content is related to employee details and does not contain typical elements of a declaration letter.",
+          "indicators_found": [
+            "Employee details such as names, job titles, passport numbers, contact information, and employment statuses."
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 2.16,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "MOL LIST.pdf",
+          "sub_category": "Company Ownership Structure Chart",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The document provided is a list of employees with their details such as names, job titles, passport numbers, etc. It does not match the sub-category 'Company Ownership Structure Chart'.",
+          "indicators_found": [
+            "List of employee names",
+            "Job titles",
+            "Passport numbers"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.78,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "MOL LIST.pdf",
+          "sub_category": "Labour Card of the insured Person / Principal",
+          "is_correct": true,
+          "confidence": 0.85,
+          "reasoning": "The document provided contains employee information such as names, job titles, passport details, and contact information. It does not specifically match the sub-category 'Labour Card of the insured Person / Principal'.",
+          "indicators_found": [
+            "Employee names",
+            "Job titles",
+            "Passport details",
+            "Contact information"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.47,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "MOL LIST.pdf",
+          "sub_category": "Sponsor documents (Spouse / or Parents only - Passport, Visa, and Emirates ID)",
+          "is_correct": true,
+          "confidence": 1.0,
+          "reasoning": "The document contains passport numbers, issue dates, expiry dates, and Emirates ID numbers of employees, which are typically found in Sponsor documents for Spouse/Parents.",
+          "indicators_found": [
+            "Passport Number",
+            "Passport Issue Date",
+            "Passport Expiry Date",
+            "Emirates ID"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.43,
+          "error": null
+        }
+      ]
+    },
+    "TL.pdf": {
+      "best_match": {
+        "success": true,
+        "filename": "TL.pdf",
+        "sub_category": "Certificate of Incumbency / Company Extract",
+        "is_correct": true,
+        "confidence": 1.0,
+        "reasoning": "The document contains key indicators such as License Number, Registration Number, Legal Status, Country of Origin, Issue Date, Expiry Date, and Company Contact Details which are typically found in a Certificate of Incumbency / Company Extract document.",
+        "indicators_found": [
+          "License Number",
+          "Registration Number",
+          "Legal Status",
+          "Country of Origin",
+          "Issue Date",
+          "Expiry Date",
+          "Company Contact Details"
+        ],
+        "verification_method": "llm_incremental",
+        "pages_scanned": 1,
+        "time_taken_seconds": 2.32,
+        "error": null
+      },
+      "all_results": [
+        {
+          "success": true,
+          "filename": "TL.pdf",
+          "sub_category": "Trade License copy including Partners page",
+          "is_correct": true,
+          "confidence": 0.9,
+          "reasoning": "The document contains details of a Trade License issued by the Government of Dubai, including License Number, Registration Number, Licensee information, Operating Name, Legal Status, Country of Origin, Issue Date, Expiry Date, and Manager Name. It matches the sub-category 'Trade License copy including Partners page' as it includes relevant business license information.",
+          "indicators_found": [
+            "License Number",
+            "Registration Number",
+            "Licensee information",
+            "Operating Name",
+            "Legal Status",
+            "Country of Origin",
+            "Issue Date",
+            "Expiry Date",
+            "Manager Name"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 2.97,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "TL.pdf",
+          "sub_category": "VAT Certificate",
+          "is_correct": true,
+          "confidence": 0.9,
+          "reasoning": "The document contains key indicators such as 'VAT Certificate' section, 'Registration Number', 'Issue Date', 'Expiry Date', and 'Company Contact Details'.",
+          "indicators_found": [
+            "VAT Certificate section",
+            "Registration Number",
+            "Issue Date",
+            "Expiry Date",
+            "Company Contact Details"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 2.04,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "TL.pdf",
+          "sub_category": "Establishment Card",
+          "is_correct": true,
+          "confidence": 0.9,
+          "reasoning": "The document contains key indicators such as License Number, Registration Number, Operating Name, Legal Status, Country of Origin, Issue Date, Expiry Date, and Manager Name which are typically found in an Establishment Card.",
+          "indicators_found": [
+            "License Number",
+            "Registration Number",
+            "Operating Name",
+            "Legal Status",
+            "Country of Origin",
+            "Issue Date",
+            "Expiry Date",
+            "Manager Name"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.54,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "TL.pdf",
+          "sub_category": "KYC Form",
+          "is_correct": true,
+          "confidence": 0.9,
+          "reasoning": "The document contains detailed information about the company, including registration number, licensee details, operating name, legal status, country of origin, issue date, expiry date, manager name, and company contact details. It aligns with the format and content typically found in a KYC Form.",
+          "indicators_found": [
+            "Company details",
+            "Registration number",
+            "Issue date",
+            "Expiry date",
+            "Manager name",
+            "Contact details"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 2.35,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "TL.pdf",
+          "sub_category": "Certificate of Incumbency / Company Extract",
+          "is_correct": true,
+          "confidence": 1.0,
+          "reasoning": "The document contains key indicators such as License Number, Registration Number, Legal Status, Country of Origin, Issue Date, Expiry Date, and Company Contact Details which are typically found in a Certificate of Incumbency / Company Extract document.",
+          "indicators_found": [
+            "License Number",
+            "Registration Number",
+            "Legal Status",
+            "Country of Origin",
+            "Issue Date",
+            "Expiry Date",
+            "Company Contact Details"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 2.32,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "TL.pdf",
+          "sub_category": "Memorandum of Association / Article of Association",
+          "is_correct": true,
+          "confidence": 1.0,
+          "reasoning": "The document contains key indicators such as License Number, Registration Number, Licensee details, Legal Status, Country of Origin, Issue Date, and Expiry Date which are typically found in a Memorandum of Association / Article of Association document.",
+          "indicators_found": [
+            "License Number",
+            "Registration Number",
+            "Licensee details",
+            "Legal Status",
+            "Country of Origin",
+            "Issue Date",
+            "Expiry Date"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 2.5,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "TL.pdf",
+          "sub_category": "Power of Attorney",
+          "is_correct": true,
+          "confidence": 0.9,
+          "reasoning": "The document contains information related to a Power of Attorney, including details about the Licensee, Operating Name, Legal Status, Issue Date, and Expiry Date.",
+          "indicators_found": [
+            "Licensee information",
+            "Operating Name",
+            "Legal Status",
+            "Issue Date",
+            "Expiry Date"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 2.03,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "TL.pdf",
+          "sub_category": "Shareholders, Managers and Directors Passport, Visa, and Emirates ID copies",
+          "is_correct": true,
+          "confidence": 0.85,
+          "reasoning": "The document provided is a Service Licence for a company in Dubai and does not contain any Passport, Visa, or Emirates ID copies of Shareholders, Managers, or Directors.",
+          "indicators_found": [],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.23,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "TL.pdf",
+          "sub_category": "UBO / Shareholders Documents",
+          "is_correct": true,
+          "confidence": 0.9,
+          "reasoning": "The document contains detailed information about the company, including License Number, Registration Number, Operating Name, Legal Status, Country of Origin, Manager Name, and Company Contact Details. These are key indicators typically found in UBO / Shareholders Documents.",
+          "indicators_found": [
+            "License Number",
+            "Registration Number",
+            "Operating Name",
+            "Legal Status",
+            "Country of Origin",
+            "Manager Name",
+            "Company Contact Details"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 2.21,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "TL.pdf",
+          "sub_category": "Proof of Address",
+          "is_correct": true,
+          "confidence": 0.9,
+          "reasoning": "The document contains the address details of the company located in Dubai, UAE, which serves as proof of address.",
+          "indicators_found": [
+            "Company address in Dubai, UAE"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.13,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "TL.pdf",
+          "sub_category": "Declaration Letter",
+          "is_correct": true,
+          "confidence": 0.9,
+          "reasoning": "The document contains key indicators such as 'Declaration Letter' title, company details, license details, and contact information.",
+          "indicators_found": [
+            "Declaration Letter title",
+            "Company details",
+            "License details",
+            "Contact information"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 2.04,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "TL.pdf",
+          "sub_category": "Company Ownership Structure Chart",
+          "is_correct": true,
+          "confidence": 0.85,
+          "reasoning": "The document provided is a Service Licence for a company in Dubai and contains information related to the company's registration, license details, and contact information. It does not specifically match the sub-category 'Company Ownership Structure Chart'.",
+          "indicators_found": [
+            "Service Licence details",
+            "Company registration information",
+            "License details",
+            "Contact information"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.44,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "TL.pdf",
+          "sub_category": "Labour Card of the insured Person / Principal",
+          "is_correct": true,
+          "confidence": 0.85,
+          "reasoning": "The document provided is a Service Licence for a company in Dubai, not a Labour Card of an insured person or principal.",
+          "indicators_found": [
+            "Company name, License number, Operating name, Legal status, Country of origin, Issue date, Expiry date, Manager name, Contact details"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.63,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "TL.pdf",
+          "sub_category": "Sponsor documents (Spouse / or Parents only - Passport, Visa, and Emirates ID)",
+          "is_correct": true,
+          "confidence": 0.85,
+          "reasoning": "The document provided is a Service Licence for a company in Dubai and does not contain any information related to a spouse or parents' passport, visa, or Emirates ID.",
+          "indicators_found": [],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.22,
+          "error": null
+        }
+      ]
+    },
+    "Tenancy Contract 2026.pdf": {
+      "best_match": null,
+      "all_results": [
+        {
+          "success": true,
+          "filename": "Tenancy Contract 2026.pdf",
+          "sub_category": "Trade License copy including Partners page",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "Could not extract text from document or document is empty",
+          "indicators_found": [],
+          "verification_method": "error",
+          "pages_scanned": 0,
+          "time_taken_seconds": 12.68,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "Tenancy Contract 2026.pdf",
+          "sub_category": "VAT Certificate",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "Could not extract text from document or document is empty",
+          "indicators_found": [],
+          "verification_method": "error",
+          "pages_scanned": 0,
+          "time_taken_seconds": 9.91,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "Tenancy Contract 2026.pdf",
+          "sub_category": "Establishment Card",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "Could not extract text from document or document is empty",
+          "indicators_found": [],
+          "verification_method": "error",
+          "pages_scanned": 0,
+          "time_taken_seconds": 9.93,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "Tenancy Contract 2026.pdf",
+          "sub_category": "KYC Form",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "Could not extract text from document or document is empty",
+          "indicators_found": [],
+          "verification_method": "error",
+          "pages_scanned": 0,
+          "time_taken_seconds": 7.98,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "Tenancy Contract 2026.pdf",
+          "sub_category": "Certificate of Incumbency / Company Extract",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "Could not extract text from document or document is empty",
+          "indicators_found": [],
+          "verification_method": "error",
+          "pages_scanned": 0,
+          "time_taken_seconds": 18.14,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "Tenancy Contract 2026.pdf",
+          "sub_category": "Memorandum of Association / Article of Association",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "Could not extract text from document or document is empty",
+          "indicators_found": [],
+          "verification_method": "error",
+          "pages_scanned": 0,
+          "time_taken_seconds": 8.04,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "Tenancy Contract 2026.pdf",
+          "sub_category": "Power of Attorney",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "Could not extract text from document or document is empty",
+          "indicators_found": [],
+          "verification_method": "error",
+          "pages_scanned": 0,
+          "time_taken_seconds": 14.18,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "Tenancy Contract 2026.pdf",
+          "sub_category": "Shareholders, Managers and Directors Passport, Visa, and Emirates ID copies",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "Could not extract text from document or document is empty",
+          "indicators_found": [],
+          "verification_method": "error",
+          "pages_scanned": 0,
+          "time_taken_seconds": 12.09,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "Tenancy Contract 2026.pdf",
+          "sub_category": "UBO / Shareholders Documents",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "Could not extract text from document or document is empty",
+          "indicators_found": [],
+          "verification_method": "error",
+          "pages_scanned": 0,
+          "time_taken_seconds": 6.9,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "Tenancy Contract 2026.pdf",
+          "sub_category": "Proof of Address",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "Could not extract text from document or document is empty",
+          "indicators_found": [],
+          "verification_method": "error",
+          "pages_scanned": 0,
+          "time_taken_seconds": 11.97,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "Tenancy Contract 2026.pdf",
+          "sub_category": "Declaration Letter",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "Could not extract text from document or document is empty",
+          "indicators_found": [],
+          "verification_method": "error",
+          "pages_scanned": 0,
+          "time_taken_seconds": 22.57,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "Tenancy Contract 2026.pdf",
+          "sub_category": "Company Ownership Structure Chart",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "Could not extract text from document or document is empty",
+          "indicators_found": [],
+          "verification_method": "error",
+          "pages_scanned": 0,
+          "time_taken_seconds": 17.66,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "Tenancy Contract 2026.pdf",
+          "sub_category": "Labour Card of the insured Person / Principal",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "Could not extract text from document or document is empty",
+          "indicators_found": [],
+          "verification_method": "error",
+          "pages_scanned": 0,
+          "time_taken_seconds": 12.68,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "Tenancy Contract 2026.pdf",
+          "sub_category": "Sponsor documents (Spouse / or Parents only - Passport, Visa, and Emirates ID)",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "Could not extract text from document or document is empty",
+          "indicators_found": [],
+          "verification_method": "error",
+          "pages_scanned": 0,
+          "time_taken_seconds": 9.22,
+          "error": null
+        }
+      ]
+    },
+    "VAT.pdf": {
+      "best_match": {
+        "success": true,
+        "filename": "VAT.pdf",
+        "sub_category": "Trade License copy including Partners page",
+        "is_correct": true,
+        "confidence": 0.9,
+        "reasoning": "The document is a Trade License copy including Partners page as it contains details related to the entity's registration for Value Added Tax in the UAE, Tax Registration Number, Legal Name of Entity in Arabic and English, Registered Address, and Contact Number.",
+        "indicators_found": [
+          "Tax Registration Number",
+          "Legal Name of Entity",
+          "Registered Address",
+          "Contact Number"
+        ],
+        "verification_method": "llm_incremental",
+        "pages_scanned": 1,
+        "time_taken_seconds": 2.48,
+        "error": null
+      },
+      "all_results": [
+        {
+          "success": true,
+          "filename": "VAT.pdf",
+          "sub_category": "Trade License copy including Partners page",
+          "is_correct": true,
+          "confidence": 0.9,
+          "reasoning": "The document is a Trade License copy including Partners page as it contains details related to the entity's registration for Value Added Tax in the UAE, Tax Registration Number, Legal Name of Entity in Arabic and English, Registered Address, and Contact Number.",
+          "indicators_found": [
+            "Tax Registration Number",
+            "Legal Name of Entity",
+            "Registered Address",
+            "Contact Number"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 2.48,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "VAT.pdf",
+          "sub_category": "VAT Certificate",
+          "is_correct": true,
+          "confidence": 0.9,
+          "reasoning": "The document contains specific indicators such as 'Certificate of Registration for Value Added Tax in the United Arab Emirates', 'Tax Registration Number', and mentions 'VAT Certificate'.",
+          "indicators_found": [
+            "Certificate of Registration for Value Added Tax in the United Arab Emirates",
+            "Tax Registration Number",
+            "VAT Certificate"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.86,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "VAT.pdf",
+          "sub_category": "Establishment Card",
+          "is_correct": true,
+          "confidence": 0.9,
+          "reasoning": "The document is a Certificate of Registration for Value Added Tax in the United Arab Emirates, which typically includes details related to the establishment and registration for VAT. It mentions the Tax Registration Number, Legal Name of Entity, and Registered Address, which are key indicators found in an Establishment Card.",
+          "indicators_found": [
+            "Tax Registration Number",
+            "Legal Name of Entity",
+            "Registered Address"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.35,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "VAT.pdf",
+          "sub_category": "KYC Form",
+          "is_correct": true,
+          "confidence": 0.9,
+          "reasoning": "The document contains key indicators such as 'KYC Form' title, fields for Tax Registration Number, Legal Name of Entity, Registered Address, and Contact Number. It also includes a section for the list of main trade licenses and establishments.",
+          "indicators_found": [
+            "KYC Form title",
+            "Tax Registration Number field",
+            "Legal Name of Entity field",
+            "Registered Address and Contact Number section",
+            "List of main trade licenses and establishments section"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.97,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "VAT.pdf",
+          "sub_category": "Certificate of Incumbency / Company Extract",
+          "is_correct": true,
+          "confidence": 0.9,
+          "reasoning": "The document contains key indicators such as the legal name of the entity, tax registration number, certificate of registration for Value Added Tax in the UAE, and details related to the entity's registration for VAT.",
+          "indicators_found": [
+            "Legal Name of Entity",
+            "Tax Registration Number",
+            "Certificate of Registration for Value Added Tax in the UAE"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 2.26,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "VAT.pdf",
+          "sub_category": "Memorandum of Association / Article of Association",
+          "is_correct": true,
+          "confidence": 0.9,
+          "reasoning": "The document contains details related to the registration of a company for Value Added Tax in the UAE, including the legal name of the entity, tax registration number, and address. These are typical indicators found in a Memorandum of Association / Article of Association document.",
+          "indicators_found": [
+            "Legal Name of Entity",
+            "Tax Registration Number",
+            "Registered Address"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.46,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "VAT.pdf",
+          "sub_category": "Power of Attorney",
+          "is_correct": true,
+          "confidence": 0.85,
+          "reasoning": "The document provided is a Certificate of Registration for Value Added Tax in the United Arab Emirates, not a Power of Attorney. It does not contain any key indicators related to Power of Attorney.",
+          "indicators_found": [],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.3,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "VAT.pdf",
+          "sub_category": "Shareholders, Managers and Directors Passport, Visa, and Emirates ID copies",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The document provided is a Certificate of Registration for Value Added Tax in the United Arab Emirates, not a copy of Shareholders, Managers, and Directors Passport, Visa, and Emirates ID.",
+          "indicators_found": [
+            "Certificate of Registration for Value Added Tax text"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 2,
+          "time_taken_seconds": 2.57,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "VAT.pdf",
+          "sub_category": "UBO / Shareholders Documents",
+          "is_correct": true,
+          "confidence": 0.9,
+          "reasoning": "The document is a Certificate of Registration for Value Added Tax in the UAE, which includes details of the legal entity, tax registration number, and address. It is a document related to the entity's ownership and registration, making it a match for UBO / Shareholders Documents.",
+          "indicators_found": [
+            "Legal Name of Entity",
+            "Tax Registration Number"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.35,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "VAT.pdf",
+          "sub_category": "Proof of Address",
+          "is_correct": true,
+          "confidence": 0.9,
+          "reasoning": "The document contains the registered address of the entity, which is a key indicator of Proof of Address.",
+          "indicators_found": [
+            "Registered Address"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.05,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "VAT.pdf",
+          "sub_category": "Declaration Letter",
+          "is_correct": true,
+          "confidence": 0.9,
+          "reasoning": "The document contains key indicators such as 'Declaration Letter', 'Date of Issue', 'Version Number', 'Certificate of Registration for Value Added Tax in the United Arab Emirates', 'Tax Registration Number', and 'Legal Name of Entity'. These are common elements found in a Declaration Letter for KYC purposes.",
+          "indicators_found": [
+            "Declaration Letter",
+            "Date of Issue",
+            "Version Number",
+            "Certificate of Registration for Value Added Tax in the United Arab Emirates",
+            "Tax Registration Number",
+            "Legal Name of Entity"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.55,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "VAT.pdf",
+          "sub_category": "Company Ownership Structure Chart",
+          "is_correct": true,
+          "confidence": 0.85,
+          "reasoning": "The document provided is a Certificate of Registration for Value Added Tax in the United Arab Emirates, not a Company Ownership Structure Chart. The content does not contain key indicators of a Company Ownership Structure Chart such as detailed ownership breakdown or organizational hierarchy.",
+          "indicators_found": [
+            "Certificate of Registration for Value Added Tax content"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.33,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "VAT.pdf",
+          "sub_category": "Labour Card of the insured Person / Principal",
+          "is_correct": true,
+          "confidence": 0.85,
+          "reasoning": "The document provided is a Certificate of Registration for Value Added Tax in the United Arab Emirates, not a Labour Card of the insured Person / Principal. The content and context of the document do not align with the indicators for a Labour Card.",
+          "indicators_found": [
+            "Tax Registration Number",
+            "Legal Name of Entity",
+            "Registered Address and Contact Number"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 2.05,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "VAT.pdf",
+          "sub_category": "Sponsor documents (Spouse / or Parents only - Passport, Visa, and Emirates ID)",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The document provided is a Certificate of Registration for Value Added Tax in the United Arab Emirates, which does not match the sub-category 'Sponsor documents (Spouse / or Parents only - Passport, Visa, and Emirates ID)'",
+          "indicators_found": [
+            "Certificate of Registration for Value Added Tax"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 2,
+          "time_taken_seconds": 2.72,
+          "error": null
+        }
+      ]
+    }
+  },
+  "all_results": [
+    {
+      "success": true,
+      "filename": "AOA.pdf",
+      "sub_category": "Trade License copy including Partners page",
+      "is_correct": true,
+      "confidence": 0.9,
+      "reasoning": "The document contains information related to the Articles of Association of a company operating within the DMCC Free Zone, which is a key indicator for a Trade License copy. Additionally, it mentions the Licence granted to the Company by the Registrar for business activities within the DMCC Free Zone, further supporting the match.",
+      "indicators_found": [
+        "Articles of Association",
+        "Licence granted by the Registrar for business activities within the DMCC Free Zone"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 5,
+      "time_taken_seconds": 11.28,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "AOA.pdf",
+      "sub_category": "VAT Certificate",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The document provided is the Articles of Association of a company, which falls under the sub-category 'Memorandum of Association / Article of Association' rather than 'VAT Certificate'.",
+      "indicators_found": [
+        "Articles of Association",
+        "Company Regulations 2020"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 5,
+      "time_taken_seconds": 21.0,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "AOA.pdf",
+      "sub_category": "Establishment Card",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The document provided is the Articles of Association of a company, which falls under the sub-category 'Memorandum of Association / Article of Association' rather than 'Establishment Card'.",
+      "indicators_found": [
+        "Articles of Association",
+        "Company Regulations 2020"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 5,
+      "time_taken_seconds": 9.39,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "AOA.pdf",
+      "sub_category": "KYC Form",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The document provided is the Articles of Association of a company, which falls under the sub-category 'Memorandum of Association / Article of Association' rather than 'KYC Form'.",
+      "indicators_found": [
+        "Articles of Association",
+        "Company Regulations",
+        "Shareholder/s"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 5,
+      "time_taken_seconds": 7.29,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "AOA.pdf",
+      "sub_category": "Certificate of Incumbency / Company Extract",
+      "is_correct": true,
+      "confidence": 0.9,
+      "reasoning": "The document clearly states 'ARTICLES OF ASSOCIATION OF CUBIC INFORMATION SYSTEMS DMCC', which is a key indicator of a Certificate of Incumbency / Company Extract.",
+      "indicators_found": [
+        "ARTICLES OF ASSOCIATION"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.51,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "AOA.pdf",
+      "sub_category": "Memorandum of Association / Article of Association",
+      "is_correct": true,
+      "confidence": 0.9,
+      "reasoning": "The document clearly states that it contains the Articles of Association of the company, which falls under the sub-category 'Memorandum of Association / Article of Association'. The document also mentions the superseding of the previous Memorandum and Articles of Association.",
+      "indicators_found": [
+        "Articles of Association mentioned",
+        "Superseding previous Memorandum and Articles of Association"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.94,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "AOA.pdf",
+      "sub_category": "Power of Attorney",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The document provided is the Articles of Association of a company, which falls under the sub-category 'Memorandum of Association / Article of Association' and not 'Power of Attorney'.",
+      "indicators_found": [
+        "Articles of Association",
+        "Company Regulations"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 5,
+      "time_taken_seconds": 8.3,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "AOA.pdf",
+      "sub_category": "Shareholders, Managers and Directors Passport, Visa, and Emirates ID copies",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The document provided is the Articles of Association of the company, which falls under the sub-category 'Memorandum of Association / Article of Association' and not 'Shareholders, Managers and Directors Passport, Visa, and Emirates ID copies'.",
+      "indicators_found": [
+        "Articles of Association"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 5,
+      "time_taken_seconds": 6.36,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "AOA.pdf",
+      "sub_category": "UBO / Shareholders Documents",
+      "is_correct": true,
+      "confidence": 0.9,
+      "reasoning": "The document provided is the Articles of Association of the company, which is a key document related to the shareholders and ultimate beneficial owners (UBO) of the company. It specifically mentions the Shareholders and the amendments made by them, indicating a direct link to UBO / Shareholders Documents sub-category.",
+      "indicators_found": [
+        "Mentions Shareholders",
+        "Refers to amendments made by Shareholders"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.51,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "AOA.pdf",
+      "sub_category": "Proof of Address",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The document provided is the Articles of Association of the company, which falls under the sub-category 'Memorandum of Association / Article of Association' and not 'Proof of Address'.",
+      "indicators_found": [
+        "Articles of Association"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 5,
+      "time_taken_seconds": 7.07,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "AOA.pdf",
+      "sub_category": "Declaration Letter",
+      "is_correct": true,
+      "confidence": 0.9,
+      "reasoning": "The document clearly states that it is the 'Articles of Association' of the company, which is a formal declaration of the regulations and rules governing the company's operations. This can be considered equivalent to a Declaration Letter in the context of KYC documentation.",
+      "indicators_found": [
+        "Articles of Association",
+        "Regulations and rules governing the company"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.24,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "AOA.pdf",
+      "sub_category": "Company Ownership Structure Chart",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The document provided is the Articles of Association of the company, which falls under the sub-category 'Memorandum of Association / Article of Association' rather than 'Company Ownership Structure Chart'.",
+      "indicators_found": [
+        "Articles of Association",
+        "Company Regulations 2020"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 5,
+      "time_taken_seconds": 8.39,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "AOA.pdf",
+      "sub_category": "Labour Card of the insured Person / Principal",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The document provided is the Articles of Association of a company, which falls under the sub-category 'Memorandum of Association / Article of Association' and not 'Labour Card of the insured Person / Principal'.",
+      "indicators_found": [
+        "Articles of Association",
+        "Company Regulations",
+        "Shareholder/s"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 5,
+      "time_taken_seconds": 8.36,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "AOA.pdf",
+      "sub_category": "Sponsor documents (Spouse / or Parents only - Passport, Visa, and Emirates ID)",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The document provided is the Articles of Association of a company, not a Sponsor document (Spouse / or Parents only - Passport, Visa, and Emirates ID). It does not contain any indicators related to passport, visa, or Emirates ID of spouses or parents.",
+      "indicators_found": [],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 5,
+      "time_taken_seconds": 8.87,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "ESTABLISHMENT CARD.pdf",
+      "sub_category": "Trade License copy including Partners page",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The document provided is an Establishment Card issued by the General Directorate of Residency and Foreigners Affairs in Dubai. It does not match the sub-category 'Trade License copy including Partners page'.",
+      "indicators_found": [
+        "Establishment Card details",
+        "General Directorate of Residency and Foreigners Affairs Dubai"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 10.0,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "ESTABLISHMENT CARD.pdf",
+      "sub_category": "VAT Certificate",
+      "is_correct": true,
+      "confidence": 0.85,
+      "reasoning": "The document provided is an Establishment Card issued by the General Directorate of Residency and Foreigners Affairs in Dubai. It does not contain any key indicators specific to a VAT Certificate.",
+      "indicators_found": [],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 5.74,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "ESTABLISHMENT CARD.pdf",
+      "sub_category": "Establishment Card",
+      "is_correct": true,
+      "confidence": 0.95,
+      "reasoning": "The document contains key indicators such as 'Establishment Card' title, mention of General Directorate of Residency and Foreigners Affairs Dubai, terms and conditions for use, notification in case of loss, and return instructions to the police station.",
+      "indicators_found": [
+        "Establishment Card title",
+        "General Directorate of Residency and Foreigners Affairs Dubai",
+        "Terms and conditions for use",
+        "Notification in case of loss",
+        "Return instructions to the police station"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 6.04,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "ESTABLISHMENT CARD.pdf",
+      "sub_category": "KYC Form",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The document provided is an Establishment Card issued by the General Directorate of Residency and Foreigners Affairs in Dubai. It does not match the sub-category 'KYC Form'.",
+      "indicators_found": [
+        "Establishment Card details",
+        "General Directorate of Residency and Foreigners Affairs information"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 5.53,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "ESTABLISHMENT CARD.pdf",
+      "sub_category": "Certificate of Incumbency / Company Extract",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The document provided is an Establishment Card issued by the General Directorate of Residency and Foreigners Affairs in Dubai. It does not match the sub-category 'Certificate of Incumbency / Company Extract'.",
+      "indicators_found": [
+        "Establishment Card details",
+        "General Directorate of Residency and Foreigners Affairs Dubai"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 6.42,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "ESTABLISHMENT CARD.pdf",
+      "sub_category": "Memorandum of Association / Article of Association",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The document provided is an Establishment Card issued by the General Directorate of Residency and Foreigners Affairs in Dubai. It does not match the sub-category 'Memorandum of Association / Article of Association'.",
+      "indicators_found": [
+        "Establishment Card details",
+        "General Directorate of Residency and Foreigners Affairs information"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 5.94,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "ESTABLISHMENT CARD.pdf",
+      "sub_category": "Power of Attorney",
+      "is_correct": true,
+      "confidence": 0.85,
+      "reasoning": "The document provided is an Establishment Card issued by the General Directorate of Residency and Foreigners Affairs in Dubai. It does not contain any key indicators or elements that match the sub-category 'Power of Attorney'.",
+      "indicators_found": [],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 5.72,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "ESTABLISHMENT CARD.pdf",
+      "sub_category": "Shareholders, Managers and Directors Passport, Visa, and Emirates ID copies",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The document provided is an Establishment Card issued by the General Directorate of Residency and Foreigners Affairs in Dubai. It does not match the sub-category 'Shareholders, Managers and Directors Passport, Visa, and Emirates ID copies'.",
+      "indicators_found": [
+        "Establishment Card details",
+        "General Directorate of Residency and Foreigners Affairs information"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 6.97,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "ESTABLISHMENT CARD.pdf",
+      "sub_category": "UBO / Shareholders Documents",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The document provided is an Establishment Card issued by the General Directorate of Residency and Foreigners Affairs in Dubai. It does not contain information related to UBO (Ultimate Beneficial Owner) or Shareholders of a company.",
+      "indicators_found": [
+        "Establishment Card details",
+        "General Directorate of Residency and Foreigners Affairs Dubai"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 6.96,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "ESTABLISHMENT CARD.pdf",
+      "sub_category": "Proof of Address",
+      "is_correct": true,
+      "confidence": 0.85,
+      "reasoning": "The document provided is an Establishment Card issued by the General Directorate of Residency and Foreigners Affairs in Dubai. While it contains contact information and details related to residency, it does not serve as a traditional Proof of Address document such as a utility bill or bank statement.",
+      "indicators_found": [
+        "Establishment Card",
+        "General Directorate of Residency and Foreigners Affairs",
+        "Dubai"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 14.16,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "ESTABLISHMENT CARD.pdf",
+      "sub_category": "Declaration Letter",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The document provided is an Establishment Card issued by the General Directorate of Residency and Foreigners Affairs in Dubai. It does not match the sub-category 'Declaration Letter'.",
+      "indicators_found": [
+        "Establishment Card details",
+        "General Directorate of Residency and Foreigners Affairs information"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 18.55,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "ESTABLISHMENT CARD.pdf",
+      "sub_category": "Company Ownership Structure Chart",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The document provided is an Establishment Card issued by the General Directorate of Residency and Foreigners Affairs in Dubai. It does not match the sub-category 'Company Ownership Structure Chart'.",
+      "indicators_found": [
+        "General Directorate of Residency and Foreigners Affairs Dubai mentioned",
+        "Establishment Card details"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 7.96,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "ESTABLISHMENT CARD.pdf",
+      "sub_category": "Labour Card of the insured Person / Principal",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The document provided is an Establishment Card issued by the General Directorate of Residency and Foreigners Affairs in Dubai. It does not match the sub-category 'Labour Card of the insured Person / Principal'.",
+      "indicators_found": [
+        "General Directorate of Residency and Foreigners Affairs Dubai",
+        "Establishment Card"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 7.8,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "ESTABLISHMENT CARD.pdf",
+      "sub_category": "Sponsor documents (Spouse / or Parents only - Passport, Visa, and Emirates ID)",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The document provided is an Establishment Card issued by the General Directorate of Residency and Foreigners Affairs in Dubai. It does not match the sub-category 'Sponsor documents (Spouse / or Parents only - Passport, Visa, and Emirates ID)'",
+      "indicators_found": [
+        "Establishment Card details",
+        "General Directorate of Residency and Foreigners Affairs information"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 9.16,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "KYC.pdf",
+      "sub_category": "Trade License copy including Partners page",
+      "is_correct": true,
+      "confidence": 0.9,
+      "reasoning": "The document contains information related to the Trade License Number, Licensing Authority, and Business Activity, which are key indicators found in a Trade License copy including Partners page.",
+      "indicators_found": [
+        "Trade License Number",
+        "Licensing Authority",
+        "Business Activity"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.35,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "KYC.pdf",
+      "sub_category": "VAT Certificate",
+      "is_correct": true,
+      "confidence": 0.85,
+      "reasoning": "The document provided contains information related to insurance details, applicant details, and licensing authority. It does not contain specific indicators related to a VAT Certificate.",
+      "indicators_found": [],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.26,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "KYC.pdf",
+      "sub_category": "Establishment Card",
+      "is_correct": true,
+      "confidence": 0.85,
+      "reasoning": "The document provided is an insurance application form and does not contain key indicators specific to an Establishment Card.",
+      "indicators_found": [
+        "Insurance Details",
+        "Applicant Details",
+        "Licensing Authority & Legal Status"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.14,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "KYC.pdf",
+      "sub_category": "KYC Form",
+      "is_correct": true,
+      "confidence": 0.9,
+      "reasoning": "The document contains sections related to applicant details, licensing authority, legal status, AML-CFT framework, submission of KYC documents, and other KYC-related information.",
+      "indicators_found": [
+        "Applicant Details section",
+        "Licensing Authority & Legal Status section",
+        "AML-CFT Framework implementation section",
+        "Submission of KYC documents section"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.94,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "KYC.pdf",
+      "sub_category": "Certificate of Incumbency / Company Extract",
+      "is_correct": true,
+      "confidence": 0.9,
+      "reasoning": "The document contains detailed information about the company, including its registration number, registered office address, licensing authority, trade license details, and applicant details. It also mentions the entity's legal status and business activities. These are key indicators found in a Certificate of Incumbency / Company Extract document.",
+      "indicators_found": [
+        "Registration number",
+        "Registered office address",
+        "Licensing authority",
+        "Trade license details",
+        "Applicant details",
+        "Legal status",
+        "Business activities"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 2,
+      "time_taken_seconds": 3.27,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "KYC.pdf",
+      "sub_category": "Memorandum of Association / Article of Association",
+      "is_correct": true,
+      "confidence": 0.9,
+      "reasoning": "The document contains information related to the entity's registration, licensing authority, trade license number, and business activities, which are key indicators found in a Memorandum of Association / Article of Association.",
+      "indicators_found": [
+        "Entity's registration details",
+        "Licensing authority information",
+        "Trade license number",
+        "Business activities"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.51,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "KYC.pdf",
+      "sub_category": "Power of Attorney",
+      "is_correct": true,
+      "confidence": 0.85,
+      "reasoning": "The document provided is an insurance application form requesting details related to insurance, licensing, and entity information. It does not contain any key indicators specific to a Power of Attorney document.",
+      "indicators_found": [],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.4,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "KYC.pdf",
+      "sub_category": "Shareholders, Managers and Directors Passport, Visa, and Emirates ID copies",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The document provided is not related to 'Shareholders, Managers and Directors Passport, Visa, and Emirates ID copies'. It is an insurance application form with details about the insurance company and applicant information.",
+      "indicators_found": [
+        "Insurance Details",
+        "Applicant Details",
+        "Registered Office Address",
+        "Contact Person Name",
+        "Office Landline Number",
+        "Mobile Number",
+        "Email Address",
+        "Company Website Details"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 5,
+      "time_taken_seconds": 8.38,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "KYC.pdf",
+      "sub_category": "UBO / Shareholders Documents",
+      "is_correct": true,
+      "confidence": 0.9,
+      "reasoning": "The document contains specific indicators related to Ultimate Beneficial Ownership (UBO) and Shareholders information.",
+      "indicators_found": [
+        "Entity listed in a Stock Exchange/Financial Market",
+        "Entity classified as a Licensed Financial Institution/Insurance Company/DNFBP/VASP/NPO",
+        "Trust Company holding Shares/Partnership details"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 2.09,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "KYC.pdf",
+      "sub_category": "Proof of Address",
+      "is_correct": true,
+      "confidence": 0.9,
+      "reasoning": "The document contains the registered office address of the entity, which serves as proof of address.",
+      "indicators_found": [
+        "Registered Office Address"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 2,
+      "time_taken_seconds": 2.98,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "KYC.pdf",
+      "sub_category": "Declaration Letter",
+      "is_correct": true,
+      "confidence": 0.9,
+      "reasoning": "The document contains sections related to declarations, entity details, licensing authority, regulatory compliance, and submission of KYC documents, which are typical in a Declaration Letter.",
+      "indicators_found": [
+        "Sections related to entity details and declarations",
+        "Request for submission of KYC documents"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.53,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "KYC.pdf",
+      "sub_category": "Company Ownership Structure Chart",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The document provided is not a Company Ownership Structure Chart. It contains information related to insurance details, applicant details, and company contact information.",
+      "indicators_found": [
+        "Insurance Details",
+        "Applicant Details",
+        "Contact Information"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 5,
+      "time_taken_seconds": 8.29,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "KYC.pdf",
+      "sub_category": "Labour Card of the insured Person / Principal",
+      "is_correct": true,
+      "confidence": 0.85,
+      "reasoning": "The document provided does not contain any indicators related to a Labour Card of the insured Person / Principal. It primarily focuses on insurance application details and licensing information.",
+      "indicators_found": [],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.12,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "KYC.pdf",
+      "sub_category": "Sponsor documents (Spouse / or Parents only - Passport, Visa, and Emirates ID)",
+      "is_correct": true,
+      "confidence": 0.85,
+      "reasoning": "The document provided contains information related to insurance details, applicant details, and licensing authority. It does not contain any indicators related to 'Sponsor documents (Spouse / or Parents only - Passport, Visa, and Emirates ID)' sub-category.",
+      "indicators_found": [],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.61,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "MOL LIST.pdf",
+      "sub_category": "Trade License copy including Partners page",
+      "is_correct": false,
+      "confidence": 0.4,
+      "reasoning": "The document provided is not a Trade License copy including Partners page. It appears to be a report on employees within the company.",
+      "indicators_found": [
+        "Employee details such as names, job titles, passport information, and contact details"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.75,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "MOL LIST.pdf",
+      "sub_category": "VAT Certificate",
+      "is_correct": true,
+      "confidence": 0.85,
+      "reasoning": "The document provided contains employee information such as names, job titles, passport details, and contact information. It does not contain any specific indicators that match a VAT Certificate.",
+      "indicators_found": [],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.56,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "MOL LIST.pdf",
+      "sub_category": "Establishment Card",
+      "is_correct": true,
+      "confidence": 0.85,
+      "reasoning": "The document provided contains employee details such as names, job titles, passport numbers, and contact information. It resembles more of a KYC Form for employees rather than an Establishment Card.",
+      "indicators_found": [
+        "Employee details",
+        "Passport information",
+        "Contact information"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 3.52,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "MOL LIST.pdf",
+      "sub_category": "KYC Form",
+      "is_correct": true,
+      "confidence": 0.9,
+      "reasoning": "The document contains employee information such as names, job titles, nationalities, passport numbers, and contact details. It aligns with the format and content typically found in a KYC Form.",
+      "indicators_found": [
+        "Employee names",
+        "Job titles",
+        "Nationalities",
+        "Passport numbers",
+        "Contact details"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 2.22,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "MOL LIST.pdf",
+      "sub_category": "Certificate of Incumbency / Company Extract",
+      "is_correct": true,
+      "confidence": 0.9,
+      "reasoning": "The document contains detailed information about the company, including employee names, job titles, passport numbers, and contact details. It also includes CEC numbers associated with each employee, which can be considered as a form of company extract.",
+      "indicators_found": [
+        "Company Name",
+        "Employee Details",
+        "CEC Numbers"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.73,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "MOL LIST.pdf",
+      "sub_category": "Memorandum of Association / Article of Association",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The document provided is an Employee Report containing details of employees such as names, job titles, passport numbers, etc. It does not match the sub-category 'Memorandum of Association / Article of Association'.",
+      "indicators_found": [
+        "Employee names",
+        "Job titles",
+        "Passport numbers"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.31,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "MOL LIST.pdf",
+      "sub_category": "Power of Attorney",
+      "is_correct": true,
+      "confidence": 0.85,
+      "reasoning": "The document provided does not contain any indicators or information related to a Power of Attorney. It mainly consists of employee details and does not align with the characteristics of a Power of Attorney document.",
+      "indicators_found": [],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.97,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "MOL LIST.pdf",
+      "sub_category": "Shareholders, Managers and Directors Passport, Visa, and Emirates ID copies",
+      "is_correct": true,
+      "confidence": 1.0,
+      "reasoning": "The document contains passport information of individuals who are likely shareholders, managers, or directors of the company.",
+      "indicators_found": [
+        "Passport Number",
+        "Passport Issue Date",
+        "Passport Expiry Date"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.42,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "MOL LIST.pdf",
+      "sub_category": "UBO / Shareholders Documents",
+      "is_correct": true,
+      "confidence": 0.9,
+      "reasoning": "The document contains detailed information about the company's shareholders, including their names, job titles, nationalities, passport numbers, and contact details. This aligns with the UBO / Shareholders Documents sub-category.",
+      "indicators_found": [
+        "Shareholders' names",
+        "Nationalities",
+        "Passport numbers"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 2.46,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "MOL LIST.pdf",
+      "sub_category": "Proof of Address",
+      "is_correct": false,
+      "confidence": 0.4,
+      "reasoning": "The document provided is not a Proof of Address document. It appears to be an employee report listing employee details such as names, job titles, passport numbers, etc. It does not contain any address information that would qualify it as a Proof of Address document.",
+      "indicators_found": [
+        "Employee names",
+        "Job titles",
+        "Passport numbers",
+        "Phone numbers",
+        "Email addresses"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 2.14,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "MOL LIST.pdf",
+      "sub_category": "Declaration Letter",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The document provided does not match the sub-category 'Declaration Letter' under the main category 'KYC Documents'. The content is related to employee details and does not contain typical elements of a declaration letter.",
+      "indicators_found": [
+        "Employee details such as names, job titles, passport numbers, contact information, and employment statuses."
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 2.16,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "MOL LIST.pdf",
+      "sub_category": "Company Ownership Structure Chart",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The document provided is a list of employees with their details such as names, job titles, passport numbers, etc. It does not match the sub-category 'Company Ownership Structure Chart'.",
+      "indicators_found": [
+        "List of employee names",
+        "Job titles",
+        "Passport numbers"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.78,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "MOL LIST.pdf",
+      "sub_category": "Labour Card of the insured Person / Principal",
+      "is_correct": true,
+      "confidence": 0.85,
+      "reasoning": "The document provided contains employee information such as names, job titles, passport details, and contact information. It does not specifically match the sub-category 'Labour Card of the insured Person / Principal'.",
+      "indicators_found": [
+        "Employee names",
+        "Job titles",
+        "Passport details",
+        "Contact information"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.47,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "MOL LIST.pdf",
+      "sub_category": "Sponsor documents (Spouse / or Parents only - Passport, Visa, and Emirates ID)",
+      "is_correct": true,
+      "confidence": 1.0,
+      "reasoning": "The document contains passport numbers, issue dates, expiry dates, and Emirates ID numbers of employees, which are typically found in Sponsor documents for Spouse/Parents.",
+      "indicators_found": [
+        "Passport Number",
+        "Passport Issue Date",
+        "Passport Expiry Date",
+        "Emirates ID"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.43,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "TL.pdf",
+      "sub_category": "Trade License copy including Partners page",
+      "is_correct": true,
+      "confidence": 0.9,
+      "reasoning": "The document contains details of a Trade License issued by the Government of Dubai, including License Number, Registration Number, Licensee information, Operating Name, Legal Status, Country of Origin, Issue Date, Expiry Date, and Manager Name. It matches the sub-category 'Trade License copy including Partners page' as it includes relevant business license information.",
+      "indicators_found": [
+        "License Number",
+        "Registration Number",
+        "Licensee information",
+        "Operating Name",
+        "Legal Status",
+        "Country of Origin",
+        "Issue Date",
+        "Expiry Date",
+        "Manager Name"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 2.97,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "TL.pdf",
+      "sub_category": "VAT Certificate",
+      "is_correct": true,
+      "confidence": 0.9,
+      "reasoning": "The document contains key indicators such as 'VAT Certificate' section, 'Registration Number', 'Issue Date', 'Expiry Date', and 'Company Contact Details'.",
+      "indicators_found": [
+        "VAT Certificate section",
+        "Registration Number",
+        "Issue Date",
+        "Expiry Date",
+        "Company Contact Details"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 2.04,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "TL.pdf",
+      "sub_category": "Establishment Card",
+      "is_correct": true,
+      "confidence": 0.9,
+      "reasoning": "The document contains key indicators such as License Number, Registration Number, Operating Name, Legal Status, Country of Origin, Issue Date, Expiry Date, and Manager Name which are typically found in an Establishment Card.",
+      "indicators_found": [
+        "License Number",
+        "Registration Number",
+        "Operating Name",
+        "Legal Status",
+        "Country of Origin",
+        "Issue Date",
+        "Expiry Date",
+        "Manager Name"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.54,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "TL.pdf",
+      "sub_category": "KYC Form",
+      "is_correct": true,
+      "confidence": 0.9,
+      "reasoning": "The document contains detailed information about the company, including registration number, licensee details, operating name, legal status, country of origin, issue date, expiry date, manager name, and company contact details. It aligns with the format and content typically found in a KYC Form.",
+      "indicators_found": [
+        "Company details",
+        "Registration number",
+        "Issue date",
+        "Expiry date",
+        "Manager name",
+        "Contact details"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 2.35,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "TL.pdf",
+      "sub_category": "Certificate of Incumbency / Company Extract",
+      "is_correct": true,
+      "confidence": 1.0,
+      "reasoning": "The document contains key indicators such as License Number, Registration Number, Legal Status, Country of Origin, Issue Date, Expiry Date, and Company Contact Details which are typically found in a Certificate of Incumbency / Company Extract document.",
+      "indicators_found": [
+        "License Number",
+        "Registration Number",
+        "Legal Status",
+        "Country of Origin",
+        "Issue Date",
+        "Expiry Date",
+        "Company Contact Details"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 2.32,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "TL.pdf",
+      "sub_category": "Memorandum of Association / Article of Association",
+      "is_correct": true,
+      "confidence": 1.0,
+      "reasoning": "The document contains key indicators such as License Number, Registration Number, Licensee details, Legal Status, Country of Origin, Issue Date, and Expiry Date which are typically found in a Memorandum of Association / Article of Association document.",
+      "indicators_found": [
+        "License Number",
+        "Registration Number",
+        "Licensee details",
+        "Legal Status",
+        "Country of Origin",
+        "Issue Date",
+        "Expiry Date"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 2.5,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "TL.pdf",
+      "sub_category": "Power of Attorney",
+      "is_correct": true,
+      "confidence": 0.9,
+      "reasoning": "The document contains information related to a Power of Attorney, including details about the Licensee, Operating Name, Legal Status, Issue Date, and Expiry Date.",
+      "indicators_found": [
+        "Licensee information",
+        "Operating Name",
+        "Legal Status",
+        "Issue Date",
+        "Expiry Date"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 2.03,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "TL.pdf",
+      "sub_category": "Shareholders, Managers and Directors Passport, Visa, and Emirates ID copies",
+      "is_correct": true,
+      "confidence": 0.85,
+      "reasoning": "The document provided is a Service Licence for a company in Dubai and does not contain any Passport, Visa, or Emirates ID copies of Shareholders, Managers, or Directors.",
+      "indicators_found": [],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.23,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "TL.pdf",
+      "sub_category": "UBO / Shareholders Documents",
+      "is_correct": true,
+      "confidence": 0.9,
+      "reasoning": "The document contains detailed information about the company, including License Number, Registration Number, Operating Name, Legal Status, Country of Origin, Manager Name, and Company Contact Details. These are key indicators typically found in UBO / Shareholders Documents.",
+      "indicators_found": [
+        "License Number",
+        "Registration Number",
+        "Operating Name",
+        "Legal Status",
+        "Country of Origin",
+        "Manager Name",
+        "Company Contact Details"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 2.21,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "TL.pdf",
+      "sub_category": "Proof of Address",
+      "is_correct": true,
+      "confidence": 0.9,
+      "reasoning": "The document contains the address details of the company located in Dubai, UAE, which serves as proof of address.",
+      "indicators_found": [
+        "Company address in Dubai, UAE"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.13,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "TL.pdf",
+      "sub_category": "Declaration Letter",
+      "is_correct": true,
+      "confidence": 0.9,
+      "reasoning": "The document contains key indicators such as 'Declaration Letter' title, company details, license details, and contact information.",
+      "indicators_found": [
+        "Declaration Letter title",
+        "Company details",
+        "License details",
+        "Contact information"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 2.04,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "TL.pdf",
+      "sub_category": "Company Ownership Structure Chart",
+      "is_correct": true,
+      "confidence": 0.85,
+      "reasoning": "The document provided is a Service Licence for a company in Dubai and contains information related to the company's registration, license details, and contact information. It does not specifically match the sub-category 'Company Ownership Structure Chart'.",
+      "indicators_found": [
+        "Service Licence details",
+        "Company registration information",
+        "License details",
+        "Contact information"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.44,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "TL.pdf",
+      "sub_category": "Labour Card of the insured Person / Principal",
+      "is_correct": true,
+      "confidence": 0.85,
+      "reasoning": "The document provided is a Service Licence for a company in Dubai, not a Labour Card of an insured person or principal.",
+      "indicators_found": [
+        "Company name, License number, Operating name, Legal status, Country of origin, Issue date, Expiry date, Manager name, Contact details"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.63,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "TL.pdf",
+      "sub_category": "Sponsor documents (Spouse / or Parents only - Passport, Visa, and Emirates ID)",
+      "is_correct": true,
+      "confidence": 0.85,
+      "reasoning": "The document provided is a Service Licence for a company in Dubai and does not contain any information related to a spouse or parents' passport, visa, or Emirates ID.",
+      "indicators_found": [],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.22,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "Tenancy Contract 2026.pdf",
+      "sub_category": "Trade License copy including Partners page",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "Could not extract text from document or document is empty",
+      "indicators_found": [],
+      "verification_method": "error",
+      "pages_scanned": 0,
+      "time_taken_seconds": 12.68,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "Tenancy Contract 2026.pdf",
+      "sub_category": "VAT Certificate",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "Could not extract text from document or document is empty",
+      "indicators_found": [],
+      "verification_method": "error",
+      "pages_scanned": 0,
+      "time_taken_seconds": 9.91,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "Tenancy Contract 2026.pdf",
+      "sub_category": "Establishment Card",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "Could not extract text from document or document is empty",
+      "indicators_found": [],
+      "verification_method": "error",
+      "pages_scanned": 0,
+      "time_taken_seconds": 9.93,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "Tenancy Contract 2026.pdf",
+      "sub_category": "KYC Form",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "Could not extract text from document or document is empty",
+      "indicators_found": [],
+      "verification_method": "error",
+      "pages_scanned": 0,
+      "time_taken_seconds": 7.98,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "Tenancy Contract 2026.pdf",
+      "sub_category": "Certificate of Incumbency / Company Extract",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "Could not extract text from document or document is empty",
+      "indicators_found": [],
+      "verification_method": "error",
+      "pages_scanned": 0,
+      "time_taken_seconds": 18.14,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "Tenancy Contract 2026.pdf",
+      "sub_category": "Memorandum of Association / Article of Association",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "Could not extract text from document or document is empty",
+      "indicators_found": [],
+      "verification_method": "error",
+      "pages_scanned": 0,
+      "time_taken_seconds": 8.04,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "Tenancy Contract 2026.pdf",
+      "sub_category": "Power of Attorney",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "Could not extract text from document or document is empty",
+      "indicators_found": [],
+      "verification_method": "error",
+      "pages_scanned": 0,
+      "time_taken_seconds": 14.18,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "Tenancy Contract 2026.pdf",
+      "sub_category": "Shareholders, Managers and Directors Passport, Visa, and Emirates ID copies",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "Could not extract text from document or document is empty",
+      "indicators_found": [],
+      "verification_method": "error",
+      "pages_scanned": 0,
+      "time_taken_seconds": 12.09,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "Tenancy Contract 2026.pdf",
+      "sub_category": "UBO / Shareholders Documents",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "Could not extract text from document or document is empty",
+      "indicators_found": [],
+      "verification_method": "error",
+      "pages_scanned": 0,
+      "time_taken_seconds": 6.9,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "Tenancy Contract 2026.pdf",
+      "sub_category": "Proof of Address",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "Could not extract text from document or document is empty",
+      "indicators_found": [],
+      "verification_method": "error",
+      "pages_scanned": 0,
+      "time_taken_seconds": 11.97,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "Tenancy Contract 2026.pdf",
+      "sub_category": "Declaration Letter",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "Could not extract text from document or document is empty",
+      "indicators_found": [],
+      "verification_method": "error",
+      "pages_scanned": 0,
+      "time_taken_seconds": 22.57,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "Tenancy Contract 2026.pdf",
+      "sub_category": "Company Ownership Structure Chart",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "Could not extract text from document or document is empty",
+      "indicators_found": [],
+      "verification_method": "error",
+      "pages_scanned": 0,
+      "time_taken_seconds": 17.66,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "Tenancy Contract 2026.pdf",
+      "sub_category": "Labour Card of the insured Person / Principal",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "Could not extract text from document or document is empty",
+      "indicators_found": [],
+      "verification_method": "error",
+      "pages_scanned": 0,
+      "time_taken_seconds": 12.68,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "Tenancy Contract 2026.pdf",
+      "sub_category": "Sponsor documents (Spouse / or Parents only - Passport, Visa, and Emirates ID)",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "Could not extract text from document or document is empty",
+      "indicators_found": [],
+      "verification_method": "error",
+      "pages_scanned": 0,
+      "time_taken_seconds": 9.22,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "VAT.pdf",
+      "sub_category": "Trade License copy including Partners page",
+      "is_correct": true,
+      "confidence": 0.9,
+      "reasoning": "The document is a Trade License copy including Partners page as it contains details related to the entity's registration for Value Added Tax in the UAE, Tax Registration Number, Legal Name of Entity in Arabic and English, Registered Address, and Contact Number.",
+      "indicators_found": [
+        "Tax Registration Number",
+        "Legal Name of Entity",
+        "Registered Address",
+        "Contact Number"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 2.48,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "VAT.pdf",
+      "sub_category": "VAT Certificate",
+      "is_correct": true,
+      "confidence": 0.9,
+      "reasoning": "The document contains specific indicators such as 'Certificate of Registration for Value Added Tax in the United Arab Emirates', 'Tax Registration Number', and mentions 'VAT Certificate'.",
+      "indicators_found": [
+        "Certificate of Registration for Value Added Tax in the United Arab Emirates",
+        "Tax Registration Number",
+        "VAT Certificate"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.86,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "VAT.pdf",
+      "sub_category": "Establishment Card",
+      "is_correct": true,
+      "confidence": 0.9,
+      "reasoning": "The document is a Certificate of Registration for Value Added Tax in the United Arab Emirates, which typically includes details related to the establishment and registration for VAT. It mentions the Tax Registration Number, Legal Name of Entity, and Registered Address, which are key indicators found in an Establishment Card.",
+      "indicators_found": [
+        "Tax Registration Number",
+        "Legal Name of Entity",
+        "Registered Address"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.35,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "VAT.pdf",
+      "sub_category": "KYC Form",
+      "is_correct": true,
+      "confidence": 0.9,
+      "reasoning": "The document contains key indicators such as 'KYC Form' title, fields for Tax Registration Number, Legal Name of Entity, Registered Address, and Contact Number. It also includes a section for the list of main trade licenses and establishments.",
+      "indicators_found": [
+        "KYC Form title",
+        "Tax Registration Number field",
+        "Legal Name of Entity field",
+        "Registered Address and Contact Number section",
+        "List of main trade licenses and establishments section"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.97,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "VAT.pdf",
+      "sub_category": "Certificate of Incumbency / Company Extract",
+      "is_correct": true,
+      "confidence": 0.9,
+      "reasoning": "The document contains key indicators such as the legal name of the entity, tax registration number, certificate of registration for Value Added Tax in the UAE, and details related to the entity's registration for VAT.",
+      "indicators_found": [
+        "Legal Name of Entity",
+        "Tax Registration Number",
+        "Certificate of Registration for Value Added Tax in the UAE"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 2.26,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "VAT.pdf",
+      "sub_category": "Memorandum of Association / Article of Association",
+      "is_correct": true,
+      "confidence": 0.9,
+      "reasoning": "The document contains details related to the registration of a company for Value Added Tax in the UAE, including the legal name of the entity, tax registration number, and address. These are typical indicators found in a Memorandum of Association / Article of Association document.",
+      "indicators_found": [
+        "Legal Name of Entity",
+        "Tax Registration Number",
+        "Registered Address"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.46,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "VAT.pdf",
+      "sub_category": "Power of Attorney",
+      "is_correct": true,
+      "confidence": 0.85,
+      "reasoning": "The document provided is a Certificate of Registration for Value Added Tax in the United Arab Emirates, not a Power of Attorney. It does not contain any key indicators related to Power of Attorney.",
+      "indicators_found": [],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.3,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "VAT.pdf",
+      "sub_category": "Shareholders, Managers and Directors Passport, Visa, and Emirates ID copies",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The document provided is a Certificate of Registration for Value Added Tax in the United Arab Emirates, not a copy of Shareholders, Managers, and Directors Passport, Visa, and Emirates ID.",
+      "indicators_found": [
+        "Certificate of Registration for Value Added Tax text"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 2,
+      "time_taken_seconds": 2.57,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "VAT.pdf",
+      "sub_category": "UBO / Shareholders Documents",
+      "is_correct": true,
+      "confidence": 0.9,
+      "reasoning": "The document is a Certificate of Registration for Value Added Tax in the UAE, which includes details of the legal entity, tax registration number, and address. It is a document related to the entity's ownership and registration, making it a match for UBO / Shareholders Documents.",
+      "indicators_found": [
+        "Legal Name of Entity",
+        "Tax Registration Number"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.35,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "VAT.pdf",
+      "sub_category": "Proof of Address",
+      "is_correct": true,
+      "confidence": 0.9,
+      "reasoning": "The document contains the registered address of the entity, which is a key indicator of Proof of Address.",
+      "indicators_found": [
+        "Registered Address"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.05,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "VAT.pdf",
+      "sub_category": "Declaration Letter",
+      "is_correct": true,
+      "confidence": 0.9,
+      "reasoning": "The document contains key indicators such as 'Declaration Letter', 'Date of Issue', 'Version Number', 'Certificate of Registration for Value Added Tax in the United Arab Emirates', 'Tax Registration Number', and 'Legal Name of Entity'. These are common elements found in a Declaration Letter for KYC purposes.",
+      "indicators_found": [
+        "Declaration Letter",
+        "Date of Issue",
+        "Version Number",
+        "Certificate of Registration for Value Added Tax in the United Arab Emirates",
+        "Tax Registration Number",
+        "Legal Name of Entity"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.55,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "VAT.pdf",
+      "sub_category": "Company Ownership Structure Chart",
+      "is_correct": true,
+      "confidence": 0.85,
+      "reasoning": "The document provided is a Certificate of Registration for Value Added Tax in the United Arab Emirates, not a Company Ownership Structure Chart. The content does not contain key indicators of a Company Ownership Structure Chart such as detailed ownership breakdown or organizational hierarchy.",
+      "indicators_found": [
+        "Certificate of Registration for Value Added Tax content"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.33,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "VAT.pdf",
+      "sub_category": "Labour Card of the insured Person / Principal",
+      "is_correct": true,
+      "confidence": 0.85,
+      "reasoning": "The document provided is a Certificate of Registration for Value Added Tax in the United Arab Emirates, not a Labour Card of the insured Person / Principal. The content and context of the document do not align with the indicators for a Labour Card.",
+      "indicators_found": [
+        "Tax Registration Number",
+        "Legal Name of Entity",
+        "Registered Address and Contact Number"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 2.05,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "VAT.pdf",
+      "sub_category": "Sponsor documents (Spouse / or Parents only - Passport, Visa, and Emirates ID)",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The document provided is a Certificate of Registration for Value Added Tax in the United Arab Emirates, which does not match the sub-category 'Sponsor documents (Spouse / or Parents only - Passport, Visa, and Emirates ID)'",
+      "indicators_found": [
+        "Certificate of Registration for Value Added Tax"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 2,
+      "time_taken_seconds": 2.72,
+      "error": null
+    }
+  ]
+}

@@ -118,16 +118,40 @@ class TextractParser:
                 f"Please convert DOCX/XLSX files to PDF first."
             )
         
-        # For PDFs, validate they are compatible with Textract
+        # For PDFs, validate basic structure (but allow image-based PDFs since Textract can OCR them)
         if file_ext == '.pdf':
-            from app.utils.pdf_validator import validate_pdf_for_textract
-            is_valid, error_message = validate_pdf_for_textract(file_path)
-            if not is_valid:
-                raise ValueError(
-                    f"Invalid PDF file: {error_message}. "
-                    f"Please ensure the PDF is not password-protected, corrupted, or in an unsupported format. "
-                    f"Try re-saving the PDF as a standard PDF using Adobe Acrobat or Microsoft Print to PDF."
-                )
+            # Basic validation: check PDF header, encryption, and corruption
+            # Note: We allow image-based PDFs because Textract can process them via OCR
+            try:
+                import fitz  # PyMuPDF
+                pdf_doc = fitz.open(file_path)
+                
+                if pdf_doc.is_encrypted:
+                    pdf_doc.close()
+                    raise ValueError(
+                        "PDF file is password-protected or encrypted. "
+                        "AWS Textract cannot process encrypted PDFs. "
+                        "Please remove password protection and try again."
+                    )
+                
+                if len(pdf_doc) == 0:
+                    pdf_doc.close()
+                    raise ValueError("PDF file has no pages")
+                
+                pdf_doc.close()
+            except ImportError:
+                # If PyMuPDF not available, do minimal validation
+                # Check PDF header and basic structure
+                with open(file_path, 'rb') as f:
+                    header = f.read(4)
+                    if not header.startswith(b'%PDF'):
+                        raise ValueError("File does not appear to be a valid PDF (missing PDF header)")
+            except Exception as e:
+                error_str = str(e)
+                if "encrypted" in error_str.lower() or "password" in error_str.lower():
+                    raise ValueError(error_str)
+                # For other errors, allow it - Textract might still be able to process it
+                print(f"DEBUG: PDF validation warning (but allowing): {error_str}")
         
         # Read file
         with open(file_path, 'rb') as document:

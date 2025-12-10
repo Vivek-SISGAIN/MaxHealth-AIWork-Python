@@ -1,0 +1,1328 @@
+{
+  "summary": {
+    "total_files": 6,
+    "total_tests": 36,
+    "successful_tests": 36,
+    "accurate_detections": 5,
+    "accuracy_rate": 13.88888888888889,
+    "total_time_seconds": 230.76999999999998,
+    "average_time_seconds": 6.410277777777777
+  },
+  "results_by_file": {
+    "Group Standard Questionnaire (2025) (1).pdf": {
+      "best_match": {
+        "success": true,
+        "filename": "Group Standard Questionnaire (2025) (1).pdf",
+        "sub_category": "Standard Questionnaire",
+        "is_correct": true,
+        "confidence": 100.0,
+        "reasoning": "The document provided is a Standard Questionnaire as it contains questions about health, medical history, and insurance needs in a form-style questionnaire format. It specifically asks about employee medical history and conditions, which align with the characteristics of a Standard Questionnaire.",
+        "indicators_found": [
+          "Questions about health, medical history, or insurance needs",
+          "Form-style questions with answer fields",
+          "Questionnaire format"
+        ],
+        "verification_method": "llm_incremental",
+        "pages_scanned": 1,
+        "time_taken_seconds": 2.13,
+        "error": null
+      },
+      "all_results": [
+        {
+          "success": true,
+          "filename": "Group Standard Questionnaire (2025) (1).pdf",
+          "sub_category": "Signed and Stamped Quote",
+          "is_correct": false,
+          "confidence": 30.0,
+          "reasoning": "The provided document is a 'Group Standard Questionnaire' related to employee/member health declarations and not a 'Signed and Stamped Quote'. It does not contain insurance premium quotes/pricing information, signatures, or stamps as required for a 'Signed and Stamped Quote'. The content is focused on health-related questions and not on pricing, coverage details, and terms typically found in a quote document.",
+          "indicators_found": [
+            "Group Standard Questionnaire",
+            "Health-related questions",
+            "No insurance pricing information",
+            "No signatures or stamps"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 3.33,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "Group Standard Questionnaire (2025) (1).pdf",
+          "sub_category": "Signed and Stamped Table of Benefits",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The provided document is a Group Standard Questionnaire related to employee/member health history and medical conditions. It does not match the criteria of a 'Signed and Stamped Table of Benefits'. The document does not contain a detailed list of medical benefits, coverage limits, benefit categories, deductibles, or co-payments. Therefore, it does not meet the strict requirements for a 'Signed and Stamped Table of Benefits'.",
+          "indicators_found": [
+            "Group Standard Questionnaire",
+            "Employee health history questions"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.59,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "Group Standard Questionnaire (2025) (1).pdf",
+          "sub_category": "Medical Application Form",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The provided document is a 'Standard Questionnaire' and not a 'Medical Application Form'. It contains questions about employee medical history and conditions, which are part of a questionnaire, not an application form.",
+          "indicators_found": [
+            "Standard Questionnaire",
+            "Questions about employee medical history and conditions"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.48,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "Group Standard Questionnaire (2025) (1).pdf",
+          "sub_category": "Standard Questionnaire",
+          "is_correct": true,
+          "confidence": 100.0,
+          "reasoning": "The document provided is a Standard Questionnaire as it contains questions about health, medical history, and insurance needs in a form-style questionnaire format. It specifically asks about employee medical history and conditions, which align with the characteristics of a Standard Questionnaire.",
+          "indicators_found": [
+            "Questions about health, medical history, or insurance needs",
+            "Form-style questions with answer fields",
+            "Questionnaire format"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 2.13,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "Group Standard Questionnaire (2025) (1).pdf",
+          "sub_category": "Certificate of Continuity (COC) – for Abu Dhabi policy",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The provided document does not match the sub-category 'Certificate of Continuity (COC) – for Abu Dhabi policy'. The document contains information related to a Group Standard Questionnaire, employee/member health declarations, and authorization. It lacks the specific indicators such as Abu Dhabi policy information, certificate format with continuity details, and insurance continuity typically found in a 'Certificate of Continuity (COC) – for Abu Dhabi policy'. Therefore, it does not meet the strict criteria for this sub-category.",
+          "indicators_found": [
+            "Group Standard Questionnaire",
+            "Employee/Member health declarations",
+            "Lacks Abu Dhabi policy information",
+            "Lacks certificate format with continuity details"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 2.78,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "Group Standard Questionnaire (2025) (1).pdf",
+          "sub_category": "Member Documents – if member wise, they need to upload (ei. Golden visa, Change status form / Birth Certificate)",
+          "is_correct": false,
+          "confidence": 30.0,
+          "reasoning": "The document provided is a Group Standard Questionnaire applicable to groups with 10 – 50 members. It contains questions related to employee/member health history and does not match the sub-category 'Member Documents – if member wise, they need to upload (ei. Golden visa, Change status form / Birth Certificate)'. Therefore, it does not meet the criteria for the specified document type.",
+          "indicators_found": [
+            "Group Standard Questionnaire",
+            "Employee/Member health questions"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.94,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "Group Standard Questionnaire (2025) (1).pdf",
+          "sub_category": "LSB declaration",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The provided document does not match the sub-category 'LSB declaration'. It contains content related to a Group Standard Questionnaire, employee/member health information, and declaration and authorization sections. There are no specific indicators of an LSB declaration such as Letter of Substitution information or declaration format.",
+          "indicators_found": [
+            "Group Standard Questionnaire",
+            "Employee/Member health information",
+            "Declaration and Authorization"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.34,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "Group Standard Questionnaire (2025) (1).pdf",
+          "sub_category": "MOL list / Employee list",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The document provided is a 'Group Standard Questionnaire' related to medical information and declarations. It does not match the criteria for an MOL list / Employee list which should contain employee details, job titles, passport info, and be in PDF format. The content of the document is focused on medical history inquiries and does not align with the expected format of an MOL list / Employee list.",
+          "indicators_found": [
+            "Document content is related to medical history inquiries",
+            "Does not contain employee details, job titles, passport info"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.74,
+          "error": null
+        }
+      ]
+    },
+    "INCEPTION & ENDORSEMENT CENSUS LIST.xlsx": {
+      "best_match": null,
+      "all_results": [
+        {
+          "success": true,
+          "filename": "INCEPTION & ENDORSEMENT CENSUS LIST.xlsx",
+          "sub_category": "Census List",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The provided document does not match the sub-category 'Census List'. It appears to be a form or template for collecting personal and demographic information related to Emirates ID, Passport, Visa, and other details. However, it lacks the structured format typically found in a Census List, such as specific columns for Name, Emirates ID, Passport, Visa, DOB, etc. Additionally, the content does not resemble an Excel or CSV format as required for a Census List.",
+          "indicators_found": [
+            "Lacks structured format with specific columns",
+            "Content does not resemble Excel or CSV format"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 5,
+          "time_taken_seconds": 27.12,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "INCEPTION & ENDORSEMENT CENSUS LIST.xlsx",
+          "sub_category": "Ratesheet",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The provided document does not match the sub-category 'Ratesheet' as it contains information related to member details, application forms, and identification data. It lacks the key elements such as insurance rates, premiums, fee structures, or rate tables typically found in a Ratesheet. The content is focused on applicant information and not on pricing data.",
+          "indicators_found": [
+            "Member details",
+            "Application form content",
+            "Identification data"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 5,
+          "time_taken_seconds": 31.22,
+          "error": null
+        }
+      ]
+    },
+    "MOL LIST.pdf": {
+      "best_match": {
+        "success": true,
+        "filename": "MOL LIST.pdf",
+        "sub_category": "MOL list / Employee list",
+        "is_correct": true,
+        "confidence": 100.0,
+        "reasoning": "The document provided is an exact match for the sub-category 'MOL list / Employee list'. It contains a list of employees with details such as names, job titles, passport information, and other employee-related data in a PDF format. The content aligns perfectly with the defined criteria for an 'MOL list / Employee list'.",
+        "indicators_found": [
+          "List of employees with details",
+          "Employee information in list format",
+          "PDF format",
+          "Contains names, job titles, passport info"
+        ],
+        "verification_method": "llm_incremental",
+        "pages_scanned": 1,
+        "time_taken_seconds": 2.15,
+        "error": null
+      },
+      "all_results": [
+        {
+          "success": true,
+          "filename": "MOL LIST.pdf",
+          "sub_category": "Signed and Stamped Quote",
+          "is_correct": false,
+          "confidence": 30.0,
+          "reasoning": "The provided document does not match the sub-category 'Signed and Stamped Quote'. It contains employee details, job titles, contact information, and does not include insurance premium quotes/pricing information, signatures, or stamps as required for a 'Signed and Stamped Quote'.",
+          "indicators_found": [
+            "Employee details",
+            "Job titles",
+            "Contact information"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 2.65,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "MOL LIST.pdf",
+          "sub_category": "Signed and Stamped Table of Benefits",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The provided document does not match the sub-category 'Signed and Stamped Table of Benefits'. It contains employee details, contact information, and employment statuses, which are not indicative of a 'Table of Benefits' document. Additionally, there is no detailed list of medical benefits, coverage limits, deductibles, or co-payments as required for this sub-category.",
+          "indicators_found": [
+            "Employee details",
+            "Contact information",
+            "Employment statuses"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.34,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "MOL LIST.pdf",
+          "sub_category": "Medical Application Form",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The provided document is not a Medical Application Form. It is an employee report containing details of employees such as names, job titles, passport numbers, and contact information. It does not contain form fields for medical history, health conditions, or questions related to medical conditions and treatments as required for a Medical Application Form.",
+          "indicators_found": [
+            "Employee names",
+            "Job titles",
+            "Passport numbers",
+            "Contact information"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.94,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "MOL LIST.pdf",
+          "sub_category": "Standard Questionnaire",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The provided document does not match the sub-category 'Standard Questionnaire'. It contains employee details, job titles, contact information, and does not follow the format of a questionnaire with form-style questions and answer fields. It is more of an employee list or report rather than a standard questionnaire.",
+          "indicators_found": [
+            "Employee details",
+            "Job titles",
+            "Contact information"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 2.15,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "MOL LIST.pdf",
+          "sub_category": "Certificate of Continuity (COC) – for Abu Dhabi policy",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The provided document does not match the sub-category 'Certificate of Continuity (COC) – for Abu Dhabi policy'. The document contains employee details, such as names, job titles, passport numbers, and contact information, which are not indicative of a Certificate of Continuity document. Additionally, the document includes information about employees, their roles, and contact details, which are not related to insurance continuity specific to Abu Dhabi policy.",
+          "indicators_found": [
+            "Employee details like names, job titles, passport numbers, contact information"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 2.15,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "MOL LIST.pdf",
+          "sub_category": "Member Documents – if member wise, they need to upload (ei. Golden visa, Change status form / Birth Certificate)",
+          "is_correct": false,
+          "confidence": 30.0,
+          "reasoning": "The provided document does not match the sub-category 'Member Documents – if member wise, they need to upload (ei. Golden visa, Change status form / Birth Certificate)' as it contains employee details, such as names, job titles, passport numbers, and contact information. It is an employee list document, not a specific member document like a Golden visa, Change status form, or Birth Certificate.",
+          "indicators_found": [
+            "Employee details like names, job titles, passport numbers, and contact information"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 2.31,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "MOL LIST.pdf",
+          "sub_category": "LSB declaration",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The provided document does not match the sub-category 'LSB declaration'. It contains employee details, such as names, job titles, passport numbers, and contact information, which are not indicative of an LSB declaration. Additionally, the document includes information about employees, their positions, and contact details, which are not related to LSB declarations.",
+          "indicators_found": [
+            "Employee details like names, job titles, passport numbers, contact information"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 2.39,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "MOL LIST.pdf",
+          "sub_category": "MOL list / Employee list",
+          "is_correct": true,
+          "confidence": 100.0,
+          "reasoning": "The document provided is an exact match for the sub-category 'MOL list / Employee list'. It contains a list of employees with details such as names, job titles, passport information, and other employee-related data in a PDF format. The content aligns perfectly with the defined criteria for an 'MOL list / Employee list'.",
+          "indicators_found": [
+            "List of employees with details",
+            "Employee information in list format",
+            "PDF format",
+            "Contains names, job titles, passport info"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 2.15,
+          "error": null
+        }
+      ]
+    },
+    "Ratesheet.xlsx": {
+      "best_match": {
+        "success": true,
+        "filename": "Ratesheet.xlsx",
+        "sub_category": "Ratesheet",
+        "is_correct": true,
+        "confidence": 100.0,
+        "reasoning": "The document provided is a Ratesheet as it contains typical elements found in a Ratesheet such as rate information, fee allocation percentages, and specific data related to MaxHealth and Broker. The format is also in Excel format as required for a Ratesheet.",
+        "indicators_found": [
+          "Rate Sheet",
+          "Fee Allocation",
+          "MaxHealth",
+          "Broker",
+          "Excel format"
+        ],
+        "verification_method": "llm_incremental",
+        "pages_scanned": 1,
+        "time_taken_seconds": 1.68,
+        "error": null
+      },
+      "all_results": [
+        {
+          "success": true,
+          "filename": "Ratesheet.xlsx",
+          "sub_category": "Census List",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The provided document does not match the sub-category 'Census List'. It is a 'Rate Sheet' containing fee allocation details, percentages, and company names. The content does not include personal details of employees/members as required for a Census List.",
+          "indicators_found": [
+            "Rate Sheet",
+            "Fee Allocation",
+            "Company Names"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.27,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "Ratesheet.xlsx",
+          "sub_category": "Ratesheet",
+          "is_correct": true,
+          "confidence": 100.0,
+          "reasoning": "The document provided is a Ratesheet as it contains typical elements found in a Ratesheet such as rate information, fee allocation percentages, and specific data related to MaxHealth and Broker. The format is also in Excel format as required for a Ratesheet.",
+          "indicators_found": [
+            "Rate Sheet",
+            "Fee Allocation",
+            "MaxHealth",
+            "Broker",
+            "Excel format"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.68,
+          "error": null
+        }
+      ]
+    },
+    "SIGNED QUOTE.pdf": {
+      "best_match": {
+        "success": true,
+        "filename": "SIGNED QUOTE.pdf",
+        "sub_category": "Signed and Stamped Quote",
+        "is_correct": true,
+        "confidence": 100.0,
+        "reasoning": "The document provided is a Signed and Stamped Quote as it contains insurance premium pricing information, is signed and stamped, includes coverage details, and terms. It matches the exact definition of a Signed and Stamped Quote.",
+        "indicators_found": [
+          "Insurance premium pricing information",
+          "Signed and stamped",
+          "Coverage details and terms"
+        ],
+        "verification_method": "llm_incremental",
+        "pages_scanned": 2,
+        "time_taken_seconds": 2.65,
+        "error": null
+      },
+      "all_results": [
+        {
+          "success": true,
+          "filename": "SIGNED QUOTE.pdf",
+          "sub_category": "Signed and Stamped Quote",
+          "is_correct": true,
+          "confidence": 100.0,
+          "reasoning": "The document provided is a Signed and Stamped Quote as it contains insurance premium pricing information, is signed and stamped, includes coverage details, and terms. It matches the exact definition of a Signed and Stamped Quote.",
+          "indicators_found": [
+            "Insurance premium pricing information",
+            "Signed and stamped",
+            "Coverage details and terms"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 2,
+          "time_taken_seconds": 2.65,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "SIGNED QUOTE.pdf",
+          "sub_category": "Signed and Stamped Table of Benefits",
+          "is_correct": false,
+          "confidence": 30.0,
+          "reasoning": "The provided document is a 'Health Insurance Quotation Summary' and 'Health Insurance Quotation' which contains details about premiums, member information, and coverage summary. It does not match the sub-category 'Signed and Stamped Table of Benefits' as it lacks the required detailed list of medical benefits, coverage limits, and signatures/stamps.",
+          "indicators_found": [
+            "Document contains premium details",
+            "Document includes member information",
+            "Document lacks detailed medical benefits and coverage limits",
+            "Document does not have signatures or stamps"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 5,
+          "time_taken_seconds": 8.61,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "SIGNED QUOTE.pdf",
+          "sub_category": "Medical Application Form",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The provided document is a Health Insurance Quotation Summary and does not match the sub-category of 'Medical Application Form'. It contains information about insurance plans, premiums, member details, and coverage summaries, but lacks form fields for medical history, health conditions, or questions about medical treatments. Therefore, it does not meet the criteria of a 'Medical Application Form'.",
+          "indicators_found": [
+            "Health Insurance Quotation Summary",
+            "Insurance plans",
+            "Premium details",
+            "Member information",
+            "Coverage summaries"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 5,
+          "time_taken_seconds": 8.08,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "SIGNED QUOTE.pdf",
+          "sub_category": "Standard Questionnaire",
+          "is_correct": false,
+          "confidence": 30.0,
+          "reasoning": "The provided document is a 'Health Insurance Quotation Summary' and 'Health Insurance Quotation' which contains details about insurance premiums, member information, and coverage summary. It does not match the sub-category 'Standard Questionnaire' which typically consists of form-style questions about health, medical history, or insurance needs. The document does not follow the format of a questionnaire and is more focused on summarizing insurance details.",
+          "indicators_found": [
+            "Document contains insurance premium details",
+            "Document includes member information",
+            "Document provides coverage summary"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 5,
+          "time_taken_seconds": 11.87,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "SIGNED QUOTE.pdf",
+          "sub_category": "Certificate of Continuity (COC) – for Abu Dhabi policy",
+          "is_correct": false,
+          "confidence": 30.0,
+          "reasoning": "The provided document is a 'Health Insurance Quotation Summary' and does not match the sub-category 'Certificate of Continuity (COC) – for Abu Dhabi policy'. The document does not contain any continuity information specific to Abu Dhabi policies. It primarily focuses on health insurance details and quotations.",
+          "indicators_found": [
+            "Health Insurance Quotation Summary",
+            "No continuity information related to Abu Dhabi policy"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 5,
+          "time_taken_seconds": 7.97,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "SIGNED QUOTE.pdf",
+          "sub_category": "Member Documents – if member wise, they need to upload (ei. Golden visa, Change status form / Birth Certificate)",
+          "is_correct": false,
+          "confidence": 30.0,
+          "reasoning": "The document provided is a Health Insurance Quotation Summary and does not match the sub-category 'Member Documents – if member wise, they need to upload (ei. Golden visa, Change status form / Birth Certificate)'. It contains information related to health insurance premiums, coverage details, and member-specific information, which is not related to golden visa, change status form, or birth certificate.",
+          "indicators_found": [
+            "Health Insurance Quotation Summary",
+            "Health insurance premiums",
+            "Member-specific information"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 5,
+          "time_taken_seconds": 9.7,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "SIGNED QUOTE.pdf",
+          "sub_category": "LSB declaration",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The provided document does not match the sub-category 'LSB declaration'. It is a Health Insurance Quotation Summary document containing details about the insurance plan, premiums, member information, and coverage. There are no indicators of an LSB declaration such as LSB declaration text, Letter of substitution information, or Declaration format.",
+          "indicators_found": [
+            "Health Insurance Quotation Summary content"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 5,
+          "time_taken_seconds": 8.02,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "SIGNED QUOTE.pdf",
+          "sub_category": "MOL list / Employee list",
+          "is_correct": false,
+          "confidence": 30.0,
+          "reasoning": "The provided document is a Health Insurance Quotation Summary and does not match the sub-category of MOL list / Employee list. It contains information related to health insurance premiums, coverage details, and member information, which are not indicative of an MOL list or Employee list.",
+          "indicators_found": [
+            "Health Insurance Quotation Summary",
+            "Premium details",
+            "Member information"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 5,
+          "time_taken_seconds": 10.19,
+          "error": null
+        }
+      ]
+    },
+    "SIGNED TOB.pdf": {
+      "best_match": {
+        "success": true,
+        "filename": "SIGNED TOB.pdf",
+        "sub_category": "Signed and Stamped Table of Benefits",
+        "is_correct": true,
+        "confidence": 100.0,
+        "reasoning": "The document provided is an EXACT match for the sub-category 'Signed and Stamped Table of Benefits'. It contains a detailed list of medical benefits and coverage limits, is signed and stamped, includes benefit categories, limits, deductibles, and co-payments. The content aligns perfectly with the requirements for a Table of Benefits.",
+        "indicators_found": [
+          "Detailed list of medical benefits and coverage limits",
+          "Signed and stamped",
+          "Benefit categories, limits, deductibles, co-payments"
+        ],
+        "verification_method": "llm_incremental",
+        "pages_scanned": 1,
+        "time_taken_seconds": 1.67,
+        "error": null
+      },
+      "all_results": [
+        {
+          "success": true,
+          "filename": "SIGNED TOB.pdf",
+          "sub_category": "Signed and Stamped Quote",
+          "is_correct": false,
+          "confidence": 30.0,
+          "reasoning": "The provided document is a Table of Benefits which contains details about coverage, limits, deductibles, and claim settlement procedures. It does not match the criteria of a 'Signed and Stamped Quote' which requires insurance premium quotes/pricing information along with signatures and stamps. Therefore, it does not qualify as a 'Signed and Stamped Quote'.",
+          "indicators_found": [
+            "Document contains details about coverage, limits, deductibles, and claim settlement procedures"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 5,
+          "time_taken_seconds": 10.23,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "SIGNED TOB.pdf",
+          "sub_category": "Signed and Stamped Table of Benefits",
+          "is_correct": true,
+          "confidence": 100.0,
+          "reasoning": "The document provided is an EXACT match for the sub-category 'Signed and Stamped Table of Benefits'. It contains a detailed list of medical benefits and coverage limits, is signed and stamped, includes benefit categories, limits, deductibles, and co-payments. The content aligns perfectly with the requirements for a Table of Benefits.",
+          "indicators_found": [
+            "Detailed list of medical benefits and coverage limits",
+            "Signed and stamped",
+            "Benefit categories, limits, deductibles, co-payments"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 1,
+          "time_taken_seconds": 1.67,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "SIGNED TOB.pdf",
+          "sub_category": "Medical Application Form",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The provided document is a 'Table of Benefits' related to a medical insurance policy. It does not match the sub-category 'Medical Application Form' as it does not contain form fields for medical history, health conditions, or questions about medical conditions and treatments. It primarily focuses on coverage details, deductibles, co-payments, and claim settlement information.",
+          "indicators_found": [
+            "Document contains information on coverage limits, deductibles, co-payments, and claim settlement but lacks form fields for medical history and health conditions."
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 5,
+          "time_taken_seconds": 8.52,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "SIGNED TOB.pdf",
+          "sub_category": "Standard Questionnaire",
+          "is_correct": false,
+          "confidence": 30.0,
+          "reasoning": "The provided document is a 'Table of Benefits' which contains details about coverage, limits, deductibles, co-payments, and claim settlement procedures. It does not match the sub-category 'Standard Questionnaire' which typically consists of form-style questions about health, medical history, or insurance needs. The document does not have the format or content of a standard questionnaire.",
+          "indicators_found": [
+            "Table of Benefits format",
+            "Details about coverage, limits, deductibles, and claim settlement"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 5,
+          "time_taken_seconds": 8.87,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "SIGNED TOB.pdf",
+          "sub_category": "Certificate of Continuity (COC) – for Abu Dhabi policy",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The provided document is a Table of Benefits for a health insurance policy. It does not contain any specific indicators or information related to a 'Certificate of Continuity (COC) – for Abu Dhabi policy'. The document does not match the required criteria for a COC document.",
+          "indicators_found": [
+            "Table of Benefits",
+            "Health insurance policy information"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 5,
+          "time_taken_seconds": 10.26,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "SIGNED TOB.pdf",
+          "sub_category": "Member Documents – if member wise, they need to upload (ei. Golden visa, Change status form / Birth Certificate)",
+          "is_correct": false,
+          "confidence": 30.0,
+          "reasoning": "The document provided is a 'Table of Benefits' related to a health insurance policy. It does not contain any indicators of 'Member Documents – if member wise, they need to upload (ei. Golden visa, Change status form / Birth Certificate)'. The content is focused on medical coverage details and does not include individual member-specific documents like golden visa, change status form, or birth certificate.",
+          "indicators_found": [
+            "Table of Benefits",
+            "Health insurance policy details"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 5,
+          "time_taken_seconds": 8.1,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "SIGNED TOB.pdf",
+          "sub_category": "LSB declaration",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The provided document does not match the sub-category 'LSB declaration'. It is a 'Table of Benefits' document containing information about medical coverage, limits, deductibles, and claim settlement procedures. It lacks the specific content required for an LSB declaration.",
+          "indicators_found": [
+            "Table of Benefits",
+            "Medical coverage details",
+            "Deductibles",
+            "Claim settlement procedures"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 5,
+          "time_taken_seconds": 8.44,
+          "error": null
+        },
+        {
+          "success": true,
+          "filename": "SIGNED TOB.pdf",
+          "sub_category": "MOL list / Employee list",
+          "is_correct": false,
+          "confidence": 0.0,
+          "reasoning": "The provided document is a Table of Benefits related to a medical insurance policy. It does not match the sub-category 'MOL list / Employee list' which specifically requires a list of employees with details such as names, job titles, and passport info related to Ministry of Labour data. The document does not contain employee information in list format or MOL-related employee data. Therefore, it does not meet the criteria for an 'MOL list / Employee list'.",
+          "indicators_found": [
+            "Document contains medical insurance policy details, not employee information",
+            "No employee names, job titles, or passport info present"
+          ],
+          "verification_method": "llm_incremental",
+          "pages_scanned": 5,
+          "time_taken_seconds": 12.89,
+          "error": null
+        }
+      ]
+    }
+  },
+  "all_results": [
+    {
+      "success": true,
+      "filename": "Group Standard Questionnaire (2025) (1).pdf",
+      "sub_category": "Signed and Stamped Quote",
+      "is_correct": false,
+      "confidence": 30.0,
+      "reasoning": "The provided document is a 'Group Standard Questionnaire' related to employee/member health declarations and not a 'Signed and Stamped Quote'. It does not contain insurance premium quotes/pricing information, signatures, or stamps as required for a 'Signed and Stamped Quote'. The content is focused on health-related questions and not on pricing, coverage details, and terms typically found in a quote document.",
+      "indicators_found": [
+        "Group Standard Questionnaire",
+        "Health-related questions",
+        "No insurance pricing information",
+        "No signatures or stamps"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 3.33,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "Group Standard Questionnaire (2025) (1).pdf",
+      "sub_category": "Signed and Stamped Table of Benefits",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The provided document is a Group Standard Questionnaire related to employee/member health history and medical conditions. It does not match the criteria of a 'Signed and Stamped Table of Benefits'. The document does not contain a detailed list of medical benefits, coverage limits, benefit categories, deductibles, or co-payments. Therefore, it does not meet the strict requirements for a 'Signed and Stamped Table of Benefits'.",
+      "indicators_found": [
+        "Group Standard Questionnaire",
+        "Employee health history questions"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.59,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "Group Standard Questionnaire (2025) (1).pdf",
+      "sub_category": "Medical Application Form",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The provided document is a 'Standard Questionnaire' and not a 'Medical Application Form'. It contains questions about employee medical history and conditions, which are part of a questionnaire, not an application form.",
+      "indicators_found": [
+        "Standard Questionnaire",
+        "Questions about employee medical history and conditions"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.48,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "Group Standard Questionnaire (2025) (1).pdf",
+      "sub_category": "Standard Questionnaire",
+      "is_correct": true,
+      "confidence": 100.0,
+      "reasoning": "The document provided is a Standard Questionnaire as it contains questions about health, medical history, and insurance needs in a form-style questionnaire format. It specifically asks about employee medical history and conditions, which align with the characteristics of a Standard Questionnaire.",
+      "indicators_found": [
+        "Questions about health, medical history, or insurance needs",
+        "Form-style questions with answer fields",
+        "Questionnaire format"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 2.13,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "Group Standard Questionnaire (2025) (1).pdf",
+      "sub_category": "Certificate of Continuity (COC) – for Abu Dhabi policy",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The provided document does not match the sub-category 'Certificate of Continuity (COC) – for Abu Dhabi policy'. The document contains information related to a Group Standard Questionnaire, employee/member health declarations, and authorization. It lacks the specific indicators such as Abu Dhabi policy information, certificate format with continuity details, and insurance continuity typically found in a 'Certificate of Continuity (COC) – for Abu Dhabi policy'. Therefore, it does not meet the strict criteria for this sub-category.",
+      "indicators_found": [
+        "Group Standard Questionnaire",
+        "Employee/Member health declarations",
+        "Lacks Abu Dhabi policy information",
+        "Lacks certificate format with continuity details"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 2.78,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "Group Standard Questionnaire (2025) (1).pdf",
+      "sub_category": "Member Documents – if member wise, they need to upload (ei. Golden visa, Change status form / Birth Certificate)",
+      "is_correct": false,
+      "confidence": 30.0,
+      "reasoning": "The document provided is a Group Standard Questionnaire applicable to groups with 10 – 50 members. It contains questions related to employee/member health history and does not match the sub-category 'Member Documents – if member wise, they need to upload (ei. Golden visa, Change status form / Birth Certificate)'. Therefore, it does not meet the criteria for the specified document type.",
+      "indicators_found": [
+        "Group Standard Questionnaire",
+        "Employee/Member health questions"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.94,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "Group Standard Questionnaire (2025) (1).pdf",
+      "sub_category": "LSB declaration",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The provided document does not match the sub-category 'LSB declaration'. It contains content related to a Group Standard Questionnaire, employee/member health information, and declaration and authorization sections. There are no specific indicators of an LSB declaration such as Letter of Substitution information or declaration format.",
+      "indicators_found": [
+        "Group Standard Questionnaire",
+        "Employee/Member health information",
+        "Declaration and Authorization"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.34,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "Group Standard Questionnaire (2025) (1).pdf",
+      "sub_category": "MOL list / Employee list",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The document provided is a 'Group Standard Questionnaire' related to medical information and declarations. It does not match the criteria for an MOL list / Employee list which should contain employee details, job titles, passport info, and be in PDF format. The content of the document is focused on medical history inquiries and does not align with the expected format of an MOL list / Employee list.",
+      "indicators_found": [
+        "Document content is related to medical history inquiries",
+        "Does not contain employee details, job titles, passport info"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.74,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "INCEPTION & ENDORSEMENT CENSUS LIST.xlsx",
+      "sub_category": "Census List",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The provided document does not match the sub-category 'Census List'. It appears to be a form or template for collecting personal and demographic information related to Emirates ID, Passport, Visa, and other details. However, it lacks the structured format typically found in a Census List, such as specific columns for Name, Emirates ID, Passport, Visa, DOB, etc. Additionally, the content does not resemble an Excel or CSV format as required for a Census List.",
+      "indicators_found": [
+        "Lacks structured format with specific columns",
+        "Content does not resemble Excel or CSV format"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 5,
+      "time_taken_seconds": 27.12,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "INCEPTION & ENDORSEMENT CENSUS LIST.xlsx",
+      "sub_category": "Ratesheet",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The provided document does not match the sub-category 'Ratesheet' as it contains information related to member details, application forms, and identification data. It lacks the key elements such as insurance rates, premiums, fee structures, or rate tables typically found in a Ratesheet. The content is focused on applicant information and not on pricing data.",
+      "indicators_found": [
+        "Member details",
+        "Application form content",
+        "Identification data"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 5,
+      "time_taken_seconds": 31.22,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "MOL LIST.pdf",
+      "sub_category": "Signed and Stamped Quote",
+      "is_correct": false,
+      "confidence": 30.0,
+      "reasoning": "The provided document does not match the sub-category 'Signed and Stamped Quote'. It contains employee details, job titles, contact information, and does not include insurance premium quotes/pricing information, signatures, or stamps as required for a 'Signed and Stamped Quote'.",
+      "indicators_found": [
+        "Employee details",
+        "Job titles",
+        "Contact information"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 2.65,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "MOL LIST.pdf",
+      "sub_category": "Signed and Stamped Table of Benefits",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The provided document does not match the sub-category 'Signed and Stamped Table of Benefits'. It contains employee details, contact information, and employment statuses, which are not indicative of a 'Table of Benefits' document. Additionally, there is no detailed list of medical benefits, coverage limits, deductibles, or co-payments as required for this sub-category.",
+      "indicators_found": [
+        "Employee details",
+        "Contact information",
+        "Employment statuses"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.34,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "MOL LIST.pdf",
+      "sub_category": "Medical Application Form",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The provided document is not a Medical Application Form. It is an employee report containing details of employees such as names, job titles, passport numbers, and contact information. It does not contain form fields for medical history, health conditions, or questions related to medical conditions and treatments as required for a Medical Application Form.",
+      "indicators_found": [
+        "Employee names",
+        "Job titles",
+        "Passport numbers",
+        "Contact information"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.94,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "MOL LIST.pdf",
+      "sub_category": "Standard Questionnaire",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The provided document does not match the sub-category 'Standard Questionnaire'. It contains employee details, job titles, contact information, and does not follow the format of a questionnaire with form-style questions and answer fields. It is more of an employee list or report rather than a standard questionnaire.",
+      "indicators_found": [
+        "Employee details",
+        "Job titles",
+        "Contact information"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 2.15,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "MOL LIST.pdf",
+      "sub_category": "Certificate of Continuity (COC) – for Abu Dhabi policy",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The provided document does not match the sub-category 'Certificate of Continuity (COC) – for Abu Dhabi policy'. The document contains employee details, such as names, job titles, passport numbers, and contact information, which are not indicative of a Certificate of Continuity document. Additionally, the document includes information about employees, their roles, and contact details, which are not related to insurance continuity specific to Abu Dhabi policy.",
+      "indicators_found": [
+        "Employee details like names, job titles, passport numbers, contact information"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 2.15,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "MOL LIST.pdf",
+      "sub_category": "Member Documents – if member wise, they need to upload (ei. Golden visa, Change status form / Birth Certificate)",
+      "is_correct": false,
+      "confidence": 30.0,
+      "reasoning": "The provided document does not match the sub-category 'Member Documents – if member wise, they need to upload (ei. Golden visa, Change status form / Birth Certificate)' as it contains employee details, such as names, job titles, passport numbers, and contact information. It is an employee list document, not a specific member document like a Golden visa, Change status form, or Birth Certificate.",
+      "indicators_found": [
+        "Employee details like names, job titles, passport numbers, and contact information"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 2.31,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "MOL LIST.pdf",
+      "sub_category": "LSB declaration",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The provided document does not match the sub-category 'LSB declaration'. It contains employee details, such as names, job titles, passport numbers, and contact information, which are not indicative of an LSB declaration. Additionally, the document includes information about employees, their positions, and contact details, which are not related to LSB declarations.",
+      "indicators_found": [
+        "Employee details like names, job titles, passport numbers, contact information"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 2.39,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "MOL LIST.pdf",
+      "sub_category": "MOL list / Employee list",
+      "is_correct": true,
+      "confidence": 100.0,
+      "reasoning": "The document provided is an exact match for the sub-category 'MOL list / Employee list'. It contains a list of employees with details such as names, job titles, passport information, and other employee-related data in a PDF format. The content aligns perfectly with the defined criteria for an 'MOL list / Employee list'.",
+      "indicators_found": [
+        "List of employees with details",
+        "Employee information in list format",
+        "PDF format",
+        "Contains names, job titles, passport info"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 2.15,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "Ratesheet.xlsx",
+      "sub_category": "Census List",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The provided document does not match the sub-category 'Census List'. It is a 'Rate Sheet' containing fee allocation details, percentages, and company names. The content does not include personal details of employees/members as required for a Census List.",
+      "indicators_found": [
+        "Rate Sheet",
+        "Fee Allocation",
+        "Company Names"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.27,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "Ratesheet.xlsx",
+      "sub_category": "Ratesheet",
+      "is_correct": true,
+      "confidence": 100.0,
+      "reasoning": "The document provided is a Ratesheet as it contains typical elements found in a Ratesheet such as rate information, fee allocation percentages, and specific data related to MaxHealth and Broker. The format is also in Excel format as required for a Ratesheet.",
+      "indicators_found": [
+        "Rate Sheet",
+        "Fee Allocation",
+        "MaxHealth",
+        "Broker",
+        "Excel format"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.68,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "SIGNED QUOTE.pdf",
+      "sub_category": "Signed and Stamped Quote",
+      "is_correct": true,
+      "confidence": 100.0,
+      "reasoning": "The document provided is a Signed and Stamped Quote as it contains insurance premium pricing information, is signed and stamped, includes coverage details, and terms. It matches the exact definition of a Signed and Stamped Quote.",
+      "indicators_found": [
+        "Insurance premium pricing information",
+        "Signed and stamped",
+        "Coverage details and terms"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 2,
+      "time_taken_seconds": 2.65,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "SIGNED QUOTE.pdf",
+      "sub_category": "Signed and Stamped Table of Benefits",
+      "is_correct": false,
+      "confidence": 30.0,
+      "reasoning": "The provided document is a 'Health Insurance Quotation Summary' and 'Health Insurance Quotation' which contains details about premiums, member information, and coverage summary. It does not match the sub-category 'Signed and Stamped Table of Benefits' as it lacks the required detailed list of medical benefits, coverage limits, and signatures/stamps.",
+      "indicators_found": [
+        "Document contains premium details",
+        "Document includes member information",
+        "Document lacks detailed medical benefits and coverage limits",
+        "Document does not have signatures or stamps"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 5,
+      "time_taken_seconds": 8.61,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "SIGNED QUOTE.pdf",
+      "sub_category": "Medical Application Form",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The provided document is a Health Insurance Quotation Summary and does not match the sub-category of 'Medical Application Form'. It contains information about insurance plans, premiums, member details, and coverage summaries, but lacks form fields for medical history, health conditions, or questions about medical treatments. Therefore, it does not meet the criteria of a 'Medical Application Form'.",
+      "indicators_found": [
+        "Health Insurance Quotation Summary",
+        "Insurance plans",
+        "Premium details",
+        "Member information",
+        "Coverage summaries"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 5,
+      "time_taken_seconds": 8.08,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "SIGNED QUOTE.pdf",
+      "sub_category": "Standard Questionnaire",
+      "is_correct": false,
+      "confidence": 30.0,
+      "reasoning": "The provided document is a 'Health Insurance Quotation Summary' and 'Health Insurance Quotation' which contains details about insurance premiums, member information, and coverage summary. It does not match the sub-category 'Standard Questionnaire' which typically consists of form-style questions about health, medical history, or insurance needs. The document does not follow the format of a questionnaire and is more focused on summarizing insurance details.",
+      "indicators_found": [
+        "Document contains insurance premium details",
+        "Document includes member information",
+        "Document provides coverage summary"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 5,
+      "time_taken_seconds": 11.87,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "SIGNED QUOTE.pdf",
+      "sub_category": "Certificate of Continuity (COC) – for Abu Dhabi policy",
+      "is_correct": false,
+      "confidence": 30.0,
+      "reasoning": "The provided document is a 'Health Insurance Quotation Summary' and does not match the sub-category 'Certificate of Continuity (COC) – for Abu Dhabi policy'. The document does not contain any continuity information specific to Abu Dhabi policies. It primarily focuses on health insurance details and quotations.",
+      "indicators_found": [
+        "Health Insurance Quotation Summary",
+        "No continuity information related to Abu Dhabi policy"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 5,
+      "time_taken_seconds": 7.97,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "SIGNED QUOTE.pdf",
+      "sub_category": "Member Documents – if member wise, they need to upload (ei. Golden visa, Change status form / Birth Certificate)",
+      "is_correct": false,
+      "confidence": 30.0,
+      "reasoning": "The document provided is a Health Insurance Quotation Summary and does not match the sub-category 'Member Documents – if member wise, they need to upload (ei. Golden visa, Change status form / Birth Certificate)'. It contains information related to health insurance premiums, coverage details, and member-specific information, which is not related to golden visa, change status form, or birth certificate.",
+      "indicators_found": [
+        "Health Insurance Quotation Summary",
+        "Health insurance premiums",
+        "Member-specific information"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 5,
+      "time_taken_seconds": 9.7,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "SIGNED QUOTE.pdf",
+      "sub_category": "LSB declaration",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The provided document does not match the sub-category 'LSB declaration'. It is a Health Insurance Quotation Summary document containing details about the insurance plan, premiums, member information, and coverage. There are no indicators of an LSB declaration such as LSB declaration text, Letter of substitution information, or Declaration format.",
+      "indicators_found": [
+        "Health Insurance Quotation Summary content"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 5,
+      "time_taken_seconds": 8.02,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "SIGNED QUOTE.pdf",
+      "sub_category": "MOL list / Employee list",
+      "is_correct": false,
+      "confidence": 30.0,
+      "reasoning": "The provided document is a Health Insurance Quotation Summary and does not match the sub-category of MOL list / Employee list. It contains information related to health insurance premiums, coverage details, and member information, which are not indicative of an MOL list or Employee list.",
+      "indicators_found": [
+        "Health Insurance Quotation Summary",
+        "Premium details",
+        "Member information"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 5,
+      "time_taken_seconds": 10.19,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "SIGNED TOB.pdf",
+      "sub_category": "Signed and Stamped Quote",
+      "is_correct": false,
+      "confidence": 30.0,
+      "reasoning": "The provided document is a Table of Benefits which contains details about coverage, limits, deductibles, and claim settlement procedures. It does not match the criteria of a 'Signed and Stamped Quote' which requires insurance premium quotes/pricing information along with signatures and stamps. Therefore, it does not qualify as a 'Signed and Stamped Quote'.",
+      "indicators_found": [
+        "Document contains details about coverage, limits, deductibles, and claim settlement procedures"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 5,
+      "time_taken_seconds": 10.23,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "SIGNED TOB.pdf",
+      "sub_category": "Signed and Stamped Table of Benefits",
+      "is_correct": true,
+      "confidence": 100.0,
+      "reasoning": "The document provided is an EXACT match for the sub-category 'Signed and Stamped Table of Benefits'. It contains a detailed list of medical benefits and coverage limits, is signed and stamped, includes benefit categories, limits, deductibles, and co-payments. The content aligns perfectly with the requirements for a Table of Benefits.",
+      "indicators_found": [
+        "Detailed list of medical benefits and coverage limits",
+        "Signed and stamped",
+        "Benefit categories, limits, deductibles, co-payments"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 1,
+      "time_taken_seconds": 1.67,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "SIGNED TOB.pdf",
+      "sub_category": "Medical Application Form",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The provided document is a 'Table of Benefits' related to a medical insurance policy. It does not match the sub-category 'Medical Application Form' as it does not contain form fields for medical history, health conditions, or questions about medical conditions and treatments. It primarily focuses on coverage details, deductibles, co-payments, and claim settlement information.",
+      "indicators_found": [
+        "Document contains information on coverage limits, deductibles, co-payments, and claim settlement but lacks form fields for medical history and health conditions."
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 5,
+      "time_taken_seconds": 8.52,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "SIGNED TOB.pdf",
+      "sub_category": "Standard Questionnaire",
+      "is_correct": false,
+      "confidence": 30.0,
+      "reasoning": "The provided document is a 'Table of Benefits' which contains details about coverage, limits, deductibles, co-payments, and claim settlement procedures. It does not match the sub-category 'Standard Questionnaire' which typically consists of form-style questions about health, medical history, or insurance needs. The document does not have the format or content of a standard questionnaire.",
+      "indicators_found": [
+        "Table of Benefits format",
+        "Details about coverage, limits, deductibles, and claim settlement"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 5,
+      "time_taken_seconds": 8.87,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "SIGNED TOB.pdf",
+      "sub_category": "Certificate of Continuity (COC) – for Abu Dhabi policy",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The provided document is a Table of Benefits for a health insurance policy. It does not contain any specific indicators or information related to a 'Certificate of Continuity (COC) – for Abu Dhabi policy'. The document does not match the required criteria for a COC document.",
+      "indicators_found": [
+        "Table of Benefits",
+        "Health insurance policy information"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 5,
+      "time_taken_seconds": 10.26,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "SIGNED TOB.pdf",
+      "sub_category": "Member Documents – if member wise, they need to upload (ei. Golden visa, Change status form / Birth Certificate)",
+      "is_correct": false,
+      "confidence": 30.0,
+      "reasoning": "The document provided is a 'Table of Benefits' related to a health insurance policy. It does not contain any indicators of 'Member Documents – if member wise, they need to upload (ei. Golden visa, Change status form / Birth Certificate)'. The content is focused on medical coverage details and does not include individual member-specific documents like golden visa, change status form, or birth certificate.",
+      "indicators_found": [
+        "Table of Benefits",
+        "Health insurance policy details"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 5,
+      "time_taken_seconds": 8.1,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "SIGNED TOB.pdf",
+      "sub_category": "LSB declaration",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The provided document does not match the sub-category 'LSB declaration'. It is a 'Table of Benefits' document containing information about medical coverage, limits, deductibles, and claim settlement procedures. It lacks the specific content required for an LSB declaration.",
+      "indicators_found": [
+        "Table of Benefits",
+        "Medical coverage details",
+        "Deductibles",
+        "Claim settlement procedures"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 5,
+      "time_taken_seconds": 8.44,
+      "error": null
+    },
+    {
+      "success": true,
+      "filename": "SIGNED TOB.pdf",
+      "sub_category": "MOL list / Employee list",
+      "is_correct": false,
+      "confidence": 0.0,
+      "reasoning": "The provided document is a Table of Benefits related to a medical insurance policy. It does not match the sub-category 'MOL list / Employee list' which specifically requires a list of employees with details such as names, job titles, and passport info related to Ministry of Labour data. The document does not contain employee information in list format or MOL-related employee data. Therefore, it does not meet the criteria for an 'MOL list / Employee list'.",
+      "indicators_found": [
+        "Document contains medical insurance policy details, not employee information",
+        "No employee names, job titles, or passport info present"
+      ],
+      "verification_method": "llm_incremental",
+      "pages_scanned": 5,
+      "time_taken_seconds": 12.89,
+      "error": null
+    }
+  ]
+}
