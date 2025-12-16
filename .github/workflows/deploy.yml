@@ -37,6 +37,12 @@ jobs:
           host: ${{ secrets.SERVER_HOST }}
           username: ${{ secrets.SERVER_USERNAME }}
           key: ${{ secrets.SERVER_SSH_KEY }}
+          envs: |
+            SQL_SERVER_HOST=${{ secrets.SQL_SERVER_HOST }}
+            SQL_SERVER_DATABASE=${{ secrets.SQL_SERVER_DATABASE }}
+            SQL_SERVER_USERNAME=${{ secrets.SQL_SERVER_USERNAME }}
+            SQL_SERVER_PASSWORD=${{ secrets.SQL_SERVER_PASSWORD }}
+            SQL_SERVER_USE_WINDOWS_AUTH=${{ secrets.SQL_SERVER_USE_WINDOWS_AUTH || 'true' }}
           script: |
             cd /home/ubuntu/deployments
             # Debug: Print environment variables (without sensitive values)
@@ -137,10 +143,4 @@ jobs:
             sudo grep -q "SQL_SERVER_HOST" docker-compose.yml && echo "✓ SQL_SERVER_HOST found in docker-compose.yml" || echo "✗ ERROR: SQL_SERVER_HOST not found!"
             # Run deploy script
             bash deploy.sh
-          envs: |
-            SQL_SERVER_HOST=${{ secrets.SQL_SERVER_HOST }}
-            SQL_SERVER_DATABASE=${{ secrets.SQL_SERVER_DATABASE }}
-            SQL_SERVER_USERNAME=${{ secrets.SQL_SERVER_USERNAME }}
-            SQL_SERVER_PASSWORD=${{ secrets.SQL_SERVER_PASSWORD }}
-            SQL_SERVER_USE_WINDOWS_AUTH=${{ secrets.SQL_SERVER_USE_WINDOWS_AUTH || 'true' }}
 
