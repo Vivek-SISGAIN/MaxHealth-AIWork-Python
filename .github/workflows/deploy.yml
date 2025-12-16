@@ -39,5 +39,32 @@ jobs:
           key: ${{ secrets.SERVER_SSH_KEY }}
           script: |
             cd /home/ubuntu/deployments
+            # Ensure docker-compose.yml reads from .env file
+            python3 << 'PYEOF'
+            import yaml
+            import sys
+            
+            try:
+                with open('docker-compose.yml', 'r') as f:
+                    compose = yaml.safe_load(f)
+                
+                if 'services' in compose:
+                    for service_name, service_config in compose['services'].items():
+                        if 'maxhealth-ai' in service_name.lower() or service_name == 'maxhealth-ai':
+                            # Add env_file if not present (to read from existing .env file)
+                            if 'env_file' not in service_config:
+                                service_config['env_file'] = ['.env']
+                                print(f"Added env_file to {service_name}")
+                            else:
+                                print(f"{service_name} already has env_file configured")
+                            break
+                
+                with open('docker-compose.yml', 'w') as f:
+                    yaml.dump(compose, f, default_flow_style=False, sort_keys=False, allow_unicode=True)
+                print("Updated docker-compose.yml successfully")
+            except Exception as e:
+                print(f"Error updating docker-compose.yml: {e}", file=sys.stderr)
+                sys.exit(1)
+            PYEOF
             bash deploy.sh
 
