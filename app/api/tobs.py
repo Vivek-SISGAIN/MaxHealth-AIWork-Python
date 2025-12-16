@@ -12,6 +12,12 @@ from app.utils.company_detector import CompanyDetector
 from app.utils.aws_textract import TextractParser
 from app.utils.pdf_validator import validate_pdf_for_textract
 from app.models.tob import TOBStatus as TOBStatusEnum
+from app.services.policy_holder_type_service import PolicyHolderTypeService
+from app.services.product_service import ProductService
+from app.services.network_mapping_service import NetworkMappingService
+from app.services.network_tier_mapping_service import NetworkTierMappingService
+from app.models.product import HealthInsurancePlan, HealthInsurancePlanNetwork
+from datetime import date, datetime
 import tempfile
 import os
 import json
@@ -19,6 +25,7 @@ import base64
 import io
 import httpx
 import re
+import asyncio
 
 router = APIRouter()
 
@@ -51,6 +58,7 @@ class TOBFileData(BaseModel):
     preview: Optional[str] = None  # blob URL or base64 data URL (data:application/pdf;base64,...) or HTTP/HTTPS URL
     category: str  # Category: A, B, C, etc.
     base64_data: Optional[str] = None  # Base64 encoded file content (alternative to preview)
+    location: Optional[str] = Field(None, description="Location for plan recommendation: 'Dubai' for DHA plans, 'Abu Dhabi' for DOH plans")
 
 
 class ScanAndRecommendNetworkJSONRequest(BaseModel):
@@ -303,8 +311,8 @@ async def _process_file_for_network_recommendation(file: UploadFile, db: Session
                 first_page_text = pdf_doc[0].get_text()
                 pdf_doc.close()
                 
-                # Use LLM to detect product from text
-                llm_product_result = _detect_product_with_llm(first_page_text)
+                # Use LLM to detect product from text (run in thread pool to avoid blocking)
+                llm_product_result = await asyncio.to_thread(_detect_product_with_llm, first_page_text)
                 if llm_product_result:
                     print(f"DEBUG: LLM detected product: {llm_product_result}")
                     return NetworkRecommendationResponse(
@@ -618,6 +626,8 @@ class NetworkDetectionResponse(BaseModel):
     product: str
     allowed_networks: List[str]
     reason: str
+    insurer: Optional[str] = None  # Insurer name (matched to database or "NOT AVAILABLE")
+    insurer_id: Optional[int] = None  # Insurer ID from database (null if not matched)
 
 
 class NetworkDetectionWrapperResponse(BaseModel):
@@ -638,6 +648,13 @@ class CombinedTOBAnalysisResponse(BaseModel):
     company_name: Optional[str] = None  # Detected company name from logo (if found)
     detected_type: str  # Type detected (company/individual/unknown)
     detected_from: Optional[str] = None  # "logo" if detected from logo, null if no logo detected
+    insurer: Optional[str] = None  # Insurer name from TOB (matched to database or "NOT AVAILABLE")
+    insurer_id: Optional[int] = None  # Insurer ID from database (null if not matched)
+    policy_holder_type: Optional[str] = None  # Policy holder type (Individual, Micro Group, SME Group, etc.)
+    target_group_category: Optional[int] = None  # TargetGroupCategory (0, 1, 4, 5, 6, 7)
+    policy_holder_type_id: Optional[int] = None  # Policy holder type ID (same as target_group_category)
+    policy_holder_type_confidence: Optional[str] = None  # Confidence level (high, medium, low)
+    policy_holder_type_reason: Optional[str] = None  # Explanation for policy holder type suggestion
 
 
 class CombinedTOBAnalysisWrapperResponse(BaseModel):
@@ -648,15 +665,15 @@ class CombinedTOBAnalysisWithCategoryResponse(CombinedTOBAnalysisResponse):
     """Response model for combined TOB analysis with category"""
     category: str  # Category: A, B, C, etc.
     filename: str  # Original filename
+    plan_recommendation: Optional[Dict[str, Any]] = None  # Plan recommendation for this category (if available)
 
 class MultipleTOBAnalysisResponse(BaseModel):
     """Response model for multiple TOB analysis results"""
-    results: List[CombinedTOBAnalysisWithCategoryResponse]  # Results for each TOB file
-    results_by_category: Dict[str, CombinedTOBAnalysisWithCategoryResponse]  # Results organized by category (A, B, C, etc.)
+    data: List[CombinedTOBAnalysisWithCategoryResponse]  # Results for each TOB file
 
 class MultipleTOBAnalysisWrapperResponse(BaseModel):
-    """Wrapper response model for multiple TOB analysis with data key"""
-    data: MultipleTOBAnalysisResponse
+    """Wrapper response model for multiple TOB analysis with results key"""
+    results: MultipleTOBAnalysisResponse  # Results for each TOB file
 
 
 def _extract_text_from_first_two_pages(file_path: str) -> str:
@@ -699,10 +716,111 @@ def _extract_text_from_first_two_pages(file_path: str) -> str:
         )
 
 
+def _match_insurer_name(sql_server_db: Session, extracted_insurer_name: Optional[str]) -> Dict[str, Any]:
+    """
+    Match extracted insurer name to database insurers
+    
+    Returns:
+        Dict with 'insurer' (name), 'insurer_id' (ID)
+        If no match found, returns 'OTHER / NOT AVAILABLE' insurer (ID: 5)
+    """
+    if not extracted_insurer_name:
+        return {"insurer": None, "insurer_id": None}
+    
+    from sqlalchemy import text
+    
+    # Map product/brand names to actual insurer names
+    # SmartCare is a Cigna product, so map it to CIGNA
+    insurer_name_mapping = {
+        "smartcare": "CIGNA",
+        "smart care": "CIGNA",
+        "cigna smartcare": "CIGNA",
+        "cigna smart care": "CIGNA",
+    }
+    
+    # Check if extracted name matches any mapped product names
+    extracted_lower = extracted_insurer_name.strip().lower()
+    if extracted_lower in insurer_name_mapping:
+        mapped_insurer = insurer_name_mapping[extracted_lower]
+        print(f"DEBUG: Mapped '{extracted_insurer_name}' to insurer '{mapped_insurer}'")
+        # Now match the mapped insurer name
+        query_mapped = text("""
+            SELECT ID, InsurerName
+            FROM dbo.Insurers
+            WHERE IsArchived = 0
+              AND UPPER(InsurerName) = :insurer_name
+        """)
+        result_mapped = sql_server_db.execute(query_mapped, {"insurer_name": mapped_insurer.upper()})
+        match_mapped = result_mapped.fetchone()
+        if match_mapped:
+            return {"insurer": match_mapped[1], "insurer_id": match_mapped[0]}
+    
+    # Normalize the extracted name for matching
+    normalized_extracted = extracted_insurer_name.strip().upper()
+    
+    # Try exact match first (case-insensitive)
+    query = text("""
+        SELECT ID, InsurerName
+        FROM dbo.Insurers
+        WHERE IsArchived = 0
+          AND UPPER(InsurerName) = :insurer_name
+    """)
+    
+    result = sql_server_db.execute(query, {"insurer_name": normalized_extracted})
+    match = result.fetchone()
+    
+    if match:
+        return {"insurer": match[1], "insurer_id": match[0]}
+    
+    # Try partial match (contains)
+    query_partial = text("""
+        SELECT ID, InsurerName
+        FROM dbo.Insurers
+        WHERE IsArchived = 0
+          AND UPPER(InsurerName) LIKE :insurer_name
+    """)
+    
+    result_partial = sql_server_db.execute(query_partial, {"insurer_name": f"%{normalized_extracted}%"})
+    match_partial = result_partial.fetchone()
+    
+    if match_partial:
+        return {"insurer": match_partial[1], "insurer_id": match_partial[0]}
+    
+    # Try reverse partial match (extracted name contains insurer name)
+    query_reverse = text("""
+        SELECT ID, InsurerName
+        FROM dbo.Insurers
+        WHERE IsArchived = 0
+          AND :insurer_name LIKE '%' + UPPER(InsurerName) + '%'
+    """)
+    
+    result_reverse = sql_server_db.execute(query_reverse, {"insurer_name": normalized_extracted})
+    match_reverse = result_reverse.fetchone()
+    
+    if match_reverse:
+        return {"insurer": match_reverse[1], "insurer_id": match_reverse[0]}
+    
+    # No match found - return "OTHER / NOT AVAILABLE" insurer (ID: 5)
+    query_not_available = text("""
+        SELECT ID, InsurerName
+        FROM dbo.Insurers
+        WHERE ID = 5 AND IsArchived = 0
+    """)
+    
+    result_not_available = sql_server_db.execute(query_not_available)
+    not_available_insurer = result_not_available.fetchone()
+    
+    if not_available_insurer:
+        return {"insurer": not_available_insurer[1], "insurer_id": not_available_insurer[0]}
+    else:
+        # Fallback if ID 5 doesn't exist or is archived
+        return {"insurer": "NOT AVAILABLE", "insurer_id": None}
+
+
 def _extract_network_info_with_llm(text: str, allowed_networks: List[str], all_local_networks: List[str]) -> Optional[Dict[str, str]]:
     """
-    Use LLM to extract claim handler and local network from PDF text
-    Returns dict with 'claim_handler' and 'local_network' keys, or None if LLM is not available
+    Use LLM to extract claim handler, local network, and insurer from PDF text
+    Returns dict with 'claim_handler', 'local_network', and 'insurer' keys, or None if LLM is not available
     """
     try:
         from app.config import settings
@@ -718,13 +836,20 @@ def _extract_network_info_with_llm(text: str, allowed_networks: List[str], all_l
 
 Extract the following information from the TOB text below:
 
-1. **Claim Handler** (also called Claim Administrator, TPA, or Network Administrator):
+1. **Insurer** (Insurance Company Name):
+   - Look for the insurance company name that issued this policy
+   - Common patterns: Company name in header, footer, policy document title, "Issued by", "Underwritten by", "Insurer:", "Insurance Company:"
+   - Examples: "Allianz", "Bupa", "ADNIC", "Cigna", "Daman", "Orient", "Sukoon", "HanseMerkur", "Takaful Emarat", "Nextcare", etc.
+   - Extract the EXACT company name as it appears in the document
+   - Return null only if you cannot find any insurance company name
+
+2. **Claim Handler** (also called Claim Administrator, TPA, or Network Administrator):
    - Must be one of: NAS, NEURON, MEDNET, MAXNET
    - Look for phrases like "Claim Administrator", "Claims Administrator", "TPA", "Network Administrator", "Administered by"
    - Also check for network names like "NAS General", "CLASSIC NAS", "NAS Network", "NEURON Network", "MEDNET Network"
    - Return the exact value: NAS, NEURON, MEDNET, or MAXNET (all uppercase)
 
-2. **Local Network** (also called Network Tier, Plan Tier, Network Level, Plan Type, or Network Name):
+3. **Local Network** (also called Network Tier, Plan Tier, Network Level, Plan Type, or Network Name):
    - **CRITICAL**: This is the MOST IMPORTANT field. You MUST extract the network tier name from the document.
    - **Look for these patterns systematically**:
      * "Network: [tier name]" - e.g., "Network: Royal", "Network: Gold", "Network: Silver"
@@ -796,6 +921,7 @@ Extract the following information from the TOB text below:
 
 Return a JSON object with this exact structure:
 {{
+    "insurer": "Allianz" or "Bupa" or "ADNIC" or "Cigna" etc. or null,
     "claim_handler": "NAS" or "NEURON" or "MEDNET" or "MAXNET" or null,
     "local_network": "Cigna Open 3" or "Gold" or "GN" or "Silver" etc. or null,
     "confidence": "high" or "medium" or "low",
@@ -819,6 +945,7 @@ Be precise and extract exactly what you see in the document."""
             return None
         
         # Validate and normalize result
+        insurer = result.get('insurer')
         claim_handler = result.get('claim_handler')
         local_network = result.get('local_network')
         
@@ -1112,6 +1239,434 @@ def _get_allowed_networks_for_product(product: str) -> List[str]:
         return ["MEDNET"]
 
 
+async def _suggest_policy_holder_type_from_tob(
+    upload_file: UploadFile,
+    num_members: Optional[int],
+    product: Optional[str],
+    detected_type: Optional[str],
+    company_name: Optional[str]
+) -> Dict[str, Any]:
+    """
+    Suggest policy holder type from TOB file
+    
+    Args:
+        upload_file: UploadFile object
+        num_members: Number of members if available
+        product: Product name (maxwell, maxflex, maxmed, maxglobal)
+        detected_type: "individual" or "company"
+        company_name: Company name if available
+        
+    Returns:
+        Dict with policy_holder_type, target_group_category, policy_holder_type_id, confidence, reason
+    """
+    tob_text = None
+    try:
+        await upload_file.seek(0)
+        # Read first few pages for policy holder type detection
+        with tempfile.NamedTemporaryFile(delete=False, suffix='.pdf') as tmp_file:
+            content = await upload_file.read()
+            tmp_file.write(content)
+            tmp_file_path = tmp_file.name
+        
+        tob_text = _extract_text_from_first_two_pages(tmp_file_path)
+        os.unlink(tmp_file_path)
+        await upload_file.seek(0)
+    except Exception as e:
+        print(f"DEBUG: Could not extract TOB text for policy holder type: {e}")
+    
+    return PolicyHolderTypeService.suggest_policy_holder_type(
+        num_members=num_members,
+        product=product,
+        detected_type=detected_type,
+        tob_text=tob_text,
+        company_name=company_name
+    )
+
+
+def _create_upload_file_from_bytes(file_bytes: bytes, filename: str) -> UploadFile:
+    """Create an UploadFile from cached bytes (avoids multiple reads)"""
+    file_obj = io.BytesIO(file_bytes)
+    return UploadFile(file=file_obj, filename=filename)
+
+
+def _get_external_plan_api_url() -> str:
+    """Get external plan API URL from settings"""
+    return getattr(settings, "EXTERNAL_PLAN_API_URL", "")
+
+
+async def _call_external_plan_api(claim_handler_id: int, product_id: int) -> Dict[str, Any]:
+    """Call the external plan API and return JSON response."""
+    url = _get_external_plan_api_url()
+    if not url:
+        raise HTTPException(
+            status_code=500,
+            detail="EXTERNAL_PLAN_API_URL not configured in settings"
+        )
+    headers = {"Content-Type": "application/json"}
+    payload = {"NetworkID": claim_handler_id, "ProductID": product_id}
+    try:
+        async with httpx.AsyncClient(timeout=30) as client:
+            response = await client.post(url, json=payload, headers=headers)
+            response.raise_for_status()
+            return response.json()
+    except httpx.HTTPStatusError as e:
+        print(f"Warning: External plan API returned {e.response.status_code}: {e.response.text}")
+        return {}
+    except httpx.HTTPError as e:
+        print(f"Warning: Failed to call external plan API: {str(e)}")
+        return {}
+
+
+def _get_external_api_items(external_response: Any) -> List[Dict[str, Any]]:
+    """Extract items array from external API response."""
+    if isinstance(external_response, dict):
+        data = external_response.get("data")
+        if isinstance(data, dict):
+            items = data.get("items")
+            if isinstance(items, list):
+                return items
+        if isinstance(data, list):
+            return data
+        if "items" in external_response:
+            items = external_response.get("items")
+            if isinstance(items, list):
+                return items
+    elif isinstance(external_response, list):
+        return external_response
+    return []
+
+
+def _filter_external_api_items(
+    items: List[Dict[str, Any]],
+    target_group_category: Optional[str],
+    location: Optional[str],
+    mapped_network_tier_names: List[str],
+    claim_handler_id: int,
+    product_id: int
+) -> List[Dict[str, Any]]:
+    """Filter external API items based on criteria."""
+    if not items:
+        return []
+    
+    today = date.today()
+    filtered_items = []
+    
+    for item in items:
+        if item.get("isArchived", True):
+            continue
+        if item.get("planAccessCategory") != "Public":
+            continue
+        
+        effective_to_date_str = item.get("effectiveToDate")
+        if effective_to_date_str:
+            try:
+                effective_to_date = datetime.strptime(effective_to_date_str, "%d-%b-%Y").date()
+                if effective_to_date < today:
+                    continue
+            except (ValueError, TypeError):
+                continue
+        
+        if target_group_category and item.get("targetGroupCategory") != target_group_category:
+            continue
+        
+        if item.get("productID") != product_id or item.get("networkID") != claim_handler_id:
+            continue
+        
+        category = item.get("category", "")
+        if location:
+            location_lower = location.lower().strip()
+            if location_lower in ["abu dhabi", "abudhabi", "abu dhabi emirate"]:
+                if "DOH" not in category or "DHA" in category:
+                    continue
+            else:
+                if "DHA" not in category or "DOH" in category:
+                    continue
+        else:
+            if "DHA" not in category or "DOH" in category:
+                continue
+        
+        network_name = item.get("networkName", "")
+        if mapped_network_tier_names:
+            matches_network = False
+            network_name_lower = network_name.lower()
+            for tier_name in mapped_network_tier_names:
+                if not tier_name:
+                    continue
+                tier_name_lower = tier_name.lower()
+                if tier_name_lower in network_name_lower or network_name_lower in tier_name_lower:
+                    matches_network = True
+                    break
+            if not matches_network:
+                continue
+        
+        filtered_items.append(item)
+    
+    return filtered_items
+
+
+def _network_id_to_name(network_id: int, sql_server_db: Session) -> Optional[str]:
+    """Map network/claim handler ID to canonical name."""
+    network = sql_server_db.query(HealthInsurancePlanNetwork).filter(
+        HealthInsurancePlanNetwork.ID == network_id,
+        HealthInsurancePlanNetwork.IsArchived == False
+    ).first()
+    if network and network.Name:
+        return network.Name.upper()
+    return None
+
+
+def _derive_tier_filters(
+    local_network_value: Optional[str],
+    claim_handler_name: Optional[str],
+    tier_mapping_service: NetworkTierMappingService,
+    product_name: Optional[str] = None,
+    network_mapping_service: Optional[NetworkMappingService] = None
+) -> Dict[str, List[Any]]:
+    """Return tier name and tier number filters from a local network string."""
+    filters = {"names": [], "numbers": []}
+    if not local_network_value:
+        return filters
+    
+    if product_name and network_mapping_service and claim_handler_name:
+        try:
+            mapped_result = network_mapping_service.map_network(
+                provider_name=product_name,
+                local_network=local_network_value,
+                claim_administrator=claim_handler_name
+            )
+            if mapped_result:
+                mapped_network, mapped_tier = mapped_result
+                maxhealth_network = tier_mapping_service.get_maxhealth_network(mapped_network)
+                if maxhealth_network:
+                    tier_number = tier_mapping_service.get_tier_number_for_network(
+                        maxhealth_network, mapped_tier
+                    )
+                    tier_name_check = tier_mapping_service.get_tier_name(maxhealth_network, tier_number) if tier_number else None
+                    if not tier_name_check or tier_name_check == "-":
+                        mednet_network = tier_mapping_service.get_maxhealth_network("MEDNET")
+                        if mednet_network:
+                            gold_tier_number = tier_mapping_service.get_tier_number_for_network(mednet_network, "Gold")
+                            if gold_tier_number:
+                                filters["numbers"] = [gold_tier_number]
+                            filters["names"] = ["Gold"]
+                            return filters
+                    else:
+                        if tier_number:
+                            filters["numbers"].append(tier_number)
+                        filters["names"].append(mapped_tier)
+                        return filters
+        except Exception as e:
+            print(f"Warning: Product-specific mapping failed: {str(e)}")
+    
+    maxhealth_network = None
+    if claim_handler_name:
+        maxhealth_network = tier_mapping_service.get_maxhealth_network(claim_handler_name)
+    
+    tier_match = None
+    if maxhealth_network:
+        tier_match = tier_mapping_service.match_local_network_to_tier(local_network_value, maxhealth_network)
+    
+    if tier_match:
+        tier_number = tier_match.get("tier_number")
+        tier_name = tier_match.get("tier_name")
+        if tier_name:
+            filters["names"].append(tier_name)
+        if tier_number:
+            filters["numbers"].append(tier_number)
+    else:
+        matched_names = tier_mapping_service.find_matching_tier_names(local_network_value, claim_handler_name)
+        filters["names"].extend(matched_names)
+    
+    return filters
+
+
+def _get_plan_min_prices(sql_server_db: Session, plan_ids: List[int]) -> Dict[int, float]:
+    """Build mapping of plan_id -> minimum available premium."""
+    if not plan_ids:
+        return {}
+    from sqlalchemy import func
+    from app.models.product import HealthInsurancePlanPrice
+    
+    price_rows = (
+        sql_server_db.query(
+            HealthInsurancePlanPrice.HealthInsurancePlanID,
+            func.min(HealthInsurancePlanPrice.Amount),
+        )
+        .filter(
+            HealthInsurancePlanPrice.HealthInsurancePlanID.in_(plan_ids),
+            HealthInsurancePlanPrice.IsArchived == False,
+        )
+        .group_by(HealthInsurancePlanPrice.HealthInsurancePlanID)
+        .all()
+    )
+    
+    return {
+        int(plan_id): float(amount)
+        for plan_id, amount in price_rows
+        if amount is not None
+    }
+
+
+def _get_plan_annual_limits(sql_server_db: Session, plan_ids: List[int]) -> Dict[int, Dict[str, Any]]:
+    """Get annual limits for plans."""
+    if not plan_ids:
+        return {}
+    from app.models.product import HealthInsurancePlanBenefit
+    
+    benefits = sql_server_db.query(
+        HealthInsurancePlanBenefit.HealthInsurancePlanID,
+        HealthInsurancePlanBenefit.Limit,
+        HealthInsurancePlanBenefit.Description,
+    ).filter(
+        HealthInsurancePlanBenefit.HealthInsurancePlanID.in_(plan_ids),
+        HealthInsurancePlanBenefit.IsArchived == False,
+    ).all()
+    
+    plan_limits = {}
+    for plan_id, limit, description in benefits:
+        if limit:
+            try:
+                limit_value = float(limit)
+                plan_limits[plan_id] = {"value": limit_value, "text": description or str(limit)}
+            except (ValueError, TypeError):
+                pass
+    
+    return plan_limits
+
+
+async def _get_plan_recommendation_for_category(
+    category: str,
+    claim_handler_id: int,
+    product_id: int,
+    target_group_category: str,
+    local_network: Optional[str],
+    location: Optional[str],
+    product_name: Optional[str],
+    sql_server_db: Session
+) -> Optional[Dict[str, Any]]:
+    """Get plan recommendation for a single category."""
+    try:
+        # Validate and get claim handler name
+        claim_handler_name = _network_id_to_name(claim_handler_id, sql_server_db)
+        if not claim_handler_name:
+            claim_handler_name = "MEDNET"
+        
+        # Validate product
+        product_obj = ProductService.get_product_by_id(sql_server_db, product_id)
+        if not product_obj:
+            return None
+        product_name = product_name or product_obj.Name
+        
+        # Call external API
+        external_response = await _call_external_plan_api(claim_handler_id, product_id)
+        external_items = _get_external_api_items(external_response)
+        
+        if not external_items:
+            return None
+        
+        # Derive tier filters
+        tier_mapping_service = NetworkTierMappingService()
+        network_mapping_service = NetworkMappingService()
+        filters = _derive_tier_filters(
+            local_network,
+            claim_handler_name,
+            tier_mapping_service,
+            product_name=product_name,
+            network_mapping_service=network_mapping_service
+        )
+        
+        mapped_tier_names = filters["names"]
+        mapped_tier_numbers = filters["numbers"]
+        
+        if not mapped_tier_names and local_network:
+            mapped_tier_names = tier_mapping_service.find_matching_tier_names(
+                local_network, claim_handler_name
+            )
+        
+        # Filter external API items
+        filtered_items = _filter_external_api_items(
+            items=external_items,
+            target_group_category=target_group_category,
+            location=location,
+            mapped_network_tier_names=mapped_tier_names,
+            claim_handler_id=claim_handler_id,
+            product_id=product_id
+        )
+        
+        if not filtered_items:
+            # Try without network tier filter as fallback
+            filtered_items = _filter_external_api_items(
+                items=external_items,
+                target_group_category=target_group_category,
+                location=location,
+                mapped_network_tier_names=[],
+                claim_handler_id=claim_handler_id,
+                product_id=product_id
+            )
+        
+        if not filtered_items:
+            return None
+        
+        # Sort filtered items: prefer higher planCategoryID, then by name
+        filtered_items.sort(
+            key=lambda x: (
+                x.get("planCategoryID", 0) or 0,
+                x.get("name", "")
+            ),
+            reverse=True
+        )
+        
+        # Get the best matching item
+        best_item = filtered_items[0]
+        plan_id = best_item.get("id")
+        plan_name = best_item.get("name", "Unknown Plan")
+        network_name = best_item.get("networkName", "")
+        
+        # Get plan details from database if available
+        starting_price = None
+        annual_limit = None
+        annual_limit_text = None
+        
+        if plan_id:
+            try:
+                plan_obj = sql_server_db.query(HealthInsurancePlan).filter_by(ID=plan_id).first()
+                if plan_obj:
+                    plan_ids = [plan_id]
+                    plan_min_prices = _get_plan_min_prices(sql_server_db, plan_ids)
+                    plan_annual_limits = _get_plan_annual_limits(sql_server_db, plan_ids)
+                    starting_price = plan_min_prices.get(plan_id)
+                    annual_limit_info = plan_annual_limits.get(plan_id, {})
+                    annual_limit = annual_limit_info.get("value")
+                    annual_limit_text = annual_limit_info.get("text")
+            except Exception as e:
+                print(f"Warning: Could not fetch plan details for plan ID {plan_id}: {str(e)}")
+        
+        recommendation_reason = (
+            f"Matched target group category '{target_group_category}'"
+            + (f" and local network '{local_network}'" if local_network else "")
+            + (f" in {location}" if location else "")
+            + "."
+        )
+        
+        return {
+            "plan_id": plan_id or 0,
+            "plan_name": plan_name,
+            "category": category,
+            "similarity_score": 1.0,
+            "recommendation_reason": recommendation_reason,
+            "product_id": product_id,
+            "product_name": product_name,
+            "starting_price": starting_price,
+            "annual_limit": annual_limit,
+            "annual_limit_text": annual_limit_text,
+            "is_ai_recommended": True,
+            "local_network": network_name
+        }
+    except Exception as e:
+        print(f"Warning: Failed to get plan recommendation for category '{category}': {str(e)}")
+        return None
+
+
 async def _process_file_for_network_detection(
     file: UploadFile,
     product: str,
@@ -1165,19 +1720,276 @@ async def _process_file_for_network_detection(
         # Extract text from first 10 pages (function name is misleading - it extracts 10 pages for LLM analysis)
         extracted_text = _extract_text_from_first_two_pages(temp_file_path)
         
-        # Get all possible local network values from database
+        # Get all possible local network values from database (use cached version if available)
         from app.services.product_service import ProductService
-        all_local_networks = ProductService.get_all_local_networks(sql_server_db, include_archived=False)
+        if hasattr(_process_file_for_network_detection, '_cached_local_networks'):
+            all_local_networks = _process_file_for_network_detection._cached_local_networks
+        else:
+            all_local_networks = ProductService.get_all_local_networks(sql_server_db, include_archived=False)
+            _process_file_for_network_detection._cached_local_networks = all_local_networks
         print(f"DEBUG: Found {len(all_local_networks)} distinct local networks in database: {all_local_networks[:10]}...")  # Show first 10
         
-        # Try LLM extraction first (more accurate)
+        # Initialize insurer variables
+        matched_insurer = None
+        matched_insurer_id = None
+        insurer_source = None  # Track source: "logo" or "text"
+        
+        # METHOD 1: Extract insurer from logo/images using AWS Textract (PRIORITY)
+        # Logos are often more reliable than text extraction
+        insurer_from_logo = None
+        if textract_parser.client:
+            try:
+                # Extract images from PDF (first 2 pages - logos are usually on first page)
+                images = company_detector.extract_images_from_pdf(temp_file_path, max_images=2)
+                if images:
+                    print(f"DEBUG: Extracted {len(images)} images from PDF for insurer logo detection")
+                    # Use Textract to extract text from logo images
+                    for img_idx, img in enumerate(images):
+                        try:
+                            # Convert PIL Image to bytes (PNG format)
+                            img_bytes = io.BytesIO()
+                            img.save(img_bytes, format='PNG')
+                            img_bytes.seek(0)
+                            image_bytes = img_bytes.read()
+                            
+                            # Use AWS Textract to extract text from image
+                            response = textract_parser.client.detect_document_text(
+                                Document={'Bytes': image_bytes}
+                            )
+                            
+                            # Extract text from response
+                            logo_text_blocks = []
+                            for block in response.get('Blocks', []):
+                                if block.get('BlockType') == 'LINE':
+                                    text = block.get('Text', '').strip()
+                                    if text:
+                                        logo_text_blocks.append(text)
+                            
+                            logo_text = ' '.join(logo_text_blocks)
+                            if logo_text:
+                                print(f"DEBUG: Extracted text from logo image {img_idx + 1}: {logo_text[:100]}")
+                                # Try to match this text against Insurers table
+                                insurer_match_logo = _match_insurer_name(sql_server_db, logo_text)
+                                if insurer_match_logo.get('insurer') and insurer_match_logo.get('insurer') != "NOT AVAILABLE":
+                                    insurer_from_logo = insurer_match_logo.get('insurer')
+                                    matched_insurer_id = insurer_match_logo.get('insurer_id')
+                                    insurer_source = "logo"
+                                    print(f"DEBUG: [LOGO] Matched insurer from logo: '{insurer_from_logo}', ID: {matched_insurer_id}")
+                                    break  # Found insurer from logo, stop processing more images
+                                else:
+                                    # Try fuzzy matching for OCR errors (e.g., "ULaic Damar" -> "DAMAN")
+                                    # Check if logo text contains common insurer name keywords
+                                    logo_text_lower = logo_text.lower()
+                                    from sqlalchemy import text as sql_text
+                                    
+                                    # First, identify key keywords in logo text to filter insurers
+                                    # This prevents false matches (e.g., "DUBAIINSURANCE" matching "ALLIANZ")
+                                    logo_keywords = []
+                                    important_keywords = [
+                                        'dubai', 'abu', 'dhabi', 'sharjah', 'ajman', 'ras', 'al', 'khaimah', 'fujairah',
+                                        'daman', 'allianz', 'bupa', 'cigna', 'adnic', 'orient', 'sukoon', 'takaful',
+                                        'emarat', 'nextcare', 'hansemerkur', 'april', 'national', 'islamic', 'insurance'
+                                    ]
+                                    
+                                    for keyword in important_keywords:
+                                        if keyword in logo_text_lower:
+                                            logo_keywords.append(keyword)
+                                            print(f"DEBUG: Found keyword '{keyword}' in logo text")
+                                    
+                                    # Build query to filter insurers based on keywords found in logo
+                                    if logo_keywords:
+                                        # Only check insurers that contain at least one of the keywords found in logo
+                                        keyword_conditions = ' OR '.join([f"UPPER(InsurerName) LIKE '%{kw.upper()}%'" for kw in logo_keywords])
+                                        insurers_query = sql_text(f"""
+                                            SELECT ID, InsurerName
+                                            FROM dbo.Insurers
+                                            WHERE IsArchived = 0
+                                              AND ({keyword_conditions})
+                                        """)
+                                        print(f"DEBUG: Filtering insurers by keywords: {logo_keywords}")
+                                    else:
+                                        # No keywords found, check all insurers (fallback)
+                                        insurers_query = sql_text("""
+                                            SELECT ID, InsurerName
+                                            FROM dbo.Insurers
+                                            WHERE IsArchived = 0
+                                        """)
+                                    
+                                    all_insurers_result = sql_server_db.execute(insurers_query)
+                                    all_insurers = all_insurers_result.fetchall()
+                                    print(f"DEBUG: Checking {len(all_insurers)} insurers for fuzzy matching")
+                                    
+                                    for insurer_row in all_insurers:
+                                        insurer_name = insurer_row[1]
+                                        insurer_name_lower = insurer_name.lower()
+                                        insurer_name_normalized = insurer_name_lower.replace(' ', '').replace('-', '').replace('.', '').replace(',', '')
+                                        logo_text_normalized = logo_text_lower.replace(' ', '').replace('-', '').replace('.', '').replace(',', '')
+                                        
+                                        # Method 1: Exact substring match (highest priority)
+                                        # Check if insurer name (normalized) appears as substring in logo text
+                                        if insurer_name_normalized in logo_text_normalized:
+                                            insurer_from_logo = insurer_name
+                                            matched_insurer_id = insurer_row[0]
+                                            insurer_source = "logo"
+                                            print(f"DEBUG: [LOGO] Exact substring match: '{insurer_from_logo}' found in logo text '{logo_text[:50]}...', ID: {matched_insurer_id}")
+                                            break
+                                        
+                                        # Method 2: Word-based matching (higher priority than character matching)
+                                        # Check if significant words from insurer name appear in logo text
+                                        insurer_words = [w for w in insurer_name_lower.split() if len(w) > 2]  # Only words > 2 chars
+                                        
+                                        if len(insurer_words) > 0:
+                                            # Check if words appear in logo text (checking both individual words and combined text)
+                                            word_matches = 0
+                                            key_words_found = []
+                                            for ins_word in insurer_words:
+                                                # Check if word appears in logo text (as whole word or substring)
+                                                if ins_word in logo_text_lower or ins_word in logo_text_normalized:
+                                                    word_matches += 1
+                                                    key_words_found.append(ins_word)
+                                            
+                                            # For single-word insurers, require exact or high substring match
+                                            if len(insurer_words) == 1:
+                                                insurer_word = insurer_words[0]
+                                                if len(insurer_word) >= 4:  # At least 4 chars
+                                                    # Check if word appears in logo text (exact or substring)
+                                                    if insurer_word in logo_text_lower or insurer_word in logo_text_normalized:
+                                                        insurer_from_logo = insurer_name
+                                                        matched_insurer_id = insurer_row[0]
+                                                        insurer_source = "logo"
+                                                        print(f"DEBUG: [LOGO] Single-word match: '{insurer_from_logo}' in logo text '{logo_text[:50]}...', ID: {matched_insurer_id}")
+                                                        break
+                                                    # Try fuzzy matching for OCR errors (e.g., "damar" -> "daman")
+                                                    # Check if logo text contains a word that's very similar to insurer word
+                                                    logo_words_list = logo_text_lower.split()
+                                                    for logo_word in logo_words_list:
+                                                        if len(logo_word) >= 4:
+                                                            # Check character similarity (at least 80% of characters match in order)
+                                                            insurer_chars = list(insurer_word)
+                                                            logo_chars = list(logo_word)
+                                                            # Find longest consecutive match
+                                                            max_consec = 0
+                                                            for start in range(len(logo_chars)):
+                                                                consec = 0
+                                                                idx = start
+                                                                for char in insurer_chars:
+                                                                    if idx < len(logo_chars) and logo_chars[idx] == char:
+                                                                        consec += 1
+                                                                        idx += 1
+                                                                    else:
+                                                                        break
+                                                                max_consec = max(max_consec, consec)
+                                                            similarity = max_consec / len(insurer_chars) if len(insurer_chars) > 0 else 0
+                                                            # Also check reverse (insurer word in logo word with 1-2 char difference)
+                                                            if similarity >= 0.8 or (insurer_word[:4] in logo_word and len(logo_word) <= len(insurer_word) + 2):
+                                                                insurer_from_logo = insurer_name
+                                                                matched_insurer_id = insurer_row[0]
+                                                                insurer_source = "logo"
+                                                                print(f"DEBUG: [LOGO] Single-word fuzzy match ({similarity:.0%}): '{insurer_from_logo}' matched to '{logo_word}' in logo text, ID: {matched_insurer_id}")
+                                                                break
+                                                    if insurer_from_logo:
+                                                        break
+                                            
+                                            # For multi-word insurers, prioritize key words like "dubai", "national", "insurance"
+                                            elif len(insurer_words) >= 2:
+                                                # Key words that are important (city names, "national", "insurance", etc.)
+                                                important_words = ['dubai', 'abu', 'dhabi', 'sharjah', 'national', 'insurance', 'takaful', 'islamic']
+                                                important_matches = sum(1 for word in insurer_words if word in important_words and word in key_words_found)
+                                                
+                                                # If we have key location/type words, be more lenient
+                                                if important_matches > 0:
+                                                    # Require at least 2 words including at least 1 important word
+                                                    if word_matches >= 2 and important_matches >= 1:
+                                                        insurer_from_logo = insurer_name
+                                                        matched_insurer_id = insurer_row[0]
+                                                        insurer_source = "logo"
+                                                        print(f"DEBUG: [LOGO] Word-based match ({word_matches}/{len(insurer_words)} words, {important_matches} important): '{insurer_from_logo}' in logo text '{logo_text[:50]}...', ID: {matched_insurer_id}")
+                                                        break
+                                                # All words must be found for multi-word names without important words
+                                                elif word_matches == len(insurer_words):
+                                                    insurer_from_logo = insurer_name
+                                                    matched_insurer_id = insurer_row[0]
+                                                    insurer_source = "logo"
+                                                    print(f"DEBUG: [LOGO] Word-based match (all {word_matches} words found): '{insurer_from_logo}' in logo text '{logo_text[:50]}...', ID: {matched_insurer_id}")
+                                                    break
+                                                # Or at least 75% of words for longer names
+                                                elif word_matches >= len(insurer_words) * 0.75:
+                                                    insurer_from_logo = insurer_name
+                                                    matched_insurer_id = insurer_row[0]
+                                                    insurer_source = "logo"
+                                                    print(f"DEBUG: [LOGO] Word-based match ({word_matches}/{len(insurer_words)} words): '{insurer_from_logo}' in logo text '{logo_text[:50]}...', ID: {matched_insurer_id}")
+                                                    break
+                                        
+                                        # Method 3: Strict character overlap (only for short names or high confidence)
+                                        # Only use for names <= 8 characters to avoid false matches
+                                        if len(insurer_name_normalized) <= 8 and len(insurer_name_normalized) > 0:
+                                            # Check if insurer name appears as consecutive substring (allowing some OCR errors)
+                                            # Try to find the insurer name characters in order within logo text
+                                            insurer_chars = list(insurer_name_normalized)
+                                            logo_chars = list(logo_text_normalized)
+                                            
+                                            # Find longest consecutive match
+                                            max_consecutive = 0
+                                            for start_idx in range(len(logo_chars)):
+                                                consecutive = 0
+                                                logo_idx = start_idx
+                                                for char in insurer_chars:
+                                                    if logo_idx < len(logo_chars) and logo_chars[logo_idx] == char:
+                                                        consecutive += 1
+                                                        logo_idx += 1
+                                                    else:
+                                                        break
+                                                max_consecutive = max(max_consecutive, consecutive)
+                                            
+                                            match_ratio = max_consecutive / len(insurer_chars) if len(insurer_chars) > 0 else 0
+                                            # Require at least 80% consecutive match for short names
+                                            if match_ratio >= 0.8:
+                                                insurer_from_logo = insurer_name
+                                                matched_insurer_id = insurer_row[0]
+                                                insurer_source = "logo"
+                                                print(f"DEBUG: [LOGO] Character match ({match_ratio:.0%} consecutive): '{insurer_from_logo}' in logo text '{logo_text[:50]}...', ID: {matched_insurer_id}")
+                                                break
+                                    
+                                    if insurer_from_logo:
+                                        break  # Found insurer via fuzzy match, stop processing more images
+                        except Exception as e:
+                            print(f"DEBUG: Could not process logo image {img_idx + 1} for insurer detection: {e}")
+                            continue
+            except Exception as e:
+                print(f"DEBUG: Could not extract images from PDF for insurer detection: {e}")
+        
+        # METHOD 2: Extract claim_handler, local_network, and insurer from PDF text using LLM
+        # Always run LLM extraction for claim_handler and local_network
+        # For insurer: use logo result if found, otherwise use LLM result
         llm_result = None
+        extracted_insurer_name = None
         try:
-            llm_result = _extract_network_info_with_llm(extracted_text, allowed_networks, all_local_networks)
-            if llm_result and (llm_result.get('claim_handler') or llm_result.get('local_network')):
-                print(f"DEBUG: Using LLM extraction results: {llm_result}")
+            # Run LLM extraction in thread pool to avoid blocking event loop
+            llm_result = await asyncio.to_thread(_extract_network_info_with_llm, extracted_text, allowed_networks, all_local_networks)
+            if llm_result:
+                extracted_insurer_name = llm_result.get('insurer')
+                if llm_result.get('claim_handler') or llm_result.get('local_network') or extracted_insurer_name:
+                    print(f"DEBUG: Using LLM extraction results: {llm_result}")
         except Exception as e:
             print(f"DEBUG: LLM extraction not available or failed: {e}. Using regex-based extraction.")
+        
+        # Use insurer from logo if found, otherwise use LLM text extraction result
+        if insurer_from_logo:
+            matched_insurer = insurer_from_logo
+            print(f"DEBUG: Using insurer from logo: '{matched_insurer}'")
+        elif extracted_insurer_name:
+            # Match insurer name from text to database
+            print(f"DEBUG: Extracted insurer name from LLM text: '{extracted_insurer_name}'")
+            insurer_match = _match_insurer_name(sql_server_db, extracted_insurer_name)
+            matched_insurer = insurer_match.get('insurer')
+            matched_insurer_id = insurer_match.get('insurer_id')
+            insurer_source = "text"
+            print(f"DEBUG: [TEXT] Matched insurer from text: '{matched_insurer}', ID: {matched_insurer_id}")
+        else:
+            print(f"DEBUG: No insurer name extracted from logo or LLM text")
+        
+        # Note: company_name from product detection will be used as fallback in the analyze-tob endpoint
+        # after network_result is returned, if insurer is still not found
         
         # If LLM found claim handler, validate it exists in PDF text before using it
         # DEFAULT RULE: When no claim handler is found or unknown → default to MEDNET
@@ -1550,7 +2362,9 @@ async def _process_file_for_network_detection(
                 source="default",
                 product=product_normalized,
                 allowed_networks=allowed_networks,
-                reason=f"No text found in first 2 pages. Defaulting to {default_network} based on product '{product_normalized}'."
+                reason=f"No text found in first 2 pages. Defaulting to {default_network} based on product '{product_normalized}'.",
+                insurer=matched_insurer,
+                insurer_id=matched_insurer_id
             )
         
         # Search for network names in extracted text
@@ -1572,7 +2386,9 @@ async def _process_file_for_network_detection(
                     source=source,
                     product=product_normalized,
                     allowed_networks=allowed_networks,
-                    reason=(f"Network '{detected_network}' found in PDF via LLM." if source == "llm" else f"Network '{detected_network}' found in PDF") + f" and is allowed for product '{product_normalized}'." + (f" Local network '{local_network}' detected." if local_network else "")
+                    reason=(f"Network '{detected_network}' found in PDF via LLM." if source == "llm" else f"Network '{detected_network}' found in PDF") + f" and is allowed for product '{product_normalized}'." + (f" Local network '{local_network}' detected." if local_network else ""),
+                    insurer=matched_insurer,
+                    insurer_id=matched_insurer_id
                 )
             else:
                 # Network found but not allowed for this product, default to MEDNET (if allowed, otherwise first allowed)
@@ -1583,7 +2399,9 @@ async def _process_file_for_network_detection(
                     source="default",
                     product=product_normalized,
                     allowed_networks=allowed_networks,
-                    reason=f"Network '{detected_network}' found in PDF but is not allowed for product '{product_normalized}'. Defaulting to {default_network}." + (f" Local network '{local_network}' detected." if local_network else "")
+                    reason=f"Network '{detected_network}' found in PDF but is not allowed for product '{product_normalized}'. Defaulting to {default_network}." + (f" Local network '{local_network}' detected." if local_network else ""),
+                    insurer=matched_insurer,
+                    insurer_id=matched_insurer_id
                 )
         else:
             # No network found in PDF, default to MEDNET (if allowed, otherwise first allowed network)
@@ -1594,7 +2412,9 @@ async def _process_file_for_network_detection(
                 source="default",
                 product=product_normalized,
                 allowed_networks=allowed_networks,
-                reason=(f"No network found in PDF via LLM or regex. Defaulting to {default_network} based on product '{product_normalized}'.") + (f" Local network '{local_network}' detected." if local_network else "")
+                reason=(f"No network found in PDF via LLM or regex. Defaulting to {default_network} based on product '{product_normalized}'.") + (f" Local network '{local_network}' detected." if local_network else ""),
+                insurer=matched_insurer,
+                insurer_id=matched_insurer_id
             )
         
     except HTTPException:
@@ -1786,6 +2606,268 @@ async def detect_network_from_tob(
     return NetworkDetectionWrapperResponse(data=result)
 
 
+async def _process_single_file(
+    file_data: TOBFileData,
+    file_bytes: bytes,
+    total_members_value: Optional[int],
+    db: Session,
+    sql_server_db: Session,
+    default_insurer_cache: Optional[Dict[str, Any]] = None
+) -> CombinedTOBAnalysisWithCategoryResponse:
+    """
+    Process a single file completely and return analysis result.
+    Uses cached file_bytes to avoid multiple reads.
+    Optimized with parallel operations within file processing.
+    """
+    filename = file_data.path
+    category = file_data.category
+    
+    # Create UploadFile from cached bytes
+    upload_file = _create_upload_file_from_bytes(file_bytes, filename)
+    
+    if total_members_value == 1:
+        # For single member, always use Maxwell product and MEDNET claim handler
+        product_name = "maxwell"
+        claim_handler_name = "MEDNET"
+        allowed_networks = _get_allowed_networks_for_product(product_name)
+        
+        # PARALLEL: Run network detection and product recommendation concurrently
+        upload_file1 = _create_upload_file_from_bytes(file_bytes, filename)
+        upload_file2 = _create_upload_file_from_bytes(file_bytes, filename)
+        
+        network_task = _process_file_for_network_detection(upload_file1, product_name, allowed_networks, sql_server_db)
+        product_task = _process_file_for_network_recommendation(upload_file2, db)
+        
+        # Wait for both to complete in parallel
+        network_result, product_result = await asyncio.gather(network_task, product_task)
+        
+        # Override claim handler to MEDNET but keep local_network from detection
+        network_result.detected_network = claim_handler_name
+        network_result.source = "default"
+        
+        # Batch database lookups
+        product_folder_name = "MAXWELL"
+        product_obj = ProductService.get_product_by_folder_name(sql_server_db, product_folder_name)
+        product_id = product_obj.ID if product_obj else None
+        claim_handler_id = ProductService.get_network_id_by_name(sql_server_db, claim_handler_name)
+        
+        # Use company_name as fallback for insurer matching if insurer not found
+        final_insurer = network_result.insurer
+        final_insurer_id = network_result.insurer_id
+        if (not final_insurer or final_insurer == "OTHER / NOT AVAILABLE" or final_insurer_id == 5) and product_result.company_name:
+            company_insurer_match = _match_insurer_name(sql_server_db, product_result.company_name)
+            if company_insurer_match.get('insurer') and company_insurer_match.get('insurer') != "OTHER / NOT AVAILABLE":
+                final_insurer = company_insurer_match.get('insurer')
+                final_insurer_id = company_insurer_match.get('insurer_id')
+        
+        # Use cached default insurer if available, otherwise query
+        if not final_insurer or final_insurer_id is None:
+            if default_insurer_cache:
+                final_insurer = default_insurer_cache.get('insurer')
+                final_insurer_id = default_insurer_cache.get('insurer_id')
+            else:
+                from sqlalchemy import text as sql_text
+                query_not_available = sql_text("""
+                    SELECT ID, InsurerName
+                    FROM dbo.Insurers
+                    WHERE ID = 5 AND IsArchived = 0
+                """)
+                result_not_available = sql_server_db.execute(query_not_available)
+                not_available_insurer = result_not_available.fetchone()
+                if not_available_insurer:
+                    final_insurer = not_available_insurer[1]
+                    final_insurer_id = not_available_insurer[0]
+        
+        # Suggest policy holder type (can run in parallel with other operations if needed)
+        num_members = None
+        if total_members_value and isinstance(total_members_value, (int, float)):
+            num_members = int(total_members_value)
+        elif total_members_value and isinstance(total_members_value, str):
+            try:
+                num_members = int(total_members_value)
+            except ValueError:
+                pass
+        
+        upload_file3 = _create_upload_file_from_bytes(file_bytes, filename)
+        policy_holder_suggestion = await _suggest_policy_holder_type_from_tob(
+            upload_file=upload_file3,
+            num_members=num_members,
+            product=product_name,
+            detected_type=product_result.detected_type,
+            company_name=product_result.company_name
+        )
+        
+        return CombinedTOBAnalysisWithCategoryResponse(
+            product=product_name,
+            product_id=product_id,
+            claim_handler=claim_handler_name,
+            claim_handler_id=claim_handler_id,
+            local_network=network_result.local_network,
+            source=network_result.source,
+            allowed_networks=network_result.allowed_networks,
+            reason=f"Single member detected (total_members={total_members_value}). Product set to 'Maxwell' and claim handler to 'MEDNET'. {network_result.reason}",
+            company_name=product_result.company_name,
+            detected_type=product_result.detected_type,
+            detected_from=product_result.detected_from,
+            insurer=final_insurer,
+            insurer_id=final_insurer_id,
+            policy_holder_type=policy_holder_suggestion.get("policy_holder_type"),
+            target_group_category=policy_holder_suggestion.get("target_group_category"),
+            policy_holder_type_id=policy_holder_suggestion.get("policy_holder_type_id"),
+            policy_holder_type_confidence=policy_holder_suggestion.get("confidence"),
+            policy_holder_type_reason=policy_holder_suggestion.get("reason"),
+            category=category,
+            filename=filename,
+            plan_recommendation=None  # Will be filled in batch
+        )
+    else:
+        # PARALLEL: Run product recommendation first, then network detection in parallel with policy holder type
+        product_result = await _process_file_for_network_recommendation(upload_file, db)
+        product_name = product_result.recommended_network.lower()
+        
+        allowed_networks = _get_allowed_networks_for_product(product_name)
+        
+        # PARALLEL: Run network detection and policy holder type suggestion concurrently
+        upload_file1 = _create_upload_file_from_bytes(file_bytes, filename)
+        upload_file2 = _create_upload_file_from_bytes(file_bytes, filename)
+        
+        # Prepare policy holder type parameters
+        num_members = None
+        if total_members_value and isinstance(total_members_value, (int, float)):
+            num_members = int(total_members_value)
+        elif total_members_value and isinstance(total_members_value, str):
+            try:
+                num_members = int(total_members_value)
+            except ValueError:
+                pass
+        
+        network_task = _process_file_for_network_detection(upload_file1, product_name, allowed_networks, sql_server_db)
+        policy_task = _suggest_policy_holder_type_from_tob(
+            upload_file=upload_file2,
+            num_members=num_members,
+            product=product_name,
+            detected_type=product_result.detected_type,
+            company_name=product_result.company_name
+        )
+        
+        # Wait for both to complete in parallel
+        network_result, policy_holder_suggestion = await asyncio.gather(network_task, policy_task)
+        
+        # Batch database lookups
+        product_folder_name = product_name.upper()
+        product_obj = ProductService.get_product_by_folder_name(sql_server_db, product_folder_name)
+        product_id = product_obj.ID if product_obj else None
+        
+        claim_handler_id = None
+        if network_result.detected_network:
+            claim_handler_id = ProductService.get_network_id_by_name(sql_server_db, network_result.detected_network)
+        
+        # Use company_name as fallback for insurer matching if insurer not found
+        final_insurer = network_result.insurer
+        final_insurer_id = network_result.insurer_id
+        if (not final_insurer or final_insurer == "OTHER / NOT AVAILABLE" or final_insurer_id == 5) and product_result.company_name:
+            company_insurer_match = _match_insurer_name(sql_server_db, product_result.company_name)
+            if company_insurer_match.get('insurer') and company_insurer_match.get('insurer') != "OTHER / NOT AVAILABLE":
+                final_insurer = company_insurer_match.get('insurer')
+                final_insurer_id = company_insurer_match.get('insurer_id')
+        
+        # Use cached default insurer if available
+        if not final_insurer or final_insurer_id is None:
+            if default_insurer_cache:
+                final_insurer = default_insurer_cache.get('insurer')
+                final_insurer_id = default_insurer_cache.get('insurer_id')
+            else:
+                from sqlalchemy import text as sql_text
+                query_not_available = sql_text("""
+                    SELECT ID, InsurerName
+                    FROM dbo.Insurers
+                    WHERE ID = 5 AND IsArchived = 0
+                """)
+                result_not_available = sql_server_db.execute(query_not_available)
+                not_available_insurer = result_not_available.fetchone()
+                if not_available_insurer:
+                    final_insurer = not_available_insurer[1]
+                    final_insurer_id = not_available_insurer[0]
+        
+        return CombinedTOBAnalysisWithCategoryResponse(
+            product=product_name,
+            product_id=product_id,
+            claim_handler=network_result.detected_network,
+            claim_handler_id=claim_handler_id,
+            local_network=network_result.local_network,
+            source=network_result.source,
+            allowed_networks=network_result.allowed_networks,
+            reason=f"Product '{product_name}' detected from TOB. {network_result.reason}",
+            company_name=product_result.company_name,
+            detected_type=product_result.detected_type,
+            detected_from=product_result.detected_from,
+            insurer=final_insurer,
+            insurer_id=final_insurer_id,
+            policy_holder_type=policy_holder_suggestion.get("policy_holder_type"),
+            target_group_category=policy_holder_suggestion.get("target_group_category"),
+            policy_holder_type_id=policy_holder_suggestion.get("policy_holder_type_id"),
+            policy_holder_type_confidence=policy_holder_suggestion.get("confidence"),
+            policy_holder_type_reason=policy_holder_suggestion.get("reason"),
+            category=category,
+            filename=filename,
+            plan_recommendation=None  # Will be filled in batch
+        )
+
+
+async def _batch_get_plan_recommendations(
+    plan_recommendation_requests: List[Dict[str, Any]],
+    sql_server_db: Session
+) -> Dict[tuple, Optional[Dict[str, Any]]]:
+    """
+    Batch fetch plan recommendations in parallel.
+    
+    Args:
+        plan_recommendation_requests: List of dicts with keys:
+            category, claim_handler_id, product_id, target_group_category,
+            local_network, location, product_name
+        sql_server_db: Database session
+    
+    Returns:
+        Dict mapping (category, claim_handler_id, product_id) -> plan_recommendation
+    """
+    if not plan_recommendation_requests:
+        return {}
+    
+    # Create tasks for parallel execution
+    tasks = []
+    request_keys = []
+    
+    for req in plan_recommendation_requests:
+        key = (req['category'], req['claim_handler_id'], req['product_id'])
+        request_keys.append(key)
+        tasks.append(
+            _get_plan_recommendation_for_category(
+                category=req['category'],
+                claim_handler_id=req['claim_handler_id'],
+                product_id=req['product_id'],
+                target_group_category=req['target_group_category'],
+                local_network=req['local_network'],
+                location=req['location'],
+                product_name=req['product_name'],
+                sql_server_db=sql_server_db
+            )
+        )
+    
+    # Execute all plan recommendation calls in parallel
+    results = await asyncio.gather(*tasks, return_exceptions=True)
+    
+    # Map results back to request keys
+    result_map = {}
+    for key, result in zip(request_keys, results):
+        if isinstance(result, Exception):
+            print(f"Warning: Plan recommendation failed for {key}: {str(result)}")
+            result_map[key] = None
+        else:
+            result_map[key] = result
+    
+    return result_map
+
+
 @router.post("/analyze-tob", response_model=MultipleTOBAnalysisWrapperResponse)
 async def analyze_tob(
     request: Request,
@@ -1884,13 +2966,23 @@ async def analyze_tob(
                 detail="'tobFiles' array cannot be empty. At least one file is required."
             )
         
-        # Process ALL files in the array
-        results = []
-        from app.services.product_service import ProductService
+        # Check if total_members == 1, then override product to Maxwell and claim_handler to MEDNET
+        # Check both query parameter and request body for total_members
+        total_members_value = total_members  # From query parameter
+        if isinstance(body, dict) and "total_members" in body:
+            total_members_value = body.get("total_members")  # Override with body value if present
         
-        for file_data in json_request.tobFiles:
+        # Convert to int if it's a string (from query parameter)
+        if total_members_value is not None:
+            try:
+                total_members_value = int(total_members_value)
+            except (ValueError, TypeError):
+                total_members_value = None
+        
+        # Step 1: Load and cache all file contents in parallel
+        async def _load_file_bytes(file_data: TOBFileData) -> tuple[TOBFileData, bytes]:
+            """Load file bytes and return (file_data, file_bytes) tuple"""
             filename = file_data.path
-            category = file_data.category
             
             # Validate PDF extension
             if not filename.lower().endswith('.pdf'):
@@ -1902,20 +2994,13 @@ async def analyze_tob(
             # Get file data from base64_data, preview (data URL), or preview (HTTP URL)
             upload_file = None
             if file_data.base64_data:
-                # Direct base64 data
-                print(f"DEBUG: Using base64_data field for file '{filename}' (category: {category})")
                 upload_file = _create_upload_file_from_base64(file_data.base64_data, filename)
             elif file_data.preview:
                 if file_data.preview.startswith('data:'):
-                    # Base64 data URL
-                    preview_length = len(file_data.preview)
-                    print(f"DEBUG: Using preview field (data URL) for file '{filename}' (category: {category}, length: {preview_length} chars)")
                     upload_file = _create_upload_file_from_base64(file_data.preview, filename)
                 elif file_data.preview.startswith('http://') or file_data.preview.startswith('https://'):
-                    # HTTP/HTTPS URL - fetch the file
                     upload_file = await _fetch_file_from_url(file_data.preview, filename)
                 elif file_data.preview.startswith('blob:'):
-                    # Blob URL - attempt to fetch (will likely fail, but handle gracefully)
                     try:
                         upload_file = await _fetch_file_from_url(file_data.preview, filename)
                     except HTTPException as e:
@@ -1935,133 +3020,130 @@ async def analyze_tob(
                     detail=f"File '{filename}' must have either 'base64_data' or 'preview' (HTTP URL or data URL) field"
                 )
             
-            # Check if total_members == 1, then override product to Maxwell and claim_handler to MEDNET
-            # Check both query parameter and request body for total_members
-            total_members_value = total_members  # From query parameter
-            if isinstance(body, dict) and "total_members" in body:
-                total_members_value = body.get("total_members")  # Override with body value if present
-            
-            # Convert to int if it's a string (from query parameter)
-            if total_members_value is not None:
-                try:
-                    total_members_value = int(total_members_value)
-                except (ValueError, TypeError):
-                    total_members_value = None
-            
-            if total_members_value == 1:
-                # For single member, always use Maxwell product and MEDNET claim handler
-                product_name = "maxwell"
-                claim_handler_name = "MEDNET"
-                
-                # Still detect local network from TOB
-                allowed_networks = _get_allowed_networks_for_product(product_name)
-                await upload_file.seek(0)
-                network_result = await _process_file_for_network_detection(upload_file, product_name, allowed_networks, sql_server_db)
-                
-                # Override claim handler to MEDNET but keep local_network from detection
-                network_result.detected_network = claim_handler_name
-                network_result.source = "default"  # Mark as default since we're overriding
-                
-                # Look up product ID for Maxwell
-                product_id = None
-                product_folder_name = "MAXWELL"
-                product_obj = ProductService.get_product_by_folder_name(sql_server_db, product_folder_name)
-                if product_obj:
-                    product_id = product_obj.ID
-                    print(f"DEBUG: Found product ID {product_id} for product 'maxwell' (FolderName: MAXWELL)")
-                else:
-                    print(f"DEBUG: Product 'maxwell' (FolderName: MAXWELL) not found in database")
-                
-                # Look up claim handler ID for MEDNET
-                claim_handler_id = ProductService.get_network_id_by_name(sql_server_db, claim_handler_name)
-                if claim_handler_id:
-                    print(f"DEBUG: Found claim handler ID {claim_handler_id} for network 'MEDNET'")
-                else:
-                    print(f"DEBUG: Claim handler 'MEDNET' not found in database")
-                
-                # Get product result for company_name and other fields (still detect from TOB for reference)
-                await upload_file.seek(0)
-                product_result = await _process_file_for_network_recommendation(upload_file, db)
-                
-                # Combine results for this file
-                combined_response = CombinedTOBAnalysisWithCategoryResponse(
-                    product=product_name,
-                    product_id=product_id,
-                    claim_handler=claim_handler_name,
-                    claim_handler_id=claim_handler_id,
-                    local_network=network_result.local_network,  # Keep detected local network from TOB
-                    source=network_result.source,
-                    allowed_networks=network_result.allowed_networks,
-                    reason=f"Single member detected (total_members={total_members_value}). Product set to 'Maxwell' and claim handler to 'MEDNET'. {network_result.reason}",
-                    company_name=product_result.company_name,
-                    detected_type=product_result.detected_type,
-                    detected_from=product_result.detected_from,
-                    category=category,
-                    filename=filename
-                )
-                results.append(combined_response)
-            else:
-                # Existing flow for total_members > 1 or not provided
-                # Step 1: Detect product from TOB (using logo/company detection)
-                product_result = await _process_file_for_network_recommendation(upload_file, db)
-                product_name = product_result.recommended_network.lower()  # This is actually the product name
-                
-                # Step 2: Based on detected product, detect claim handler and local network
-                # Get allowed networks for this product
-                allowed_networks = _get_allowed_networks_for_product(product_name)
-                
-                # Reset file pointer for second processing (network detection needs to read the file again)
-                await upload_file.seek(0)
-                
-                # Process file for network detection (claim handler + local network)
-                network_result = await _process_file_for_network_detection(upload_file, product_name, allowed_networks, sql_server_db)
-                
-                # Look up product ID by FolderName (product names like "maxmed" map to FolderName "MAXMED")
-                product_id = None
-                product_folder_name = product_name.upper()  # Convert to uppercase (maxmed -> MAXMED)
-                product_obj = ProductService.get_product_by_folder_name(sql_server_db, product_folder_name)
-                if product_obj:
-                    product_id = product_obj.ID
-                    print(f"DEBUG: Found product ID {product_id} for product '{product_name}' (FolderName: {product_folder_name})")
-                else:
-                    print(f"DEBUG: Product '{product_name}' (FolderName: {product_folder_name}) not found in database")
-                
-                # Look up claim handler (network) ID by name
-                claim_handler_id = None
-                if network_result.detected_network:
-                    claim_handler_id = ProductService.get_network_id_by_name(sql_server_db, network_result.detected_network)
-                    if claim_handler_id:
-                        print(f"DEBUG: Found claim handler ID {claim_handler_id} for network '{network_result.detected_network}'")
-                    else:
-                        print(f"DEBUG: Claim handler '{network_result.detected_network}' not found in database")
-                
-                # Combine results for this file
-                combined_response = CombinedTOBAnalysisWithCategoryResponse(
-                    product=product_name,
-                    product_id=product_id,
-                    claim_handler=network_result.detected_network,
-                    claim_handler_id=claim_handler_id,
-                    local_network=network_result.local_network,
-                    source=network_result.source,
-                    allowed_networks=network_result.allowed_networks,
-                    reason=f"Product '{product_name}' detected from TOB. {network_result.reason}",
-                    company_name=product_result.company_name,
-                    detected_type=product_result.detected_type,
-                    detected_from=product_result.detected_from,
-                    category=category,
-                    filename=filename
-                )
-                results.append(combined_response)
+            # Read file content once and cache it
+            file_bytes = await upload_file.read()
+            return (file_data, file_bytes)
         
-        # Organize results by category for easier access
-        results_by_category = {}
-        for result in results:
-            results_by_category[result.category] = result
+        # Load all files in parallel
+        file_loading_tasks = [_load_file_bytes(file_data) for file_data in json_request.tobFiles]
+        file_data_with_bytes = await asyncio.gather(*file_loading_tasks, return_exceptions=True)
+        
+        # Handle any errors during file loading
+        validated_files = []
+        for i, result in enumerate(file_data_with_bytes):
+            if isinstance(result, Exception):
+                if isinstance(result, HTTPException):
+                    raise result
+                raise HTTPException(
+                    status_code=500,
+                    detail=f"Error loading file '{json_request.tobFiles[i].path}': {str(result)}"
+                )
+            validated_files.append(result)
+        
+        # Pre-fetch and cache common data for all files
+        default_insurer_cache = None
+        try:
+            from sqlalchemy import text as sql_text
+            query_not_available = sql_text("""
+                SELECT ID, InsurerName
+                FROM dbo.Insurers
+                WHERE ID = 5 AND IsArchived = 0
+            """)
+            result_not_available = sql_server_db.execute(query_not_available)
+            not_available_insurer = result_not_available.fetchone()
+            if not_available_insurer:
+                default_insurer_cache = {
+                    'insurer': not_available_insurer[1],
+                    'insurer_id': not_available_insurer[0]
+                }
+        except Exception as e:
+            print(f"Warning: Could not pre-fetch default insurer: {e}")
+        
+        # Pre-fetch and cache local networks list (used by network detection)
+        try:
+            from app.services.product_service import ProductService
+            _process_file_for_network_detection._cached_local_networks = ProductService.get_all_local_networks(sql_server_db, include_archived=False)
+        except Exception as e:
+            print(f"Warning: Could not pre-fetch local networks: {e}")
+            _process_file_for_network_detection._cached_local_networks = []
+        
+        # Step 2: Process all files in parallel (with shared cache)
+        processing_tasks = [
+            _process_single_file(file_data, file_bytes, total_members_value, db, sql_server_db, default_insurer_cache)
+            for file_data, file_bytes in validated_files
+        ]
+        results = await asyncio.gather(*processing_tasks, return_exceptions=True)
+        
+        # Handle any errors during processing
+        processed_results = []
+        for i, result in enumerate(results):
+            if isinstance(result, Exception):
+                if isinstance(result, HTTPException):
+                    raise result
+                print(f"Warning: Error processing file '{validated_files[i][0].path}': {str(result)}")
+                # Create error response
+                file_data = validated_files[i][0]
+                processed_results.append(CombinedTOBAnalysisWithCategoryResponse(
+                    product="unknown",
+                    product_id=None,
+                    claim_handler="MEDNET",
+                    claim_handler_id=1,
+                    local_network=None,
+                    source="error",
+                    allowed_networks=["MEDNET"],
+                    reason=f"Error processing file: {str(result)}",
+                    company_name=None,
+                    detected_type="unknown",
+                    detected_from=None,
+                    insurer=None,
+                    insurer_id=None,
+                    policy_holder_type=None,
+                    target_group_category=None,
+                    policy_holder_type_id=None,
+                    policy_holder_type_confidence=None,
+                    policy_holder_type_reason=None,
+                    category=file_data.category,
+                    filename=file_data.path,
+                    plan_recommendation=None
+                ))
+            else:
+                processed_results.append(result)
+        
+        # Step 3: Collect plan recommendation requests
+        plan_recommendation_requests = []
+        for result in processed_results:
+            if (result.product_id and result.claim_handler_id and 
+                result.target_group_category is not None):
+                target_group_category_label = PolicyHolderTypeService.CATEGORY_LABELS.get(result.target_group_category)
+                if target_group_category_label:
+                    # Find corresponding file_data for location
+                    file_data = next((fd for fd, _ in validated_files if fd.category == result.category), None)
+                    plan_recommendation_requests.append({
+                        'category': result.category,
+                        'claim_handler_id': result.claim_handler_id,
+                        'product_id': result.product_id,
+                        'target_group_category': target_group_category_label,
+                        'local_network': result.local_network,
+                        'location': file_data.location if file_data else None,
+                        'product_name': result.product
+                    })
+        
+        # Step 4: Batch fetch plan recommendations in parallel
+        plan_recommendations_map = await _batch_get_plan_recommendations(
+            plan_recommendation_requests,
+            sql_server_db
+        )
+        
+        # Step 5: Fill in plan recommendations
+        for result in processed_results:
+            if result.product_id and result.claim_handler_id:
+                key = (result.category, result.claim_handler_id, result.product_id)
+                if key in plan_recommendations_map:
+                    result.plan_recommendation = plan_recommendations_map[key]
         
         return MultipleTOBAnalysisWrapperResponse(
-            data=MultipleTOBAnalysisResponse(
-                results=results,
-                results_by_category=results_by_category
+            results=MultipleTOBAnalysisResponse(
+                data=processed_results,
             )
         )
     else:
@@ -2120,6 +3202,58 @@ async def analyze_tob(
             await upload_file.seek(0)
             product_result = await _process_file_for_network_recommendation(upload_file, db)
             
+            # Use company_name as fallback for insurer matching if insurer not found
+            final_insurer = network_result.insurer
+            final_insurer_id = network_result.insurer_id
+            if (not final_insurer or final_insurer == "OTHER / NOT AVAILABLE" or final_insurer_id == 5) and product_result.company_name:
+                print(f"DEBUG: Insurer not found from logo/text, trying company_name '{product_result.company_name}' as fallback")
+                company_insurer_match = _match_insurer_name(sql_server_db, product_result.company_name)
+                if company_insurer_match.get('insurer') and company_insurer_match.get('insurer') != "OTHER / NOT AVAILABLE":
+                    final_insurer = company_insurer_match.get('insurer')
+                    final_insurer_id = company_insurer_match.get('insurer_id')
+                    print(f"DEBUG: [FALLBACK] Matched insurer from company_name: '{final_insurer}', ID: {final_insurer_id}")
+            
+            # Ensure we never return null - default to "OTHER / NOT AVAILABLE" if still null
+            if not final_insurer or final_insurer_id is None:
+                from sqlalchemy import text as sql_text
+                query_not_available = sql_text("""
+                    SELECT ID, InsurerName
+                    FROM dbo.Insurers
+                    WHERE ID = 5 AND IsArchived = 0
+                """)
+                result_not_available = sql_server_db.execute(query_not_available)
+                not_available_insurer = result_not_available.fetchone()
+                if not_available_insurer:
+                    final_insurer = not_available_insurer[1]
+                    final_insurer_id = not_available_insurer[0]
+                    print(f"DEBUG: [DEFAULT] Setting insurer to '{final_insurer}' (ID: {final_insurer_id}) as no match found")
+            
+            # Suggest policy holder type
+            policy_holder_suggestion = await _suggest_policy_holder_type_from_tob(
+                upload_file=upload_file,
+                num_members=1,  # Single member
+                product=product_name,  # Pass product name
+                detected_type=product_result.detected_type,
+                company_name=product_result.company_name
+            )
+            
+            # Get plan recommendation (no location for multipart/form-data)
+            plan_recommendation = None
+            if product_id and claim_handler_id and policy_holder_suggestion.get("target_group_category") is not None:
+                target_group_category_id = policy_holder_suggestion.get("target_group_category")
+                target_group_category_label = PolicyHolderTypeService.CATEGORY_LABELS.get(target_group_category_id)
+                if target_group_category_label:
+                    plan_recommendation = await _get_plan_recommendation_for_category(
+                        category="",
+                        claim_handler_id=claim_handler_id,
+                        product_id=product_id,
+                        target_group_category=target_group_category_label,
+                        local_network=network_result.local_network,
+                        location=None,  # No location for multipart/form-data
+                        product_name=product_name,
+                        sql_server_db=sql_server_db
+                    )
+            
             # Combine results
             combined_response = CombinedTOBAnalysisWithCategoryResponse(
                 product=product_name,
@@ -2133,8 +3267,16 @@ async def analyze_tob(
                 company_name=product_result.company_name,
                 detected_type=product_result.detected_type,
                 detected_from=product_result.detected_from,
+                insurer=final_insurer,
+                insurer_id=final_insurer_id,
+                policy_holder_type=policy_holder_suggestion.get("policy_holder_type"),
+                target_group_category=policy_holder_suggestion.get("target_group_category"),
+                policy_holder_type_id=policy_holder_suggestion.get("policy_holder_type_id"),
+                policy_holder_type_confidence=policy_holder_suggestion.get("confidence"),
+                policy_holder_type_reason=policy_holder_suggestion.get("reason"),
                 category="",  # No category for multipart/form-data
-                filename=file.filename if file else "unknown.pdf"
+                filename=file.filename if file else "unknown.pdf",
+                plan_recommendation=plan_recommendation
             )
         else:
             # Existing flow for total_members > 1 or not provided
@@ -2171,6 +3313,67 @@ async def analyze_tob(
                 else:
                     print(f"DEBUG: Claim handler '{network_result.detected_network}' not found in database")
             
+            # Use company_name as fallback for insurer matching if insurer not found
+            final_insurer = network_result.insurer
+            final_insurer_id = network_result.insurer_id
+            if (not final_insurer or final_insurer == "OTHER / NOT AVAILABLE" or final_insurer_id == 5) and product_result.company_name:
+                print(f"DEBUG: Insurer not found from logo/text, trying company_name '{product_result.company_name}' as fallback")
+                company_insurer_match = _match_insurer_name(sql_server_db, product_result.company_name)
+                if company_insurer_match.get('insurer') and company_insurer_match.get('insurer') != "OTHER / NOT AVAILABLE":
+                    final_insurer = company_insurer_match.get('insurer')
+                    final_insurer_id = company_insurer_match.get('insurer_id')
+                    print(f"DEBUG: [FALLBACK] Matched insurer from company_name: '{final_insurer}', ID: {final_insurer_id}")
+            
+            # Ensure we never return null - default to "OTHER / NOT AVAILABLE" if still null
+            if not final_insurer or final_insurer_id is None:
+                from sqlalchemy import text as sql_text
+                query_not_available = sql_text("""
+                    SELECT ID, InsurerName
+                    FROM dbo.Insurers
+                    WHERE ID = 5 AND IsArchived = 0
+                """)
+                result_not_available = sql_server_db.execute(query_not_available)
+                not_available_insurer = result_not_available.fetchone()
+                if not_available_insurer:
+                    final_insurer = not_available_insurer[1]
+                    final_insurer_id = not_available_insurer[0]
+                    print(f"DEBUG: [DEFAULT] Setting insurer to '{final_insurer}' (ID: {final_insurer_id}) as no match found")
+            
+            # Suggest policy holder type
+            num_members = None
+            if total_members_value and isinstance(total_members_value, (int, float)):
+                num_members = int(total_members_value)
+            elif total_members_value and isinstance(total_members_value, str):
+                try:
+                    num_members = int(total_members_value)
+                except ValueError:
+                    pass
+            
+            policy_holder_suggestion = await _suggest_policy_holder_type_from_tob(
+                upload_file=upload_file,
+                num_members=num_members,
+                product=product_name,  # Pass product name
+                detected_type=product_result.detected_type,
+                company_name=product_result.company_name
+            )
+            
+            # Get plan recommendation (no location for multipart/form-data)
+            plan_recommendation = None
+            if product_id and claim_handler_id and policy_holder_suggestion.get("target_group_category") is not None:
+                target_group_category_id = policy_holder_suggestion.get("target_group_category")
+                target_group_category_label = PolicyHolderTypeService.CATEGORY_LABELS.get(target_group_category_id)
+                if target_group_category_label:
+                    plan_recommendation = await _get_plan_recommendation_for_category(
+                        category="",
+                        claim_handler_id=claim_handler_id,
+                        product_id=product_id,
+                        target_group_category=target_group_category_label,
+                        local_network=network_result.local_network,
+                        location=None,  # No location for multipart/form-data
+                        product_name=product_name,
+                        sql_server_db=sql_server_db
+                    )
+            
             # Combine results (for backward compatibility, return as single result in array)
             combined_response = CombinedTOBAnalysisWithCategoryResponse(
                 product=product_name,
@@ -2184,17 +3387,22 @@ async def analyze_tob(
                 company_name=product_result.company_name,
                 detected_type=product_result.detected_type,
                 detected_from=product_result.detected_from,
+                insurer=final_insurer,
+                insurer_id=final_insurer_id,
+                policy_holder_type=policy_holder_suggestion.get("policy_holder_type"),
+                target_group_category=policy_holder_suggestion.get("target_group_category"),
+                policy_holder_type_id=policy_holder_suggestion.get("policy_holder_type_id"),
+                policy_holder_type_confidence=policy_holder_suggestion.get("confidence"),
+                policy_holder_type_reason=policy_holder_suggestion.get("reason"),
                 category="",  # No category for multipart/form-data
-                filename=file.filename if file else "unknown.pdf"
+                filename=file.filename if file else "unknown.pdf",
+                plan_recommendation=plan_recommendation
             )
-        
-        # For single file (multipart), create empty results_by_category
-        results_by_category = {}
         
         return MultipleTOBAnalysisWrapperResponse(
-            data=MultipleTOBAnalysisResponse(
-                results=[combined_response],
-                results_by_category=results_by_category
+            results=MultipleTOBAnalysisResponse(
+                data=[combined_response]
             )
         )
+    
 

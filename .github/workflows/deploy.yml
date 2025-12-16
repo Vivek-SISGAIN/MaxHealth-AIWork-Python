@@ -52,39 +52,59 @@ jobs:
             echo "SQL_SERVER_USERNAME is set: $([ -n "$SQL_SERVER_USERNAME" ] && echo 'yes' || echo 'no')"
             echo "SQL_SERVER_PASSWORD is set: $([ -n "$SQL_SERVER_PASSWORD" ] && echo 'yes' || echo 'no')"
             echo "SQL_SERVER_USE_WINDOWS_AUTH: $SQL_SERVER_USE_WINDOWS_AUTH"
-            # Update docker-compose.yml to include SQL Server environment variables from GitHub secrets
+            # Update docker-compose.yml to include ALL environment variables from .env file
             sudo -E python3 << 'PYEOF'
             import yaml
             import sys
             import os
             
-            # Get environment variables from GitHub secrets (passed via environment)
-            sql_server_vars = {
+            # Read ALL environment variables from .env file
+            env_vars_from_file = {}
+            if os.path.exists('.env'):
+                with open('.env', 'r') as f:
+                    for line in f:
+                        line = line.strip()
+                        # Skip comments and empty lines
+                        if line and not line.startswith('#') and '=' in line:
+                            key, value = line.split('=', 1)
+                            key = key.strip()
+                            value = value.strip()
+                            # Remove quotes if present
+                            if value.startswith('"') and value.endswith('"'):
+                                value = value[1:-1]
+                            elif value.startswith("'") and value.endswith("'"):
+                                value = value[1:-1]
+                            env_vars_from_file[key] = value
+                print(f"Loaded {len(env_vars_from_file)} environment variables from .env file")
+            else:
+                print("Warning: .env file not found")
+            
+            # Also get SQL Server vars from GitHub secrets (these override .env if provided)
+            sql_server_vars_from_secrets = {
                 'SQL_SERVER_HOST': os.environ.get('SQL_SERVER_HOST', ''),
                 'SQL_SERVER_DATABASE': os.environ.get('SQL_SERVER_DATABASE', ''),
                 'SQL_SERVER_USERNAME': os.environ.get('SQL_SERVER_USERNAME', ''),
                 'SQL_SERVER_PASSWORD': os.environ.get('SQL_SERVER_PASSWORD', ''),
-                'SQL_SERVER_USE_WINDOWS_AUTH': os.environ.get('SQL_SERVER_USE_WINDOWS_AUTH', 'true')
+                'SQL_SERVER_USE_WINDOWS_AUTH': os.environ.get('SQL_SERVER_USE_WINDOWS_AUTH', '')
             }
             
-            # Debug output
-            print(f"Received environment variables:")
-            for key, value in sql_server_vars.items():
-                if 'PASSWORD' in key:
-                    print(f"  {key}: {'*' * len(value) if value else '(empty)'}")
+            # Merge: secrets override .env file values
+            for key, value in sql_server_vars_from_secrets.items():
+                if value:  # Only override if secret has a value
+                    env_vars_from_file[key] = value
+                    print(f"Using {key} from GitHub secrets")
+            
+            # Debug: Show which important vars are present
+            important_vars = ['SQL_SERVER_HOST', 'OPENAI_API_KEY', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY']
+            print("Important environment variables status:")
+            for var in important_vars:
+                if var in env_vars_from_file:
+                    if 'PASSWORD' in var or 'KEY' in var:
+                        print(f"  {var}: {'*' * len(env_vars_from_file[var]) if env_vars_from_file[var] else '(empty)'}")
+                    else:
+                        print(f"  {var}: {env_vars_from_file[var] if env_vars_from_file[var] else '(empty)'}")
                 else:
-                    print(f"  {key}: {value if value else '(empty)'}")
-            
-            # Filter out empty values (but keep SQL_SERVER_USE_WINDOWS_AUTH even if empty, use default)
-            filtered_vars = {}
-            for k, v in sql_server_vars.items():
-                if k == 'SQL_SERVER_USE_WINDOWS_AUTH':
-                    filtered_vars[k] = v if v else 'true'
-                elif v:
-                    filtered_vars[k] = v
-            
-            sql_server_vars = filtered_vars
-            print(f"Filtered to {len(sql_server_vars)} variables to add")
+                    print(f"  {var}: (not found)")
             
             try:
                 # Read docker-compose.yml
@@ -108,18 +128,17 @@ jobs:
                                 elif isinstance(item, dict):
                                     env_dict.update(item)
                             
-                            # Remove existing SQL_SERVER vars and add new ones
-                            for key in list(env_dict.keys()):
-                                if key.startswith('SQL_SERVER'):
-                                    del env_dict[key]
+                            # Keep PYTHONUNBUFFERED if it exists, remove all others
+                            python_unbuffered = env_dict.get('PYTHONUNBUFFERED', '1')
+                            env_dict = {'PYTHONUNBUFFERED': python_unbuffered}
                             
-                            # Add SQL_SERVER variables from GitHub secrets
-                            env_dict.update(sql_server_vars)
+                            # Add ALL variables from .env file
+                            env_dict.update(env_vars_from_file)
                             
                             # Convert back to list format
                             service_config['environment'] = [f"{k}={v}" for k, v in env_dict.items()]
                             
-                            print(f"Updated {service_name} with {len(sql_server_vars)} SQL Server environment variables")
+                            print(f"Updated {service_name} with {len(env_dict)} environment variables")
                             # Verify SQL_SERVER_HOST is present
                             if 'SQL_SERVER_HOST' in env_dict:
                                 print("✓ SQL_SERVER_HOST is configured")

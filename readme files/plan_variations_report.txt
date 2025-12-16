@@ -1,0 +1,174 @@
+﻿================================================================================
+PLAN VARIATIONS ANALYSIS
+================================================================================
+2025-12-15 14:13:36,381 INFO sqlalchemy.engine.Engine SELECT CAST(SERVERPROPERTY('ProductVersion') AS VARCHAR)
+2025-12-15 14:13:36,381 INFO sqlalchemy.engine.Engine [raw sql] ()
+2025-12-15 14:13:36,474 INFO sqlalchemy.engine.Engine SELECT schema_name()
+2025-12-15 14:13:36,474 INFO sqlalchemy.engine.Engine [generated in 0.00032s] ()
+2025-12-15 14:13:36,735 INFO sqlalchemy.engine.Engine SELECT CAST('test max support' AS NVARCHAR(max))
+2025-12-15 14:13:36,735 INFO sqlalchemy.engine.Engine [generated in 0.00064s] ()
+2025-12-15 14:13:36,823 INFO sqlalchemy.engine.Engine SELECT 1 FROM fn_listextendedproperty(default, default, default, default, default, default, default)
+2025-12-15 14:13:36,823 INFO sqlalchemy.engine.Engine [generated in 0.00053s] ()
+2025-12-15 14:13:36,996 INFO sqlalchemy.engine.Engine BEGIN (implicit)
+2025-12-15 14:13:36,996 INFO sqlalchemy.engine.Engine 
+            SELECT 
+                p.ID AS PlanID,
+                p.Name AS PlanName,
+                p.IsArchived AS PlanIsArchived,
+                COUNT(DISTINCT pb.ID) AS TotalCoverages,
+                COUNT(DISTINCT CASE WHEN pb.IsArchived = 0 THEN pb.ID END) AS ActiveCoverages,
+                COUNT(DISTINCT CASE WHEN b.ConnectedToVariationCategory IS NOT NULL 
+                                    AND v.ID IS NOT NULL 
+                                    AND v.IsArchived = 0 
+                                    AND b.IsArchived = 0 
+                                    AND b.IsObsolete = 0 
+                                    THEN b.ConnectedToVariationCategory END) AS VariationCount
+            FROM dbo.HealthInsurancePlan p
+            LEFT JOIN dbo.HealthInsurancePlanCoverage pb ON p.ID = pb.HealthInsurancePlanID
+            LEFT JOIN dbo.Benefit b ON pb.BenefitID = b.ID
+            LEFT JOIN dbo.VariationBenefitCategory v ON b.ConnectedToVariationCategory = v.ID
+            WHERE p.IsArchived = 0
+            GROUP BY p.ID, p.Name, p.IsArchived
+            ORDER BY VariationCount DESC, p.Name
+        
+2025-12-15 14:13:36,996 INFO sqlalchemy.engine.Engine [generated in 0.00063s] ()
+2025-12-15 14:13:37,179 INFO sqlalchemy.engine.Engine 
+            SELECT DISTINCT
+                pb.HealthInsurancePlanID AS PlanID,
+                b.ConnectedToVariationCategory AS VariationCategoryID
+            FROM dbo.HealthInsurancePlanCoverage pb
+            JOIN dbo.Benefit b ON pb.BenefitID = b.ID
+            JOIN dbo.VariationBenefitCategory v ON b.ConnectedToVariationCategory = v.ID
+            WHERE pb.IsArchived = 0
+              AND b.IsArchived = 0
+              AND b.IsObsolete = 0
+              AND b.ConnectedToVariationCategory IS NOT NULL
+              AND v.ID IS NOT NULL
+              AND v.IsArchived = 0
+        
+2025-12-15 14:13:37,179 INFO sqlalchemy.engine.Engine [generated in 0.00021s] ()
+
+SUMMARY STATISTICS
+================================================================================
+Total Active Plans: 136
+Plans WITH Variations: 135 (99.3%)
+Plans WITHOUT Variations: 1 (0.7%)
+
+PARAMETERS THAT DETERMINE VARIATIONS
+================================================================================
+
+1. ACTIVE COVERAGES:
+   Plans WITH variations - Avg coverages: 102.8
+   Plans WITHOUT variations - Avg coverages: 1.0
+
+2. PLANS WITHOUT VARIATIONS BREAKDOWN:
+   Plans with NO coverages: 0
+   Plans WITH coverages but NO variations: 1
+
+3. WHY PLANS WITH COVERAGES DON'T HAVE VARIATIONS:
+2025-12-15 14:13:37,606 INFO sqlalchemy.engine.Engine 
+                SELECT 
+                    COUNT(DISTINCT pb.ID) AS TotalCoverages,
+                    COUNT(DISTINCT CASE WHEN b.ConnectedToVariationCategory IS NOT NULL THEN pb.ID END) AS CoveragesWithVariationRef,
+                    COUNT(DISTINCT CASE WHEN b.ConnectedToVariationCategory IS NOT NULL 
+                                        AND v.ID IS NULL THEN pb.ID END) AS CoveragesWithInvalidVariationRef,
+                    COUNT(DISTINCT CASE WHEN b.ConnectedToVariationCategory IS NOT NULL 
+                                        AND v.ID IS NOT NULL 
+                                        AND v.IsArchived = 1 THEN pb.ID END) AS CoveragesWithArchivedVariation,
+                    COUNT(DISTINCT CASE WHEN b.ConnectedToVariationCategory IS NOT NULL 
+                                        AND v.ID IS NOT NULL 
+                                        AND v.IsArchived = 0 
+                                        AND b.IsArchived = 1 THEN pb.ID END) AS CoveragesWithArchivedBenefit,
+                    COUNT(DISTINCT CASE WHEN b.ConnectedToVariationCategory IS NOT NULL 
+                                        AND v.ID IS NOT NULL 
+                                        AND v.IsArchived = 0 
+                                        AND b.IsArchived = 0 
+                                        AND b.IsObsolete = 1 THEN pb.ID END) AS CoveragesWithObsoleteBenefit
+                FROM dbo.HealthInsurancePlanCoverage pb
+                JOIN dbo.Benefit b ON pb.BenefitID = b.ID
+                LEFT JOIN dbo.VariationBenefitCategory v ON b.ConnectedToVariationCategory = v.ID
+                WHERE pb.HealthInsurancePlanID = ?
+                  AND pb.IsArchived = 0
+            
+2025-12-15 14:13:37,606 INFO sqlalchemy.engine.Engine [generated in 0.00048s] (940,)
+   Sample Plan 940 Analysis:
+     - Total Active Coverages: 1
+     - Coverages with Variation Reference: 0
+     - Coverages with Invalid Variation Ref (category doesn't exist): 0
+     - Coverages with Archived Variation Category: 0
+     - Coverages with Archived Benefit: 0
+     - Coverages with Obsolete Benefit: 0
+
+4. MOST COMMON VARIATION CATEGORIES:
+2025-12-15 14:13:37,792 INFO sqlalchemy.engine.Engine 
+                    SELECT ID, VariationCategoryName 
+                    FROM dbo.VariationBenefitCategory 
+                    WHERE IsArchived = 0
+                
+2025-12-15 14:13:37,793 INFO sqlalchemy.engine.Engine [generated in 0.00094s] ()
+   - Health Check (ID: 5): 135 plans
+   - Maternity Co-Pay OP (ID: 28): 135 plans
+   - Co-Payment on Out Patient (ID: 11): 135 plans
+   - Pharmaceuticals/Drugs Sublimit (ID: 40): 135 plans
+   - Dental - Major (ID: 34): 135 plans
+   - Health Check - Co-Payment (ID: 37): 135 plans
+   - Dental (ID: 6): 135 plans
+   - Pre-existing and Chronic Conditions (ID: 26): 135 plans
+   - Psychiatry (ID: 9): 135 plans
+   - Maternity Co-Pay IP (ID: 29): 135 plans
+
+5. TOP 10 PLANS WITH MOST VARIATIONS:
+   1. Plan 790: GOLD MaxMed MICRO GROUP
+      Variations: 23, Active Coverages: 106
+   2. Plan 694: MaxMed GOLD MICRO GROUP 
+      Variations: 23, Active Coverages: 106
+   3. Plan 693: MaxMed PLATINUM MICRO GROUP 
+      Variations: 23, Active Coverages: 106
+   4. Plan 789: PLATINUM MaxMed MICRO GROUP
+      Variations: 23, Active Coverages: 106
+   5. Plan 791: SILVER MaxMed MICRO GROUP
+      Variations: 23, Active Coverages: 106
+   6. Plan 862:  MEDNET_MAXMED GOLD GROUP
+      Variations: 22, Active Coverages: 105
+   7. Plan 569: MaxMed 2023 BRONZE GROUP
+      Variations: 22, Active Coverages: 104
+   8. Plan 501: MaxMed 2023 BRONZE GROUP_V1
+      Variations: 22, Active Coverages: 104
+   9. Plan 498: MaxMed 2023 GOLD GROUP
+      Variations: 22, Active Coverages: 105
+   10. Plan 543: MaxMed 2023 GOLD MICRO GROUP 
+      Variations: 22, Active Coverages: 105
+
+6. SAMPLE PLANS WITHOUT VARIATIONS:
+   1. Plan 940: zyx
+      Active Coverages: 1
+
+PARAMETERS THAT DETERMINE IF A PLAN HAS VARIATIONS:
+================================================================================
+
+A plan HAS variations when ALL of the following conditions are met:
+
+1. Plan is NOT archived (IsArchived = 0)
+2. Plan has HealthInsurancePlanCoverage entries (active coverages)
+3. Benefits in those coverages have ConnectedToVariationCategory set (NOT NULL)
+4. The VariationBenefitCategory exists (v.ID IS NOT NULL)
+5. The VariationBenefitCategory is NOT archived (v.IsArchived = 0)
+6. The Benefit is NOT archived (b.IsArchived = 0)
+7. The Benefit is NOT obsolete (b.IsObsolete = 0)
+
+OR:
+
+8. Plan has Annual Limit variations in HealthInsurancePlanBenefit table
+   (stored differently - checked separately via get_annual_limit_variation())
+
+A plan DOES NOT have variations when:
+- Plan has no coverages at all
+- Plan has coverages but benefits don't have ConnectedToVariationCategory set
+- Plan has coverages with variation references but the variation category doesn't exist
+- Plan has coverages with variation references but the variation category is archived
+- Plan has coverages but all benefits are archived or obsolete
+        
+
+EXPORTING DETAILED DATA...
+   Exported to: plan_variations_analysis.json
+2025-12-15 14:13:37,885 INFO sqlalchemy.engine.Engine ROLLBACK
