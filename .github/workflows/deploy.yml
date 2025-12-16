@@ -39,32 +39,75 @@ jobs:
           key: ${{ secrets.SERVER_SSH_KEY }}
           script: |
             cd /home/ubuntu/deployments
-            # Ensure docker-compose.yml reads from .env file
-            python3 << 'PYEOF'
+            # Update docker-compose.yml to include SQL Server environment variables from GitHub secrets
+            sudo python3 << 'PYEOF'
             import yaml
             import sys
+            import os
+            
+            # Get environment variables from GitHub secrets (passed via environment)
+            sql_server_vars = {
+                'SQL_SERVER_HOST': os.environ.get('SQL_SERVER_HOST', ''),
+                'SQL_SERVER_DATABASE': os.environ.get('SQL_SERVER_DATABASE', ''),
+                'SQL_SERVER_USERNAME': os.environ.get('SQL_SERVER_USERNAME', ''),
+                'SQL_SERVER_PASSWORD': os.environ.get('SQL_SERVER_PASSWORD', ''),
+                'SQL_SERVER_USE_WINDOWS_AUTH': os.environ.get('SQL_SERVER_USE_WINDOWS_AUTH', 'true')
+            }
+            
+            # Filter out empty values
+            sql_server_vars = {k: v for k, v in sql_server_vars.items() if v}
             
             try:
+                # Read docker-compose.yml
                 with open('docker-compose.yml', 'r') as f:
                     compose = yaml.safe_load(f)
                 
                 if 'services' in compose:
                     for service_name, service_config in compose['services'].items():
                         if 'maxhealth-ai' in service_name.lower() or service_name == 'maxhealth-ai':
-                            # Add env_file if not present (to read from existing .env file)
-                            if 'env_file' not in service_config:
-                                service_config['env_file'] = ['.env']
-                                print(f"Added env_file to {service_name}")
-                            else:
-                                print(f"{service_name} already has env_file configured")
+                            # Get existing environment variables
+                            existing_env = service_config.get('environment', [])
+                            if not isinstance(existing_env, list):
+                                existing_env = []
+                            
+                            # Convert to dict for easier manipulation
+                            env_dict = {}
+                            for item in existing_env:
+                                if isinstance(item, str) and '=' in item:
+                                    key, value = item.split('=', 1)
+                                    env_dict[key] = value
+                                elif isinstance(item, dict):
+                                    env_dict.update(item)
+                            
+                            # Remove existing SQL_SERVER vars and add new ones
+                            for key in list(env_dict.keys()):
+                                if key.startswith('SQL_SERVER'):
+                                    del env_dict[key]
+                            
+                            # Add SQL_SERVER variables from GitHub secrets
+                            env_dict.update(sql_server_vars)
+                            
+                            # Convert back to list format
+                            service_config['environment'] = [f"{k}={v}" for k, v in env_dict.items()]
+                            
+                            print(f"Updated {service_name} with {len(sql_server_vars)} SQL Server environment variables")
                             break
                 
+                # Write back docker-compose.yml
                 with open('docker-compose.yml', 'w') as f:
                     yaml.dump(compose, f, default_flow_style=False, sort_keys=False, allow_unicode=True)
                 print("Updated docker-compose.yml successfully")
             except Exception as e:
                 print(f"Error updating docker-compose.yml: {e}", file=sys.stderr)
+                import traceback
+                traceback.print_exc()
                 sys.exit(1)
             PYEOF
             bash deploy.sh
+          envs: |
+            SQL_SERVER_HOST=${{ secrets.SQL_SERVER_HOST }}
+            SQL_SERVER_DATABASE=${{ secrets.SQL_SERVER_DATABASE }}
+            SQL_SERVER_USERNAME=${{ secrets.SQL_SERVER_USERNAME }}
+            SQL_SERVER_PASSWORD=${{ secrets.SQL_SERVER_PASSWORD }}
+            SQL_SERVER_USE_WINDOWS_AUTH=${{ secrets.SQL_SERVER_USE_WINDOWS_AUTH || 'true' }}
 
