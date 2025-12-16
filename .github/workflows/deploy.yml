@@ -37,14 +37,14 @@ jobs:
           host: ${{ secrets.SERVER_HOST }}
           username: ${{ secrets.SERVER_USERNAME }}
           key: ${{ secrets.SERVER_SSH_KEY }}
-          envs: |
-            SQL_SERVER_HOST=${{ secrets.SQL_SERVER_HOST }}
-            SQL_SERVER_DATABASE=${{ secrets.SQL_SERVER_DATABASE }}
-            SQL_SERVER_USERNAME=${{ secrets.SQL_SERVER_USERNAME }}
-            SQL_SERVER_PASSWORD=${{ secrets.SQL_SERVER_PASSWORD }}
-            SQL_SERVER_USE_WINDOWS_AUTH=${{ secrets.SQL_SERVER_USE_WINDOWS_AUTH || 'true' }}
           script: |
             cd /home/ubuntu/deployments
+            # Export environment variables from GitHub secrets directly
+            export SQL_SERVER_HOST="${{ secrets.SQL_SERVER_HOST }}"
+            export SQL_SERVER_DATABASE="${{ secrets.SQL_SERVER_DATABASE }}"
+            export SQL_SERVER_USERNAME="${{ secrets.SQL_SERVER_USERNAME }}"
+            export SQL_SERVER_PASSWORD="${{ secrets.SQL_SERVER_PASSWORD }}"
+            export SQL_SERVER_USE_WINDOWS_AUTH="${{ secrets.SQL_SERVER_USE_WINDOWS_AUTH || 'true' }}"
             # Debug: Print environment variables (without sensitive values)
             echo "Checking environment variables..."
             echo "SQL_SERVER_HOST is set: $([ -n "$SQL_SERVER_HOST" ] && echo 'yes' || echo 'no')"
