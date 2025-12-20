@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from app.database import get_db, get_sql_server_db
 from app.services.plan_variation_service import PlanVariationService
 from app.services.tob_benefit_extraction_service import TOBBenefitExtractionService
+from app.services.variation_llm_comparison_service import VariationLLMComparisonService
 from app.models.tob import TOBBenefit
 from app.api.products import _extract_numeric_value, _get_plan_annual_limits, _create_upload_file_from_base64, _fetch_file_from_url, TOBFileData
 from app.schemas.plan_variation import (
@@ -24,7 +25,14 @@ from app.schemas.plan_variation import (
     PlanVariationsWithTOBRequest,
     PlanVariationsWithRecommendationResponse,
     AnnualLimitAnalysisResponse,
-    AnnualLimitVariationWithPriceResponse
+    AnnualLimitVariationWithPriceResponse,
+    AnnualLimitVariationsResponse,
+    AnnualLimitVariationItemResponse,
+    PlanVariationsByBenefitPointersRequest,
+    PlanVariationsByBenefitPointersResponse,
+    PlanVariationMatchResponse,
+    TOBBenefitPointersRequest,
+    MinimalVariationBenefitResponse
 )
 
 router = APIRouter(prefix="/plan-variations", tags=["plan-variations"])
@@ -317,6 +325,64 @@ def suggest_variations_for_plan(
     return suggestions
 
 
+@router.get("/plans/{plan_id}/variations/annual-limit", response_model=AnnualLimitVariationsResponse)
+def get_annual_limit_variations(
+    plan_id: int,
+    sql_server_db: Session = Depends(get_sql_server_db)
+):
+    """
+    Get annual limit variations for a specific plan
+    
+    Returns all annual limit variations (CategoryID = 1) for the specified plan
+    from HealthInsurancePlanBenefit, AddOns, and VariationBenefitCategory tables.
+    """
+    from sqlalchemy import text
+    
+    query = text("""
+        SELECT 
+            a.ID,
+            b.HealthInsurancePlanID,
+            a.Name,
+            b.Description,
+            a.CategoryID,
+            c.VariationCategoryName,
+            b.AdditionalPremium,
+            b.IsPercentage,
+            b.IsReduction
+        FROM dbo.HealthInsurancePlanBenefit b
+        JOIN dbo.AddOns a ON b.AddOnsID = a.ID
+        JOIN dbo.VariationBenefitCategory c ON a.CategoryID = c.ID
+        WHERE b.HealthInsurancePlanID = :plan_id
+          AND a.CategoryID = 1   -- Annual Limit
+          AND a.IsArchived = 0
+          AND a.IsObsolete = 0
+          AND b.IsAvailable = 1
+    """)
+    
+    result = sql_server_db.execute(query, {"plan_id": plan_id})
+    
+    variations = []
+    for row in result:
+        variations.append(
+            AnnualLimitVariationItemResponse(
+                id=row[0],  # a.ID
+                health_insurance_plan_id=row[1],  # b.HealthInsurancePlanID
+                name=row[2],  # a.Name
+                description=row[3],  # b.Description
+                category=row[4],  # a.CategoryID
+                variation_category_name=row[5],  # c.VariationCategoryName
+                additional_premium=row[6] if row[6] is not None else None,  # b.AdditionalPremium
+                is_percentage=bool(row[7]) if row[7] is not None else None,  # b.IsPercentage
+                is_reduction=bool(row[8]) if row[8] is not None else None  # b.IsReduction
+            )
+        )
+    
+    return AnnualLimitVariationsResponse(
+        plan_id=plan_id,
+        variations=variations
+    )
+
+
 @router.post("/plans/{plan_id}/variations/annual-limit", response_model=AnnualLimitVariationWithPriceResponse)
 async def get_annual_limit_variations_with_prices(
     plan_id: int,
@@ -324,11 +390,12 @@ async def get_annual_limit_variations_with_prices(
     sql_server_db: Session = Depends(get_sql_server_db)
 ):
     """
-    Extract annual limit from TOB and return all Annual Limit variations with prices
+    Extract annual limit from TOB and return Annual Limit variations with prices
     
     **Purpose:**
     - Extracts ONLY annual limit from TOB document
-    - Returns all available Annual Limit variations with prices (additional_premium)
+    - Returns only Annual Limit variations that are equal to or higher than TOB annual limit
+    - If TOB is not provided, returns all available variations
     - Recommends best variation that meets/exceeds TOB requirement
     
     **Request Body (Optional):**
@@ -342,7 +409,8 @@ async def get_annual_limit_variations_with_prices(
     ```
     
     **Response:**
-    - All Annual Limit variations sorted by limit value (ascending)
+    - Filtered Annual Limit variations (>= TOB annual limit) sorted by limit value (ascending)
+    - If TOB not provided, returns all available variations
     - Each variation includes limit_value and additional_premium
     - Recommended variation based on TOB requirement
     """
@@ -413,29 +481,21 @@ async def get_annual_limit_variations_with_prices(
                 if isinstance(tob_annual_limit_text, dict):
                     tob_annual_limit = float(tob_annual_limit_text.get('AED', tob_annual_limit_text.get('USD', 0)))
                 elif isinstance(tob_annual_limit_text, str):
-                    # Try to extract AED value first
-                    aed_match = re.search(r'AED[:\s]+(\d+)', tob_annual_limit_text, re.IGNORECASE)
-                    if aed_match:
-                        tob_annual_limit = float(aed_match.group(1))
-                    else:
-                        # Try parsing JSON dict format
-                        if 'value:' in tob_annual_limit_text.lower():
-                            parts = tob_annual_limit_text.split('value:', 1)
-                            if len(parts) > 1:
-                                value_part = parts[1].strip()
-                                if value_part.startswith('{'):
-                                    try:
-                                        parsed = json.loads(value_part)
-                                        if isinstance(parsed, dict):
-                                            tob_annual_limit = float(parsed.get('AED', parsed.get('USD', 0)))
-                                    except:
-                                        tob_annual_limit = _extract_numeric_value(tob_annual_limit_text)
-                                else:
-                                    tob_annual_limit = _extract_numeric_value(value_part)
-                            else:
-                                tob_annual_limit = _extract_numeric_value(tob_annual_limit_text)
-                        else:
-                            tob_annual_limit = _extract_numeric_value(tob_annual_limit_text)
+                    # Use _extract_numeric_value which properly handles commas and "Million" keywords
+                    # This will correctly parse "AED 5,000,000" -> 5000000.0
+                    tob_annual_limit = _extract_numeric_value(tob_annual_limit_text)
+                    # If extraction failed, try parsing JSON dict format as fallback
+                    if tob_annual_limit is None and 'value:' in tob_annual_limit_text.lower():
+                        parts = tob_annual_limit_text.split('value:', 1)
+                        if len(parts) > 1:
+                            value_part = parts[1].strip()
+                            if value_part.startswith('{'):
+                                try:
+                                    parsed = json.loads(value_part)
+                                    if isinstance(parsed, dict):
+                                        tob_annual_limit = float(parsed.get('AED', parsed.get('USD', 0)))
+                                except:
+                                    pass
                 else:
                     tob_annual_limit = _extract_numeric_value(str(tob_annual_limit_text))
                     
@@ -450,53 +510,98 @@ async def get_annual_limit_variations_with_prices(
     plan_limit_data = plan_limits.get(plan_id)
     plan_base_annual_limit = plan_limit_data.get("value") if plan_limit_data else None
     
-    # Step 3: Get all Annual Limit variations with prices
-    annual_limit_variation = PlanVariationService.get_annual_limit_variation(sql_server_db, plan_id) or {}
+    # Step 3: Get all Annual Limit variations using the same query as GET endpoint
+    from sqlalchemy import text
     
-    # Build variations list with prices
+    query = text("""
+        SELECT 
+            a.ID,
+            b.HealthInsurancePlanID,
+            a.Name,
+            b.Description,
+            a.CategoryID,
+            c.VariationCategoryName,
+            b.AdditionalPremium,
+            b.IsPercentage,
+            b.IsReduction,
+            b.ID AS PlanBenefitID
+        FROM dbo.HealthInsurancePlanBenefit b
+        JOIN dbo.AddOns a ON b.AddOnsID = a.ID
+        JOIN dbo.VariationBenefitCategory c ON a.CategoryID = c.ID
+        WHERE b.HealthInsurancePlanID = :plan_id
+          AND a.CategoryID = 1   -- Annual Limit
+          AND a.IsArchived = 0
+          AND a.IsObsolete = 0
+          AND b.IsAvailable = 1
+    """)
+    
+    result = sql_server_db.execute(query, {"plan_id": plan_id})
+    
+    # Build variations list with prices, extracting limit values from description
     variation_benefits: List[VariationBenefitResponse] = []
-    for benefit in annual_limit_variation.get("benefits", []) or []:
-        limit_value = benefit.get("limit_value")
+    for row in result:
+        addon_id = row[0]  # a.ID
+        plan_id_db = row[1]  # b.HealthInsurancePlanID
+        name = row[2]  # a.Name
+        description = row[3]  # b.Description
+        category_id = row[4]  # a.CategoryID
+        variation_category_name = row[5]  # c.VariationCategoryName
+        additional_premium = row[6] if row[6] is not None else None  # b.AdditionalPremium
+        is_percentage = bool(row[7]) if row[7] is not None else None  # b.IsPercentage
+        is_reduction = bool(row[8]) if row[8] is not None else None  # b.IsReduction
+        plan_benefit_id = row[9]  # b.ID
+        
+        # Extract numeric value from description (e.g., "AED 3,000,000" -> 3000000)
+        limit_value = _extract_numeric_value(description)
+        # Also try extracting from name if description doesn't have a value
         if limit_value is None:
-            benefit_desc = benefit.get("benefit_description") or benefit.get("benefit_name") or ""
-            limit_value = _extract_numeric_value(benefit_desc)
+            limit_value = _extract_numeric_value(name)
         
         variation_benefits.append(
             VariationBenefitResponse(
-                plan_coverage_id=benefit.get("plan_coverage_id"),
-                benefit_id=benefit.get("benefit_id"),
-                benefit_name=benefit.get("benefit_name"),
-                benefit_description=benefit.get("benefit_description"),
-                category_name=benefit.get("category_name"),
-                is_covered=benefit.get("is_covered", True),
-                note=benefit.get("note"),
-                sequence=benefit.get("sequence", 0),
+                plan_coverage_id=plan_benefit_id,
+                benefit_id=addon_id,
+                benefit_name=name,
+                benefit_description=description,
+                category_name=variation_category_name,
+                is_covered=True,
+                note=None,
+                sequence=0,
                 limit_value=limit_value,
-                additional_premium=benefit.get("additional_premium")
+                additional_premium=additional_premium
             )
         )
     
     # Sort by limit value (ascending)
     variation_benefits.sort(key=lambda x: x.limit_value if x.limit_value else 0)
     
-    # Build base limit benefit
-    base_limit_benefit_raw = annual_limit_variation.get("base_limit_benefit")
+    # Step 4: Filter variations based on TOB annual limit (if provided)
+    # Only return variations that are equal to or higher than TOB annual limit
+    # Compare using limit_value extracted from description
+    if tob_annual_limit is not None:
+        # Filter to only include variations >= TOB annual limit
+        variation_benefits = [
+            b for b in variation_benefits 
+            if b.limit_value is not None and b.limit_value >= tob_annual_limit
+        ]
+    
+    # Build base limit benefit (if plan has a base annual limit)
     base_limit_benefit = None
-    if base_limit_benefit_raw:
+    if plan_base_annual_limit is not None:
         base_limit_benefit = VariationBenefitResponse(
-            plan_coverage_id=base_limit_benefit_raw.get("plan_benefit_id"),
-            benefit_id=base_limit_benefit_raw.get("addons_id"),
-            benefit_name=base_limit_benefit_raw.get("addon_name") or "Annual Limit Base",
-            benefit_description=base_limit_benefit_raw.get("description"),
+            plan_coverage_id=0,
+            benefit_id=0,
+            benefit_name="Annual Limit Base",
+            benefit_description=f"Base plan annual limit: {plan_base_annual_limit:,.0f}",
             category_name="Annual Limit",
             is_covered=True,
             note="Base plan annual limit",
             sequence=0,
             limit_value=plan_base_annual_limit,
-            additional_premium=base_limit_benefit_raw.get("additional_premium")
+            additional_premium=0
         )
     
-    # Step 4: Determine recommended variation
+    # Step 5: Determine recommended variation
     recommended_variation = None
     meets_requirement = None
     comparison_reason = ""
@@ -508,10 +613,9 @@ async def get_annual_limit_variations_with_prices(
         comparison_reason = f"Plan base limit ({plan_base_annual_limit:,.0f}) meets TOB requirement ({tob_annual_limit:,.0f})"
         recommended_variation = base_limit_benefit
     else:
-        # Find smallest variation >= TOB requirement
-        candidates = [b for b in variation_benefits if b.limit_value is not None and b.limit_value >= tob_annual_limit]
-        if candidates:
-            recommended_variation = sorted(candidates, key=lambda b: b.limit_value)[0]
+        # Find smallest variation >= TOB requirement (from filtered list)
+        if variation_benefits:
+            recommended_variation = variation_benefits[0]  # Already sorted ascending, first one is smallest >= TOB
             meets_requirement = True
             comparison_reason = f"Recommended: {recommended_variation.limit_value:,.0f} (meets TOB: {tob_annual_limit:,.0f}). Premium: {recommended_variation.additional_premium or 0}"
         else:
@@ -849,4 +953,813 @@ async def get_annual_limit_variation(
                 os.remove(temp_file_path)
             except:
                 pass
+
+
+@router.post("/plans/variations", response_model=PlanVariationsByBenefitPointersResponse)
+async def get_plan_variations_by_benefit_pointers(
+    request: PlanVariationsByBenefitPointersRequest,
+    sql_server_db: Session = Depends(get_sql_server_db)
+):
+    """
+    Get plan variations based on benefit pointers from multiple TOBs
+    
+    Accepts multiple TOBs (current_tobs and other_tobs) with benefit pointers.
+    For each TOB, fetches ALL variations for the plan_id and compares benefit values
+    with plan variations. Returns all variations with indication of which ones meet
+    or exceed the benefit value requirements.
+    
+    **Request Body:**{
+            "plan_id": 866,
+            "filename": "other_policy.pdf",
+            "category": "B",
+            "variation_category_id": 1,
+            "variation_category_name": "Annual Limit",
+            "tob_value": "USD: 1000000; AED: 3672500; GBP: 750000; EUR: 900000",
+            "tob_numeric_value": 3672500.0,
+            "matched_variations": [
+                {
+                    "plan_coverage_id": 193773,
+                    "benefit_id": 1,
+                    "benefit_name": "Annual Limit",
+                    "benefit_description": "AED 4,000,000",
+                    "category_name": "Annual Limit",
+                    "is_covered": true,
+                    "note": null,
+                    "sequence": 0,
+                    "limit_value": 4000000.0,
+                    "additional_premium": 0.0
+                },
+                {
+                    "plan_coverage_id": 199176,
+                    "benefit_id": 22576,
+                    "benefit_name": "Annual Limit Decrease Option AED 5,000,000",
+                    "benefit_description": "AED 5,000,000",
+                    "category_name": "Annual Limit",
+                    "is_covered": true,
+                    "note": null,
+                    "sequence": 0,
+                    "limit_value": 5000000.0,
+                    "additional_premium": 0.5
+                },
+                {
+                    "plan_coverage_id": 202375,
+                    "benefit_id": 24078,
+                    "benefit_name": "Annual Limit Decrease Option AED 5,000,000",
+                    "benefit_description": "AED 5,000,000",
+                    "category_name": "Annual Limit",
+                    "is_covered": true,
+                    "note": null,
+                    "sequence": 0,
+                    "limit_value": 5000000.0,
+                    "additional_premium": 0.01
+                },
+                {
+                    "plan_coverage_id": 198724,
+                    "benefit_id": 22407,
+                    "benefit_name": "Annual Limit Option AED 6,500,000",
+                    "benefit_description": "AED 6,500,000",
+                    "category_name": "Annual Limit",
+                    "is_covered": true,
+                    "note": null,
+                    "sequence": 0,
+                    "limit_value": 6500000.0,
+                    "additional_premium": 2.0
+                }
+            ],
+            "meets_requirement": true,
+            "comparison_reason": "Found 4 variation(s) >= TOB requirement (3,672,500)"
+        },
+    ```json
+    {
+        "current_tobs": [
+            {
+                "filename": "current_policy.pdf",
+                "plan_id": 790,
+                "category": "A",
+                "benefit_pointers": {
+                    "Annual Limit": "AED 5,000,000 Per Person Per Policy Year",
+                    "Dental": "80% covered",
+                    ...
+                }
+            }
+        ],
+        "other_tobs": [...]
+    }
+    ```
+    
+    **Response:**
+    - Returns ALL variations for each plan_id and benefit category
+    - Includes indication of which variations meet/exceed TOB benefit value requirements
+    - Variations are sorted by limit value and additional premium
+    """
+    from sqlalchemy import text
+    import re
+    
+    def _extract_numeric_value_from_benefit_pointer(benefit_value: Any) -> Optional[float]:
+        """
+        Extract numeric value from benefit pointer, preferring currency amounts over percentages.
+        Handles multi-currency strings and complex formats.
+        """
+        if not benefit_value:
+            return None
+        
+        if isinstance(benefit_value, (int, float)):
+            return float(benefit_value)
+        
+        if not isinstance(benefit_value, str):
+            benefit_value = str(benefit_value)
+        
+        # Handle multi-currency format: "USD: 1000000; AED: 3672500; GBP: 750000; EUR: 900000"
+        # Prefer AED, then USD, then others
+        if ';' in benefit_value or (':' in benefit_value and any(currency in benefit_value.upper() for currency in ['USD', 'AED', 'EUR', 'GBP'])):
+            currency_values = {}
+            # Split by semicolon or comma
+            parts = re.split(r'[;,]', benefit_value)
+            for part in parts:
+                if ':' in part:
+                    key_value = part.split(':', 1)
+                    if len(key_value) == 2:
+                        currency = key_value[0].strip().upper()
+                        value_str = key_value[1].strip()
+                        # Extract numeric value
+                        num_match = re.search(r'(\d+(?:[,\s]\d+)*)', value_str.replace(',', '').replace(' ', ''))
+                        if num_match:
+                            try:
+                                currency_values[currency] = float(num_match.group(1).replace(',', '').replace(' ', ''))
+                            except:
+                                pass
+            
+            # Prefer AED, then USD, then first available
+            if currency_values:
+                if 'AED' in currency_values:
+                    return currency_values['AED']
+                elif 'USD' in currency_values:
+                    return currency_values['USD']
+                else:
+                    return list(currency_values.values())[0]
+        
+        # Look for currency amounts first (AED, USD, EUR, GBP)
+        # Pattern: "AED 30,000" or "AED 5,000,000" or "Outside UAE: AED 30,000"
+        currency_patterns = [
+            (r'AED[:\s]+(\d+(?:[,\s]\d+)*)', True),  # AED first (preferred)
+            (r'USD[:\s]+(\d+(?:[,\s]\d+)*)', False),
+            (r'EUR[:\s]+(\d+(?:[,\s]\d+)*)', False),
+            (r'GBP[:\s]+(\d+(?:[,\s]\d+)*)', False)
+        ]
+        
+        currency_value = None
+        for pattern, is_preferred in currency_patterns:
+            matches = re.finditer(pattern, benefit_value, re.IGNORECASE)
+            for match in matches:
+                try:
+                    value_str = match.group(1).replace(',', '').replace(' ', '')
+                    value = float(value_str)
+                    # If AED, return immediately
+                    if is_preferred:
+                        return value
+                    # Store first non-AED currency match as fallback
+                    if currency_value is None:
+                        currency_value = value
+                except:
+                    continue
+        
+        # If we found a currency value (non-AED), return it
+        if currency_value is not None:
+            return currency_value
+        
+        # For percentage-based benefits, extract percentage value
+        # Check if this is a percentage-only benefit (no currency amounts found)
+        if '%' in benefit_value and currency_value is None:
+            pct_match = re.search(r'(\d+(?:\.\d+)?)\s*%', benefit_value)
+            if pct_match:
+                # Return percentage as negative to distinguish from currency amounts
+                # We'll handle this specially in comparison logic
+                return -float(pct_match.group(1))
+        
+        # Fallback: use standard extraction (but prefer larger values)
+        normalized = benefit_value.upper().replace(",", "")
+        numbers = re.findall(r'(\d+(?:\.\d+)?)', normalized)
+        if numbers:
+            num_values = [float(n) for n in numbers]
+            # Return the largest number (usually the main amount, not a percentage)
+            return max(num_values)
+        
+        return None
+    
+    # Map benefit pointer keys to variation category names
+    benefit_to_variation_mapping = {
+        "Annual Limit": "Annual Limit",
+        "Network": "Network",  # May not be in VariationBenefitCategory
+        "Area of Coverage": "Area of Coverage",  # May not be in VariationBenefitCategory
+        "Deductible / Excess on Consultation": "Deductible / Excess on Consultation",
+        "Co-Payment on Out Patient": "Co-Payment on Out Patient",
+        "Co-Payment on Pharmacy": "Co-Payment on Pharmacy",
+        "Pharmaceuticals/Drugs Sublimit": "Pharmaceuticals/Drugs Sublimit",
+        "Hospital Accommodation": "Hospital Accommodation",
+        "Hospital Charges": "Hospital Charges",
+        "Health Check": "Health Check",
+        "Health Check - Co-Payment": "Health Check - Co-Payment",
+        "Dental": "Dental",
+        "Dental - Co-Payment": "Dental - Co-Payment",
+        "Dental - Major": "Dental - Major",
+        "Alternative Medicine": "Alternative Medicine",
+        "Alternative Medicine - Co-Payment": "Alternative Medicine - Co-Payment",
+        "Maternity Limit": "Maternity Limit",
+        "Maternity Co-Pay OP": "Maternity Co-Pay OP",
+        "Maternity Co-Pay IP": "Maternity Co-Pay IP",
+        "Psychiatry": "Psychiatry",
+        "Psychiatry - Co-Payment": "Psychiatry - Co-Payment",
+        "Optical": "Optical",
+        "Optical - Lenses": "Optical - Lenses",
+        "Optical - Frames & Contact Lenses": "Optical - Frames & Contact Lenses",
+        "Optical - Co-Payment": "Optical - Co-Payment",
+        "Outpatient Physiotherapy": "Outpatient Physiotherapy"
+    }
+    
+    # Initialize LLM comparison service
+    llm_comparison_service = VariationLLMComparisonService()
+    
+    # Collect all tasks first for parallel processing
+    llm_tasks = []
+    task_contexts = []
+    
+    results = []
+    # Sort TOBs: current_tobs first (category A), then other_tobs (category B)
+    all_tobs = request.current_tobs + request.other_tobs
+    
+    # First pass: collect all data and prepare LLM tasks
+    for tob in all_tobs:
+        plan_id = tob.plan_id
+        benefit_pointers = tob.benefit_pointers
+        
+        # Process each benefit pointer
+        for benefit_name, benefit_value in benefit_pointers.items():
+            # Skip if benefit value is None or empty
+            if benefit_value is None or (isinstance(benefit_value, str) and not benefit_value.strip()):
+                continue
+            
+            # Get variation category name
+            variation_category_name = benefit_to_variation_mapping.get(benefit_name)
+            if not variation_category_name:
+                continue
+            
+            # Get variation category ID from database
+            category_query = text("""
+                SELECT ID, VariationCategoryName
+                FROM dbo.VariationBenefitCategory
+                WHERE VariationCategoryName = :var_name
+                  AND IsArchived = 0
+            """)
+            
+            category_result = sql_server_db.execute(category_query, {"var_name": variation_category_name})
+            category_row = category_result.fetchone()
+            
+            if not category_row:
+                # Variation category not found in database, skip
+                continue
+            
+            variation_category_id = category_row[0]
+            
+            # Extract numeric value from benefit pointer with improved logic
+            # Prefer currency amounts (AED) over percentages
+            tob_numeric_value = _extract_numeric_value_from_benefit_pointer(benefit_value)
+            
+            # Check if this is a percentage-based comparison
+            is_percentage_comparison = tob_numeric_value is not None and tob_numeric_value < 0
+            if is_percentage_comparison:
+                tob_percentage = abs(tob_numeric_value)  # Convert to positive percentage
+            else:
+                tob_percentage = None
+            
+            # Helper function to check if variation meets TOB requirement
+            def variation_meets_requirement(variation_desc: str, variation_note: str = None) -> bool:
+                """Check if a variation meets the TOB requirement"""
+                var_desc_lower = (variation_desc or "").lower()
+                var_note_lower = (variation_note or "").lower()
+                tob_lower = str(benefit_value).lower()
+                
+                # For percentage comparisons
+                if is_percentage_comparison:
+                    # Extract percentage from variation description or note
+                    var_pct_match = re.search(r'(\d+(?:\.\d+)?)\s*%', variation_desc or variation_note or "")
+                    if var_pct_match:
+                        var_percentage = float(var_pct_match.group(1))
+                        # Variation meets requirement if its percentage >= TOB percentage
+                        return var_percentage >= tob_percentage
+                    # If variation says "covered" or "100% covered" without explicit percentage, it's 100%
+                    if "covered" in var_desc_lower or "covered" in var_note_lower:
+                        if "not covered" not in var_note_lower:
+                            # "Covered" means 100%, which is >= any TOB percentage
+                            return True
+                    return False
+                
+                # For currency/amount comparisons
+                if tob_numeric_value is not None and tob_numeric_value > 0:
+                    variation_amount = _extract_numeric_value(variation_desc)
+                    if variation_amount is None:
+                        # Try extracting from note field
+                        variation_amount = _extract_numeric_value(variation_note)
+                    
+                    if variation_amount is not None:
+                        # Variation meets requirement if its amount >= TOB amount
+                        return variation_amount >= tob_numeric_value
+                    return False
+                
+                # If we can't extract TOB numeric value, check coverage status
+                # If TOB says "covered" or "100% covered", match variations that are covered
+                if "covered" in tob_lower or "100%" in tob_lower:
+                    # Match if variation is covered (not explicitly "not covered")
+                    if "covered" in var_desc_lower or "covered" in var_note_lower:
+                        if "not covered" not in var_note_lower:
+                            return True
+                    # Also match if note doesn't say "not covered" and description suggests coverage
+                    elif "not covered" not in var_note_lower and var_note_lower not in ["not covered", "nil"]:
+                        return True
+                
+                return False
+            
+            # Get variations for this plan and category - return ALL variations, not just matched ones
+            if variation_category_id == 1:  # Annual Limit - use special query
+                # Use the same query as GET annual-limit endpoint
+                variation_query = text("""
+                    SELECT 
+                        a.ID,
+                        b.HealthInsurancePlanID,
+                        a.Name,
+                        b.Description,
+                        a.CategoryID,
+                        c.VariationCategoryName,
+                        b.AdditionalPremium,
+                        b.IsPercentage,
+                        b.IsReduction,
+                        b.ID AS PlanBenefitID
+                    FROM dbo.HealthInsurancePlanBenefit b
+                    JOIN dbo.AddOns a ON b.AddOnsID = a.ID
+                    JOIN dbo.VariationBenefitCategory c ON a.CategoryID = c.ID
+                    WHERE b.HealthInsurancePlanID = :plan_id
+                      AND a.CategoryID = 1
+                      AND a.IsArchived = 0
+                      AND a.IsObsolete = 0
+                      AND b.IsAvailable = 1
+                """)
+                
+                variation_result = sql_server_db.execute(variation_query, {"plan_id": plan_id})
+                
+                all_variations = []
+                for row in variation_result:
+                    addon_id = row[0]
+                    plan_id_db = row[1]
+                    name = row[2]
+                    description = row[3]
+                    category_id = row[4]
+                    var_cat_name = row[5]
+                    additional_premium = row[6] if row[6] is not None else None
+                    is_percentage = bool(row[7]) if row[7] is not None else None
+                    is_reduction = bool(row[8]) if row[8] is not None else None
+                    plan_benefit_id = row[9]
+                    
+                    # Extract numeric value from description for display
+                    variation_limit_value = _extract_numeric_value(description)
+                    if variation_limit_value is None:
+                        variation_limit_value = _extract_numeric_value(name)
+                    
+                    # Create variation with ai_recommended=False initially
+                    all_variations.append(
+                        VariationBenefitResponse(
+                            plan_coverage_id=plan_benefit_id,
+                            benefit_id=addon_id,
+                            benefit_name=name,
+                            benefit_description=description,
+                            category_name=var_cat_name,
+                            is_covered=True,
+                            note=None,
+                            sequence=0,
+                            limit_value=variation_limit_value,
+                            additional_premium=additional_premium,
+                            ai_recommended=False
+                        )
+                    )
+                
+                # Sort by limit value ascending, then by additional_premium ascending
+                all_variations.sort(key=lambda x: (
+                    x.limit_value if x.limit_value else float('inf'),
+                    x.additional_premium if x.additional_premium is not None else float('inf')
+                ))
+                
+                # Filter out default plan benefits first (those with additional_premium = 0.0 or null)
+                # Only include actual variations (with additional premium)
+                actual_variations = [
+                    v for v in all_variations 
+                    if v.additional_premium is not None and v.additional_premium != 0.0
+                ]
+                
+                # Filter to only variations that meet the requirement (for meets_requirement flag)
+                matching_variations = [
+                    v for v in actual_variations 
+                    if variation_meets_requirement(v.benefit_description or v.benefit_name or "")
+                ]
+                
+                # Mark only the best matching variation as ai_recommended=True
+                if matching_variations:
+                    best_variation = matching_variations[0]  # Already sorted, first one is best
+                    # Find and update the best variation in actual_variations
+                    for i, var in enumerate(actual_variations):
+                        if (var.plan_coverage_id == best_variation.plan_coverage_id and 
+                            var.benefit_id == best_variation.benefit_id):
+                            # Create updated variation with ai_recommended=True
+                            actual_variations[i] = VariationBenefitResponse(
+                                plan_coverage_id=var.plan_coverage_id,
+                                benefit_id=var.benefit_id,
+                                benefit_name=var.benefit_name,
+                                benefit_description=var.benefit_description,
+                                category_name=var.category_name,
+                                is_covered=var.is_covered,
+                                note=var.note,
+                                sequence=var.sequence,
+                                limit_value=var.limit_value,
+                                additional_premium=var.additional_premium,
+                                ai_recommended=True
+                            )
+                            break
+                
+                # Use only actual variations (excluding default benefits)
+                all_variations = actual_variations
+            
+            else:
+                # For other variation categories, use VariationDetailResponse query
+                variation_details = PlanVariationService.get_variation_details_for_plan(
+                    sql_server_db, plan_id, variation_category_id
+                )
+                
+                if not variation_details:
+                    continue
+                
+                benefits = variation_details.get("benefits", [])
+                all_variations = []
+                
+                for benefit in benefits:
+                    benefit_desc = benefit.get("benefit_description") or benefit.get("benefit_name") or ""
+                    benefit_note = benefit.get("note") or ""
+                    
+                    # Extract numeric value for display
+                    variation_value = _extract_numeric_value(benefit_desc)
+                    if variation_value is None:
+                        variation_value = _extract_numeric_value(benefit_note)
+                    
+                    # Create variation with ai_recommended=False initially
+                    # Use plan_benefit_id if available (from HealthInsurancePlanBenefit), otherwise plan_coverage_id
+                    plan_coverage_id = benefit.get("plan_benefit_id") or benefit.get("plan_coverage_id", 0)
+                    all_variations.append(
+                        VariationBenefitResponse(
+                            plan_coverage_id=plan_coverage_id,
+                            benefit_id=benefit.get("benefit_id", 0),
+                            benefit_name=benefit.get("benefit_name"),
+                            benefit_description=benefit.get("benefit_description"),
+                            category_name=benefit.get("category_name"),
+                            is_covered=benefit.get("is_covered", True),
+                            note=benefit.get("note"),
+                            sequence=benefit.get("sequence", 0),
+                            limit_value=variation_value or benefit.get("limit_value"),
+                            additional_premium=benefit.get("additional_premium"),
+                            ai_recommended=False
+                        )
+                    )
+                
+                # Sort by limit_value ascending, then by additional_premium ascending
+                all_variations.sort(key=lambda x: (
+                    x.limit_value if x.limit_value is not None else float('inf'),
+                    x.additional_premium if x.additional_premium is not None else float('inf')
+                ))
+                
+                # Filter out default plan benefits
+                # For non-Annual Limit variations:
+                # - Include all variations from HealthInsurancePlanCoverage (plan_coverage_id > 0)
+                # - Include variations from HealthInsurancePlanBenefit only if additional_premium > 0
+                #   (exclude those with additional_premium = 0.0 as they are defaults)
+                actual_variations = [
+                    v for v in all_variations 
+                    if v.plan_coverage_id > 0 or (v.additional_premium is not None and v.additional_premium != 0.0)
+                ]
+                
+                # Filter to only variations that meet the requirement (for meets_requirement flag)
+                matching_variations = [
+                    v for v in actual_variations 
+                    if variation_meets_requirement(v.benefit_description or v.benefit_name or "", v.note)
+                ]
+                
+                # Mark only the best matching variation as ai_recommended=True
+                if matching_variations:
+                    best_variation = matching_variations[0]  # Already sorted, first one is best
+                    # Find and update the best variation in actual_variations
+                    for i, var in enumerate(actual_variations):
+                        if (var.plan_coverage_id == best_variation.plan_coverage_id and 
+                            var.benefit_id == best_variation.benefit_id):
+                            # Create updated variation with ai_recommended=True
+                            actual_variations[i] = VariationBenefitResponse(
+                                plan_coverage_id=var.plan_coverage_id,
+                                benefit_id=var.benefit_id,
+                                benefit_name=var.benefit_name,
+                                benefit_description=var.benefit_description,
+                                category_name=var.category_name,
+                                is_covered=var.is_covered,
+                                note=var.note,
+                                sequence=var.sequence,
+                                limit_value=var.limit_value,
+                                additional_premium=var.additional_premium,
+                                ai_recommended=True
+                            )
+                            break
+                
+                # Use only actual variations (excluding default benefits)
+                all_variations = actual_variations
+            
+            # Use LLM to compare benefit pointer with variations
+            if all_variations:
+                # Convert variations to dict format for LLM service
+                variations_dict = [
+                    {
+                        "benefit_name": v.benefit_name,
+                        "benefit_description": v.benefit_description,
+                        "note": v.note,
+                        "limit_value": v.limit_value,
+                        "additional_premium": v.additional_premium,
+                        "plan_coverage_id": v.plan_coverage_id,
+                        "benefit_id": v.benefit_id
+                    }
+                    for v in all_variations
+                ]
+                
+                # Store LLM task for parallel execution (use closure-safe function)
+                def make_llm_task(bn, bv, vd, service):
+                    def task_func():
+                        return service.compare_benefit_with_variations(
+                            benefit_name=bn,
+                            benefit_pointer_value=str(bv),
+                            variations=vd
+                        )
+                    return task_func
+                
+                llm_tasks.append({
+                    "task": make_llm_task(benefit_name, benefit_value, variations_dict, llm_comparison_service),
+                    "context": {
+                        "all_variations": all_variations,
+                        "plan_id": plan_id,
+                        "tob": tob,
+                        "variation_category_id": variation_category_id,
+                        "variation_category_name": variation_category_name,
+                        "tob_numeric_value": tob_numeric_value,
+                        "is_percentage_comparison": is_percentage_comparison,
+                        "tob_percentage": tob_percentage,
+                        "benefit_value": benefit_value
+                    }
+                })
+                continue  # Skip processing, will process after parallel LLM calls
+                
+                # Update variations with LLM results
+                # Create a map of LLM matched variations for quick lookup
+                llm_matched_map = {}
+                for llm_var in llm_result.get("matched_variations", []):
+                    key = (llm_var.get("plan_coverage_id"), llm_var.get("benefit_id"))
+                    llm_matched_map[key] = llm_var
+                
+                # Get the best match from LLM result to ensure only one is marked
+                best_match = llm_result.get("best_match")
+                best_match_key = None
+                if best_match:
+                    best_match_key = (best_match.get("plan_coverage_id"), best_match.get("benefit_id"))
+                
+                matched_variations = []
+                for var in all_variations:
+                    key = (var.plan_coverage_id, var.benefit_id)
+                    matched_var = llm_matched_map.get(key)
+                    
+                    if matched_var:
+                        # Determine if this is the best match
+                        # Use best_match_key if available, otherwise use ai_recommended flag from LLM
+                        is_best = False
+                        if best_match_key:
+                            is_best = (key == best_match_key)
+                        else:
+                            is_best = matched_var.get("ai_recommended", False)
+                        
+                        # Update with LLM recommendation
+                        updated_var = VariationBenefitResponse(
+                            plan_coverage_id=var.plan_coverage_id,
+                            benefit_id=var.benefit_id,
+                            benefit_name=var.benefit_name,
+                            benefit_description=var.benefit_description,
+                            category_name=var.category_name,
+                            is_covered=var.is_covered,
+                            note=var.note,
+                            sequence=var.sequence,
+                            limit_value=var.limit_value,
+                            additional_premium=var.additional_premium,
+                            ai_recommended=is_best
+                        )
+                    else:
+                        # Keep original variation with ai_recommended=False
+                        updated_var = var
+                    
+                    matched_variations.append(updated_var)
+                
+                # Final safeguard: Ensure only one variation is marked as ai_recommended=True
+                ai_recommended_count = sum(1 for v in matched_variations if v.ai_recommended)
+                if ai_recommended_count > 1:
+                    # Keep only the first one marked, set others to False
+                    first_found = False
+                    for i, var in enumerate(matched_variations):
+                        if var.ai_recommended:
+                            if first_found:
+                                # This is a duplicate, set to False
+                                matched_variations[i] = VariationBenefitResponse(
+                                    plan_coverage_id=var.plan_coverage_id,
+                                    benefit_id=var.benefit_id,
+                                    benefit_name=var.benefit_name,
+                                    benefit_description=var.benefit_description,
+                                    category_name=var.category_name,
+                                    is_covered=var.is_covered,
+                                    note=var.note,
+                                    sequence=var.sequence,
+                                    limit_value=var.limit_value,
+                                    additional_premium=var.additional_premium,
+                                    ai_recommended=False
+                                )
+                            else:
+                                first_found = True
+                
+                meets_requirement = llm_result.get("meets_requirement", False)
+                comparison_reason = llm_result.get("reasoning", "")
+                
+                # If no LLM reasoning, use fallback
+                if not comparison_reason:
+                    if meets_requirement:
+                        best_match = llm_result.get("best_match")
+                        if best_match:
+                            comparison_reason = f"Found matching variation(s) that meet TOB requirement"
+                        else:
+                            comparison_reason = f"Found {len(llm_result.get('matched_variations', []))} variation(s) that meet TOB requirement"
+                    else:
+                        comparison_reason = f"Found {len(all_variations)} variation(s) available, but none meet TOB requirement"
+            else:
+                # No variations - add to results immediately
+                display_numeric_value = None
+                if tob_numeric_value is not None:
+                    if is_percentage_comparison:
+                        display_numeric_value = tob_percentage
+                    else:
+                        display_numeric_value = tob_numeric_value
+                
+                results.append(
+                    PlanVariationMatchResponse(
+                        plan_id=plan_id,
+                        filename=tob.filename,
+                        category=tob.category,
+                        variation_category_id=variation_category_id,
+                        variation_category_name=variation_category_name,
+                        tob_value=str(benefit_value),
+                        tob_numeric_value=display_numeric_value,
+                        matched_variations=[],
+                        meets_requirement=False,
+                        comparison_reason="No variations available for this benefit category"
+                    )
+                )
+    
+    # Execute all LLM calls in parallel using ThreadPoolExecutor
+    if llm_tasks:
+        # Use more workers for faster parallel execution (up to 20 concurrent LLM calls)
+        max_workers = min(20, len(llm_tasks))
+        executor = ThreadPoolExecutor(max_workers=max_workers)
+        loop = asyncio.get_event_loop()
+        
+        # Execute all LLM calls in parallel
+        llm_results = await asyncio.gather(*[
+            loop.run_in_executor(executor, task["task"])
+            for task in llm_tasks
+        ], return_exceptions=True)
+        
+        executor.shutdown(wait=False)
+        
+        # Process LLM results
+        for i, (llm_result, task_data) in enumerate(zip(llm_results, llm_tasks)):
+            if isinstance(llm_result, Exception):
+                # Handle error - use fallback
+                context = task_data["context"]
+                matched_variations = []
+                meets_requirement = False
+                comparison_reason = f"Error processing: {str(llm_result)}"
+            else:
+                context = task_data["context"]
+                all_variations = context["all_variations"]
+                
+                # Update variations with LLM results
+                llm_matched_map = {}
+                for llm_var in llm_result.get("matched_variations", []):
+                    key = (llm_var.get("plan_coverage_id"), llm_var.get("benefit_id"))
+                    llm_matched_map[key] = llm_var
+                
+                best_match = llm_result.get("best_match")
+                best_match_key = None
+                if best_match:
+                    best_match_key = (best_match.get("plan_coverage_id"), best_match.get("benefit_id"))
+                
+                # Only keep the recommended variation (ai_recommended=True)
+                recommended_variation = None
+                matched_variations = []
+                
+                for var in all_variations:
+                    key = (var.plan_coverage_id, var.benefit_id)
+                    matched_var = llm_matched_map.get(key)
+                    
+                    if matched_var:
+                        is_best = (best_match_key == key) if best_match_key else matched_var.get("ai_recommended", False)
+                        if is_best:
+                            # This is the recommended one - store it
+                            recommended_variation = VariationBenefitResponse(
+                                plan_coverage_id=var.plan_coverage_id,
+                                benefit_id=var.benefit_id,
+                                benefit_name=var.benefit_name,
+                                benefit_description=None,  # Remove description to reduce payload
+                                category_name=None,  # Remove category_name
+                                is_covered=True,  # Always true for variations
+                                note=None,  # Remove note
+                                sequence=0,  # Not needed
+                                limit_value=var.limit_value,
+                                additional_premium=var.additional_premium,
+                                ai_recommended=True
+                            )
+                            break  # Found the best match, no need to continue
+                
+                # If no recommended variation found from LLM matches, use first matched variation
+                if not recommended_variation and llm_matched_map:
+                    # Fallback: use first matched variation
+                    for var in all_variations:
+                        key = (var.plan_coverage_id, var.benefit_id)
+                        if key in llm_matched_map:
+                            recommended_variation = VariationBenefitResponse(
+                                plan_coverage_id=var.plan_coverage_id,
+                                benefit_id=var.benefit_id,
+                                benefit_name=var.benefit_name,
+                                benefit_description=None,
+                                category_name=None,
+                                is_covered=True,
+                                note=None,
+                                sequence=0,
+                                limit_value=var.limit_value,
+                                additional_premium=var.additional_premium,
+                                ai_recommended=True
+                            )
+                            break
+                
+                # Only include recommended variation in response
+                if recommended_variation:
+                    matched_variations = [recommended_variation]
+                
+                meets_requirement = llm_result.get("meets_requirement", False)
+                comparison_reason = llm_result.get("reasoning", "") or "LLM comparison completed"
+            
+            # Format numeric value
+            display_numeric_value = None
+            if context["tob_numeric_value"] is not None:
+                if context["is_percentage_comparison"]:
+                    display_numeric_value = context["tob_percentage"]
+                else:
+                    display_numeric_value = context["tob_numeric_value"]
+            
+            # Only add result if there's a recommended variation
+            if matched_variations:
+                results.append(
+                    PlanVariationMatchResponse(
+                        plan_id=context["plan_id"],
+                        filename=context["tob"].filename,
+                        category=context["tob"].category,
+                        variation_category_id=context["variation_category_id"],
+                        variation_category_name=context["variation_category_name"],
+                        tob_value=str(context["benefit_value"]),
+                        tob_numeric_value=display_numeric_value,
+                        matched_variations=matched_variations,  # Only recommended variation
+                        meets_requirement=meets_requirement,
+                        comparison_reason=comparison_reason[:100] if comparison_reason else None  # Truncate to 100 chars
+                    )
+                )
+    
+    # Sort results by category (A first, then B), then by plan_id
+    def sort_key(result: PlanVariationMatchResponse) -> tuple:
+        # Category A (current_tobs) comes before B (other_tobs)
+        category_order = {"A": 0, "B": 1, None: 2}
+        return (category_order.get(result.category, 2), result.plan_id, result.variation_category_id)
+    
+    results.sort(key=sort_key)
+    
+    # Create summary
+    summary = {
+        "total_tobs": len(all_tobs),
+        "total_matches": len(results),
+        "plans_analyzed": len(set(tob.plan_id for tob in all_tobs)),
+        "variations_found": sum(len(r.matched_variations) for r in results)
+    }
+    
+    return PlanVariationsByBenefitPointersResponse(
+        results=results,
+        summary=summary
+    )
 

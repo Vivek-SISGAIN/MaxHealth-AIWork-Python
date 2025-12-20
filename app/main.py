@@ -19,7 +19,11 @@ app = FastAPI(
 # CORS middleware
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # In production, specify allowed origins
+    allow_origins=[
+        "*",  # Allow all origins for development
+        "http://10.13.93.183",
+        "https://10.13.93.183",
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

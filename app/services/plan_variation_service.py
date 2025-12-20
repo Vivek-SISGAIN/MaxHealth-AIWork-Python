@@ -298,11 +298,18 @@ class PlanVariationService:
                 v.VariationCategoryName AS ConnectedVariationCategoryName,
                 pb.IsCovered,
                 pb.Note,
-                pb.Sequence
+                pb.Sequence,
+                plan_benefit.AdditionalPremium,
+                plan_benefit.ID AS PlanBenefitID
             FROM dbo.HealthInsurancePlanCoverage pb
             JOIN dbo.Benefit b ON pb.BenefitID = b.ID
             JOIN dbo.VariationBenefitCategory c ON b.CategoryID = c.ID
             LEFT JOIN dbo.VariationBenefitCategory v ON b.ConnectedToVariationCategory = v.ID
+            LEFT JOIN dbo.HealthInsurancePlanBenefit plan_benefit 
+                ON plan_benefit.HealthInsurancePlanID = pb.HealthInsurancePlanID
+                AND plan_benefit.AddOnsID = b.RelatedToAddOnsID
+                AND plan_benefit.IsArchived = 0
+                AND plan_benefit.IsAvailable = 1
             WHERE pb.HealthInsurancePlanID = :plan_id
               AND b.ConnectedToVariationCategory = :variation_category_id
               AND pb.IsArchived = 0
@@ -331,7 +338,9 @@ class PlanVariationService:
                 "category_name": row[6],
                 "is_covered": row[12],
                 "note": row[13],
-                "sequence": row[14]
+                "sequence": row[14],
+                "additional_premium": row[15] if row[15] is not None else None,  # AdditionalPremium from HealthInsurancePlanBenefit
+                "plan_benefit_id": row[16] if row[16] is not None else None  # PlanBenefitID
             })
         
         # For Annual Limit (ID=1), combine benefits from both sources if available
@@ -361,16 +370,76 @@ class PlanVariationService:
                 # No benefits found in either source
                 return None
         
-        # For other variations or if no annual limit benefits found
-        if not benefits:
+        # For other variations, also check HealthInsurancePlanBenefit table
+        # Some variations might be stored there (similar to Annual Limit)
+        benefit_variations = []
+        if variation_category_id != 1:
+            benefit_query = text("""
+                SELECT
+                    pb.ID AS PlanBenefitID,
+                    pb.AddOnsID,
+                    pb.Description,
+                    pb.AdditionalPremium,
+                    a.Name AS AddOnName,
+                    a.CategoryID
+                FROM dbo.HealthInsurancePlanBenefit pb
+                JOIN dbo.AddOns a ON pb.AddOnsID = a.ID
+                LEFT JOIN dbo.VariationBenefitCategory v ON a.CategoryID = v.ID
+                WHERE pb.HealthInsurancePlanID = :plan_id
+                  AND a.CategoryID = :variation_category_id
+                  AND pb.IsArchived = 0
+                  AND a.IsArchived = 0
+                  AND a.IsObsolete = 0
+                  AND pb.IsAvailable = 1
+                ORDER BY pb.AdditionalPremium, pb.ID
+            """)
+            
+            benefit_result = sql_server_db.execute(benefit_query, {
+                "plan_id": plan_id,
+                "variation_category_id": variation_category_id
+            })
+            
+            for row in benefit_result:
+                # Extract numeric value from description
+                import re
+                desc = row[2] or ""
+                limit_value = None
+                if desc:
+                    normalized = desc.upper().replace(",", "").replace(".", "")
+                    match = re.search(r'(\d+)', normalized)
+                    if match:
+                        try:
+                            limit_value = float(match.group(1))
+                        except:
+                            pass
+                
+                benefit_variations.append({
+                    "plan_coverage_id": 0,  # Not from HealthInsurancePlanCoverage
+                    "plan_benefit_id": row[0],
+                    "benefit_id": row[1],  # AddOnsID
+                    "benefit_name": row[4] or row[2] or "Variation",
+                    "benefit_description": row[2],
+                    "category_name": coverage_variation_name or f"Variation {variation_category_id}",
+                    "is_covered": True,
+                    "note": None,
+                    "sequence": 0,
+                    "additional_premium": row[3] if row[3] is not None else None,
+                    "limit_value": limit_value
+                })
+        
+        # Combine benefits from both sources
+        all_benefits = benefits + benefit_variations
+        
+        # Return if we have benefits from either source
+        if not all_benefits:
             return None
         
         return {
             "plan_id": plan_id,
             "variation_category_id": variation_category_id,
-            "variation_category_name": coverage_variation_name,
-            "benefits": benefits,
-            "benefit_count": len(benefits)
+            "variation_category_name": coverage_variation_name or f"Variation {variation_category_id}",
+            "benefits": all_benefits,
+            "benefit_count": len(all_benefits)
         }
     
     @staticmethod

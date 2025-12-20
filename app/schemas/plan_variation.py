@@ -36,6 +36,28 @@ class VariationBenefitResponse(BaseModel):
     sequence: int
     limit_value: Optional[float] = None  # Extracted limit value for Annual Limit variations
     additional_premium: Optional[float] = None  # Additional premium for this variation
+    ai_recommended: Optional[bool] = False  # True if this variation meets/exceeds TOB requirement
+
+
+class MinimalVariationBenefitResponse(BaseModel):
+    """Minimal response model for frontend - only essential fields"""
+    plan_coverage_id: int
+    benefit_id: int
+    benefit_name: Optional[str]
+    limit_value: Optional[float] = None
+    additional_premium: Optional[float] = None
+    ai_recommended: Optional[bool] = False
+
+
+class MinimalPlanVariationMatchResponse(BaseModel):
+    """Minimal response model for matched variation - optimized for speed"""
+    plan_id: int
+    variation_category_id: int
+    variation_category_name: str
+    tob_value: Optional[str] = None
+    matched_variations: List[MinimalVariationBenefitResponse] = []
+    ai_recommended_id: Optional[int] = None  # plan_coverage_id of recommended variation
+    meets_requirement: Optional[bool] = None
 
 
 class VariationDetailResponse(BaseModel):
@@ -138,3 +160,60 @@ class AnnualLimitVariationWithPriceResponse(BaseModel):
     meets_requirement: Optional[bool] = None  # Whether plan meets TOB requirement
     comparison_reason: Optional[str] = None  # Explanation of comparison
 
+
+class AnnualLimitVariationItemResponse(BaseModel):
+    """Response model for a single annual limit variation item"""
+    id: int  # AddOns ID (a.ID)
+    health_insurance_plan_id: int  # b.HealthInsurancePlanID
+    name: Optional[str]  # a.Name
+    description: Optional[str]  # b.Description
+    category: Optional[int]  # a.CategoryID
+    variation_category_name: Optional[str]  # c.VariationCategoryName
+    additional_premium: Optional[float]  # b.AdditionalPremium
+    is_percentage: Optional[bool]  # b.IsPercentage
+    is_reduction: Optional[bool]  # b.IsReduction
+
+
+class AnnualLimitVariationsResponse(BaseModel):
+    """Response model for annual limit variations list"""
+    plan_id: int
+    variations: List[AnnualLimitVariationItemResponse]
+
+
+class TOBBenefitPointersRequest(BaseModel):
+    """Request model for a single TOB with benefit pointers"""
+    filename: str
+    plan_id: int
+    category: Optional[str] = None
+    benefit_pointers: Dict[str, Any]  # Dictionary of variation category names to benefit values
+
+
+class PlanVariationsByBenefitPointersRequest(BaseModel):
+    """Request model for getting plan variations based on benefit pointers"""
+    current_tobs: List[TOBBenefitPointersRequest] = []
+    other_tobs: List[TOBBenefitPointersRequest] = []
+
+
+class PlanVariationMatchResponse(BaseModel):
+    """Response model for a matched variation"""
+    plan_id: int
+    filename: Optional[str] = None
+    category: Optional[str] = None
+    variation_category_id: int
+    variation_category_name: str
+    tob_value: Optional[str] = None  # Original TOB value
+    tob_numeric_value: Optional[float] = None  # Extracted numeric value
+    matched_variations: List[VariationBenefitResponse] = []  # Variations >= TOB value
+    meets_requirement: Optional[bool] = None
+    comparison_reason: Optional[str] = None
+
+
+class PlanVariationsByBenefitPointersResponse(BaseModel):
+    """Response model for plan variations by benefit pointers"""
+    results: List[PlanVariationMatchResponse] = []
+    summary: Optional[Dict[str, Any]] = None
+
+
+class MinimalPlanVariationsByBenefitPointersResponse(BaseModel):
+    """Minimal response model - optimized for speed"""
+    results: List[MinimalPlanVariationMatchResponse] = []
