@@ -837,6 +837,32 @@ class DocumentVerificationService:
         Returns:
             Dictionary with detected_type, confidence, reasoning, indicators_found
         """
+        # STRONG FILENAME-BASED PRIORITY: If filename contains "KYC" or "forms", prioritize KYC Form
+        filename_lower = filename.lower() if filename else ""
+        if main_category == "KYC Documents" and "KYC Form" in valid_sub_categories:
+            if ("kyc" in filename_lower and "form" in filename_lower) or ("kyc" in filename_lower and "forms" in filename_lower):
+                # Filename strongly suggests KYC Form - check if text also supports it
+                text_lower = text_sample.lower()
+                # Check if text contains KYC form indicators
+                kyc_form_indicators = [
+                    "know your customer",
+                    "kyc form",
+                    "kyc – company details",
+                    "registered name of the company",
+                    "company type",
+                    "business activity"
+                ]
+                has_kyc_form_indicators = any(indicator in text_lower for indicator in kyc_form_indicators)
+                
+                if has_kyc_form_indicators:
+                    # Filename AND content suggest KYC Form - return immediately with high confidence
+                    return {
+                        "detected_type": "KYC Form",
+                        "confidence": 0.95,
+                        "reasoning": f"Filename '{filename}' contains 'KYC' and 'form(s)', and document content contains KYC form indicators (form fields for company details). This is clearly a KYC Form, not a Certificate of Incumbency.",
+                        "indicators_found": ["Filename contains 'KYC' and 'form(s)'", "Document contains KYC form structure with company detail fields"]
+                    }
+        
         llm_provider = getattr(settings, 'LLM_PROVIDER', 'openai').lower()
         
         # Build detection prompt
@@ -849,6 +875,21 @@ class DocumentVerificationService:
                 result = self._call_anthropic_llm(prompt)
             else:
                 raise ValueError(f"LLM provider {llm_provider} not supported")
+            
+            # POST-PROCESSING: Override if filename strongly suggests KYC Form but LLM detected something else
+            detected_type = result.get("detected_type", "")
+            if main_category == "KYC Documents" and "KYC Form" in valid_sub_categories:
+                if ("kyc" in filename_lower and "form" in filename_lower) or ("kyc" in filename_lower and "forms" in filename_lower):
+                    if detected_type != "KYC Form":
+                        # Filename strongly suggests KYC Form but LLM detected something else
+                        # Check if detected type is Certificate of Incumbency (common confusion)
+                        if detected_type == "Certificate of Incumbency / Company Extract":
+                            # Override: Filename takes priority
+                            result["detected_type"] = "KYC Form"
+                            result["confidence"] = max(result.get("confidence", 0.0), 0.9)
+                            result["reasoning"] = f"Filename '{filename}' contains 'KYC' and 'form(s)' which strongly indicates this is a KYC Form. The document may mention 'Certificate of Incumbency' as a reference or requirement, but the document itself is a KYC Form to fill out. Original reasoning: {result.get('reasoning', '')}"
+                            if "Filename contains 'KYC' and 'form(s)'" not in result.get("indicators_found", []):
+                                result.setdefault("indicators_found", []).insert(0, "Filename contains 'KYC' and 'form(s)'")
             
             return result
         except Exception as e:
@@ -885,13 +926,33 @@ VALID SUB-CATEGORIES:
 
 TASK:
 1. Analyze the document content carefully
-2. Determine which sub-category best matches this document
-3. Provide confidence score (0.0-1.0) indicating how certain you are
-4. List specific indicators found in the document that support your detection
+2. Pay special attention to the filename - if filename contains "KYC" or "forms", it's likely a KYC Form
+3. Determine which sub-category best matches this document
+4. Provide confidence score (0.0-1.0) indicating how certain you are
+5. List specific indicators found in the document that support your detection
+
+CRITICAL FILENAME PRIORITY RULE:
+- **IF FILENAME CONTAINS "KYC" AND "form" OR "forms": The document MUST be classified as "KYC Form"**
+- Filename is a STRONG indicator - if filename is "KYC forms.pdf" or "KYC_form.pdf", it's almost certainly a KYC Form
+- Even if the text mentions "Certificate of Incumbency", if filename contains "KYC" and "form(s)", it's a KYC Form that may be asking ABOUT certificates, not a certificate itself
 
 IMPORTANT RULES:
 - For "Census List": Document must contain personal/demographic fields (name, gender, location, salary, Emirates ID, passport, visa) - NEVER rates or pricing
 - For "Ratesheet": Document must contain rates, amounts, pricing, fees - NEVER personal details like name, gender, location, salary
+- For "KYC Form": Document MUST be a FORM with:
+  * Title explicitly mentioning "KYC" or "Know Your Customer" or "KYC Form" or "KYC – Company Details"
+  * Form structure with labeled fields and spaces/lines to fill in
+  * Form fields for company details (Registered Name, Trading Names, Company Type checkboxes, Business Activity, Registration Number, etc.)
+  * Looks like a questionnaire/form to fill out, NOT an official certificate document
+  * May mention other documents (like "Certificate of Incumbency") as requirements or references, but the document ITSELF is a form
+- For "Certificate of Incumbency / Company Extract": Document MUST be an OFFICIAL CERTIFICATE:
+  * Certificate language like "This is to certify", "Certificate", "Extract"
+  * Issued by government authority or official registrar
+  * Official seal/stamp/signature
+  * NOT a form with fillable fields
+  * If document title says "KYC Form" or "Know Your Customer", it's a KYC Form, NOT a Certificate
+  * If filename contains "KYC" and "form(s)", it's a KYC Form, NOT a Certificate
+- CRITICAL DISTINCTION: If a document MENTIONS "Certificate of Incumbency" in the text but has form fields and filename contains "KYC form(s)", it's a KYC Form that references certificates, NOT a Certificate of Incumbency itself
 - Be accurate and specific - choose the sub-category that BEST matches the document content
 - If unsure, choose the most likely match but indicate lower confidence
 
@@ -1402,11 +1463,43 @@ Remember: When in doubt, set is_match to FALSE. Accuracy is more important than 
 - NOT an Establishment Card (different document)""",
                 
                 "Establishment Card": """An ESTABLISHMENT CARD that contains:
-- Establishment card title/heading
-- General Directorate of Residency and Foreigners Affairs
-- Establishment card specific format
-- NOT a Trade License (different document)
-- NOT a VAT Certificate (different document)"""
+                - Establishment card title/heading
+                - General Directorate of Residency and Foreigners Affairs
+                - Establishment card specific format
+                - NOT a Trade License (different document)
+                - NOT a VAT Certificate (different document)""",
+                
+                "KYC Form": """A KYC (Know Your Customer) FORM that contains:
+                - Form title explicitly mentioning "KYC" or "Know Your Customer" or "KYC Form" or "KYC – Company Details"
+                - Form structure with labeled fields/sections and spaces/lines to fill in (FORM format, not certificate format)
+                - Company details section with form fields for:
+                  * Registered name of company (with blank line/field to fill)
+                  * Trading names (if any) (with blank line/field to fill)
+                  * Company type checkboxes (Limited Liability, Public Shareholding, Private Shareholding, Partnership, etc.)
+                  * Business activity/activities (with blank line/field to fill)
+                  * Company registration number (with blank line/field to fill)
+                  * Place of registration (with blank line/field to fill)
+                  * Place of incorporation (with blank line/field to fill)
+                - Form fields with labels followed by blank spaces/lines/boxes to fill in (typical form structure)
+                - May be filled out (handwritten or typed) - shows it's a form to complete
+                - Looks like a form/questionnaire with fields to fill, NOT an official certificate document
+                - If filename contains "KYC" or "forms", it's likely a KYC Form
+                - NOT a Certificate of Incumbency (that's an official certificate document issued by authority, not a form to fill)
+                - NOT a Trade License (different document)
+                - NOT an Establishment Card (different document)
+                - NOT a VAT Certificate (different document)""",
+                
+                "Certificate of Incumbency / Company Extract": """A CERTIFICATE OF INCUMBENCY or COMPANY EXTRACT that contains:
+                - Official certificate/document format (not a form)
+                - Issued by a government authority or official registrar
+                - Certificate language like "This is to certify", "Certificate", "Extract"
+                - Company details presented as official information (not form fields)
+                - May include company name, registration details, directors, shareholders
+                - Official seal, stamp, or signature from issuing authority
+                - Certificate/document format, NOT a form with fillable fields
+                - NOT a KYC Form (KYC Form is a form to fill out, not an official certificate)
+                - NOT a Trade License (different document)
+                - NOT a VAT Certificate (different document)"""
             }
         }
         
