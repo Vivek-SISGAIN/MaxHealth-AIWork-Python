@@ -979,11 +979,28 @@ Respond in JSON format:
                 if textract_cache is None:
                     print(f"DEBUG: Detected image-based PDF (only {len(combined_text)} chars extracted). Using AWS Textract for OCR...")
                     try:
+                        # Try direct PDF analysis first
                         textract_cache = self.textract_parser.analyze_document(file_path)
                         print(f"DEBUG: Textract extracted text from image-based PDF (cached for reuse)")
                     except Exception as textract_error:
-                        print(f"DEBUG: Textract failed: {textract_error}. Using PyMuPDF result.")
-                        textract_cache = {"raw_text": ""}  # Cache empty result to avoid retrying
+                        error_str = str(textract_error)
+                        # If direct PDF analysis fails, try converting PDF pages to images and using detect_document_text
+                        if "UnsupportedDocumentException" in error_str or "unsupported document format" in error_str.lower():
+                            print(f"DEBUG: Direct PDF analysis failed ({error_str}). Trying PDF-to-image conversion with OCR...")
+                            try:
+                                # Convert PDF pages to images and use detect_document_text
+                                textract_cache = self._extract_text_from_pdf_as_images(file_path, pages_to_extract)
+                                if textract_cache and textract_cache.get("raw_text"):
+                                    print(f"DEBUG: Successfully extracted text using PDF-to-image OCR method")
+                                else:
+                                    print(f"DEBUG: PDF-to-image OCR didn't extract text")
+                                    textract_cache = {"raw_text": ""}
+                            except Exception as image_error:
+                                print(f"DEBUG: PDF-to-image OCR also failed: {image_error}")
+                                textract_cache = {"raw_text": ""}
+                        else:
+                            print(f"DEBUG: Textract failed: {textract_error}. Using PyMuPDF result.")
+                            textract_cache = {"raw_text": ""}  # Cache empty result to avoid retrying
                 
                 full_text = textract_cache.get("raw_text", "") if textract_cache else ""
                 
@@ -1030,6 +1047,86 @@ Respond in JSON format:
                     return (full_text[:max_chars] if len(full_text) > max_chars else full_text), textract_cache
             
             raise ValueError(f"Failed to extract text from PDF: {str(e)}")
+    
+    def _extract_text_from_pdf_as_images(self, file_path: str, num_pages: int) -> Optional[Dict[str, Any]]:
+        """
+        Convert PDF pages to images and extract text using Textract detect_document_text
+        This is a fallback when direct PDF analysis fails
+        
+        Args:
+            file_path: Path to PDF file
+            num_pages: Number of pages to process
+            
+        Returns:
+            Dictionary with raw_text extracted from images, or None if failed
+        """
+        if not self.textract_parser or not self.textract_parser.client:
+            return None
+        
+        try:
+            import fitz  # PyMuPDF
+            from PIL import Image
+            import io
+            
+            pdf_document = fitz.open(file_path)
+            total_pages = min(num_pages, len(pdf_document))
+            
+            all_text_blocks = []
+            
+            for page_num in range(total_pages):
+                page = pdf_document[page_num]
+                # Render page to image at 300 DPI
+                mat = fitz.Matrix(300/72, 300/72)
+                pix = page.get_pixmap(matrix=mat)
+                
+                # Convert to PIL Image
+                img_data = pix.tobytes("png")
+                image = Image.open(io.BytesIO(img_data))
+                
+                # Convert PIL Image to bytes (PNG format)
+                img_bytes = io.BytesIO()
+                image.save(img_bytes, format='PNG')
+                img_bytes.seek(0)
+                image_bytes = img_bytes.read()
+                
+                # Use AWS Textract detect_document_text on image
+                try:
+                    response = self.textract_parser.client.detect_document_text(
+                        Document={'Bytes': image_bytes}
+                    )
+                    
+                    # Extract text from response
+                    page_text_blocks = []
+                    for block in response.get('Blocks', []):
+                        if block.get('BlockType') == 'LINE':
+                            text = block.get('Text', '').strip()
+                            if text:
+                                page_text_blocks.append(text)
+                    
+                    if page_text_blocks:
+                        all_text_blocks.extend(page_text_blocks)
+                        print(f"DEBUG: Extracted {len(page_text_blocks)} text lines from page {page_num + 1}")
+                    
+                except Exception as textract_error:
+                    print(f"DEBUG: Textract failed for page {page_num + 1}: {textract_error}")
+                    continue
+            
+            pdf_document.close()
+            
+            if all_text_blocks:
+                combined_text = '\n'.join(all_text_blocks)
+                print(f"DEBUG: Successfully extracted {len(combined_text)} characters from {total_pages} pages using PDF-to-image OCR")
+                return {"raw_text": combined_text}
+            else:
+                print(f"DEBUG: No text extracted from PDF pages using PDF-to-image OCR")
+                return None
+                
+        except ImportError:
+            print(f"DEBUG: PyMuPDF not available for PDF-to-image conversion")
+            return None
+        except Exception as e:
+            print(f"DEBUG: PDF-to-image OCR extraction failed: {e}")
+            return None
     
     def _extract_excel_text(self, file_path: str, num_sheets: int = 1, textract_cache: Optional[Dict[str, Any]] = None) -> Tuple[str, Optional[Dict[str, Any]]]:
         """

@@ -65,6 +65,7 @@ class ScanAndRecommendNetworkJSONRequest(BaseModel):
     """JSON request body for scan-and-recommend-network endpoint"""
     tobFiles: List[TOBFileData]
     total_members: Optional[int] = Field(None, description="Total number of members. If total_members == 1, product will be set to 'Maxwell' and claim_handler to 'MEDNET'")
+    manual: Optional[bool] = Field(None, description="Manual mode: true to use defaults (maxmed, MEDNET) without TOB, false to upload TOB and process normally")
 
 
 def _create_upload_file_from_base64(base64_data: str, filename: str) -> UploadFile:
@@ -2873,6 +2874,7 @@ async def analyze_tob(
     request: Request,
     file: Optional[UploadFile] = File(None, description="TOB PDF file - for multipart/form-data requests"),
     total_members: Optional[int] = Query(None, description="Total number of members. If total_members == 1, product will be set to 'Maxwell' and claim_handler to 'MEDNET'"),
+    manual: Optional[bool] = Query(None, description="Manual mode: true to use defaults (maxmed, MEDNET) without TOB, false to upload TOB and process normally"),
     db: Session = Depends(get_db),
     sql_server_db: Session = Depends(get_sql_server_db)
 ):
@@ -2882,7 +2884,7 @@ async def analyze_tob(
     **Supports both JSON and multipart/form-data requests**
     
     **For JSON requests:**
-    - Send JSON body with structure: {"tobFiles": [{"path": "file.pdf", "preview": "data:application/pdf;base64,..." or "http://...", "category": "A"}]}
+    - Send JSON body with structure: {"tobFiles": [{"path": "file.pdf", "preview": "data:application/pdf;base64,..." or "http://...", "category": "A"}], "total_members": 5, "manual": true}
     - Always processes the FIRST file (index 0) from the tobFiles array
     - The 'preview' field should be a data URL (data:application/pdf;base64,...), HTTP/HTTPS URL, or use 'base64_data' field
     - Blob URLs are not supported - convert to base64 data URL first
@@ -2890,7 +2892,17 @@ async def analyze_tob(
     **For multipart/form-data requests:**
     - Send file as multipart/form-data with 'file' field
     
-    **Process:**
+    **Manual Parameter:**
+    - manual=true: Use default values without TOB processing:
+      - Product: "maxmed"
+      - Claim handler: "MEDNET"
+      - Local network: "Gold"
+      - Policy holder type: Determined from number of members
+      - Requires 'total_members' parameter
+      - TOB files are ignored if provided
+    - manual=false (default): Upload TOB and process normally - detects product, claim handler, and local network from TOB
+    
+    **Process (when manual=false or not specified):**
     1. Detects product from TOB by analyzing company logo/name:
        - Maxflex: Bupa, Allianz, Cigna flex
        - Maxmed: HanseMerkur, ADNIC, Orient, Sukoon, Daman, Takaful Emarat, Nextcare, or any other name (default)
@@ -2907,15 +2919,16 @@ async def analyze_tob(
        - Any other → MEDNET only
     
     **Returns:**
-    - product: Product name detected from TOB (Maxflex, Maxmed, Maxglobal, Maxwell)
-    - claim_handler: Claim handler name found/selected (NAS, NEURON, MEDNET, MAXNET)
-    - local_network: Local network tier detected from PDF (e.g., Gold, Silver, Platinum, CN, GN, RN, N1, N2, etc.) or null if not found
-    - source: "pdf" if found in PDF, "default" if defaulted
+    - product: Product name detected from TOB (Maxflex, Maxmed, Maxglobal, Maxwell) or "maxmed" if manual=true
+    - claim_handler: Claim handler name found/selected (NAS, NEURON, MEDNET, MAXNET) or "MEDNET" if manual=true
+    - local_network: Local network tier detected from PDF (e.g., Gold, Silver, Platinum, CN, GN, RN, N1, N2, etc.) or "Gold" if manual=true
+    - source: "pdf" if found in PDF, "default" if defaulted or manual=true
     - allowed_networks: List of allowed networks for this product
     - reason: Explanation for the detection
     - company_name: Detected company name from logo (if found)
     - detected_type: Type detected (company/individual/unknown)
     - detected_from: "logo" if detected from logo, null if no logo detected
+    - policy_holder_type: Policy holder type determined from number of members (when manual=true or when TOB is processed)
     """
     # Detect content type and handle JSON vs multipart/form-data
     content_type = request.headers.get("content-type", "").lower()
@@ -2944,6 +2957,145 @@ async def analyze_tob(
                 detail=f"Request body must be a JSON object. Got: {type(body).__name__}"
             )
         
+        # Get manual parameter from query or body
+        manual_value = manual  # From query parameter (FastAPI converts string "true"/"false" to boolean)
+        if isinstance(body, dict) and "manual" in body:
+            manual_value = body.get("manual")  # Override with body value if present
+        
+        # Convert string values to boolean for backward compatibility
+        if isinstance(manual_value, str):
+            manual_value = manual_value.lower().strip() in ("true", "yes", "1")
+        elif manual_value is None:
+            manual_value = False  # Default to False if not provided
+        
+        # Check if total_members == 1, then override product to Maxwell and claim_handler to MEDNET
+        # Check both query parameter and request body for total_members
+        total_members_value = total_members  # From query parameter
+        if isinstance(body, dict) and "total_members" in body:
+            total_members_value = body.get("total_members")  # Override with body value if present
+        
+        # Convert to int if it's a string (from query parameter)
+        if total_members_value is not None:
+            try:
+                total_members_value = int(total_members_value)
+            except (ValueError, TypeError):
+                total_members_value = None
+        
+        # If manual=true, ignore TOB files and use defaults
+        if manual_value is True:
+            if total_members_value is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail="When manual=true, 'total_members' is required."
+                )
+            
+            # Return default values: maxmed product, MEDNET claim handler, Gold local network
+            product_name = "maxmed"
+            claim_handler_name = "MEDNET"
+            default_local_network = "Gold"  # Default local network when manual=yes
+            
+            # Get product ID
+            from app.services.product_service import ProductService
+            product_folder_name = "MAXMED"
+            product_obj = ProductService.get_product_by_folder_name(sql_server_db, product_folder_name)
+            product_id = product_obj.ID if product_obj else None
+            
+            # Get claim handler ID
+            claim_handler_id = ProductService.get_network_id_by_name(sql_server_db, claim_handler_name)
+            
+            # Get default insurer
+            default_insurer_cache = None
+            try:
+                from sqlalchemy import text as sql_text
+                query_not_available = sql_text("""
+                    SELECT ID, InsurerName
+                    FROM dbo.Insurers
+                    WHERE ID = 5 AND IsArchived = 0
+                """)
+                result_not_available = sql_server_db.execute(query_not_available)
+                not_available_insurer = result_not_available.fetchone()
+                if not_available_insurer:
+                    default_insurer_cache = {
+                        'insurer': not_available_insurer[1],
+                        'insurer_id': not_available_insurer[0]
+                    }
+            except Exception as e:
+                print(f"Warning: Could not fetch default insurer: {e}")
+            
+            final_insurer = default_insurer_cache.get('insurer') if default_insurer_cache else "OTHER / NOT AVAILABLE"
+            final_insurer_id = default_insurer_cache.get('insurer_id') if default_insurer_cache else 5
+            
+            # Determine policy holder type based on number of members
+            policy_holder_suggestion = PolicyHolderTypeService.suggest_policy_holder_type(
+                num_members=total_members_value,
+                product=product_name,
+                detected_type=None,
+                tob_text=None,
+                company_name=None
+            )
+            
+            # Get category from first TOB file if provided, otherwise default to "A"
+            category = "A"
+            filename = "no_tob.pdf"
+            try:
+                if isinstance(body, dict) and "tobFiles" in body and body.get("tobFiles"):
+                    first_file = body["tobFiles"][0]
+                    if isinstance(first_file, dict):
+                        category = first_file.get("category", "A")
+                        filename = first_file.get("path", "no_tob.pdf")
+            except (IndexError, TypeError, AttributeError):
+                # If tobFiles is empty or malformed, use defaults
+                pass
+            
+            # Get plan recommendation if possible (before creating response)
+            plan_recommendation = None
+            if product_id and claim_handler_id and policy_holder_suggestion.get("target_group_category") is not None:
+                target_group_category_id = policy_holder_suggestion.get("target_group_category")
+                target_group_category_label = PolicyHolderTypeService.CATEGORY_LABELS.get(target_group_category_id)
+                if target_group_category_label:
+                    plan_recommendation = await _get_plan_recommendation_for_category(
+                        category=category,
+                        claim_handler_id=claim_handler_id,
+                        product_id=product_id,
+                        target_group_category=target_group_category_label,
+                        local_network=default_local_network,  # Use Gold as default
+                        location=None,
+                        product_name=product_name,
+                        sql_server_db=sql_server_db
+                    )
+            
+            # Create response with defaults
+            default_response = CombinedTOBAnalysisWithCategoryResponse(
+                product=product_name,
+                product_id=product_id,
+                claim_handler=claim_handler_name,
+                claim_handler_id=claim_handler_id,
+                local_network=default_local_network,  # Set to Gold
+                source="default",
+                allowed_networks=["MEDNET"],
+                reason=f"Manual mode (manual=true): Using default product 'Maxmed', claim handler 'MEDNET', and local network 'Gold'. Policy holder type determined from {total_members_value} member(s).",
+                company_name=None,
+                detected_type="unknown",
+                detected_from=None,
+                insurer=final_insurer,
+                insurer_id=final_insurer_id,
+                policy_holder_type=policy_holder_suggestion.get("policy_holder_type"),
+                target_group_category=policy_holder_suggestion.get("target_group_category"),
+                policy_holder_type_id=policy_holder_suggestion.get("policy_holder_type_id"),
+                policy_holder_type_confidence=policy_holder_suggestion.get("confidence"),
+                policy_holder_type_reason=policy_holder_suggestion.get("reason"),
+                category=category,
+                filename=filename,
+                plan_recommendation=plan_recommendation
+            )
+            
+            return MultipleTOBAnalysisWrapperResponse(
+                results=MultipleTOBAnalysisResponse(
+                    data=[default_response],
+                )
+            )
+        
+        # Continue with normal flow if manual=false or not specified
         if "tobFiles" not in body:
             raise HTTPException(
                 status_code=400,
@@ -2959,25 +3111,12 @@ async def analyze_tob(
                 detail=f"Invalid request structure: {error_msg}. Expected format: {{'tobFiles': [{{'path': 'file.pdf', 'preview': 'data:...' or 'http://...', 'category': 'A'}}]}}"
             )
         
-        # Validate that tobFiles array is not empty
+        # Validate that tobFiles array is not empty (unless manual=true, which is handled above)
         if not json_request.tobFiles:
             raise HTTPException(
                 status_code=400,
-                detail="'tobFiles' array cannot be empty. At least one file is required."
+                detail="'tobFiles' array cannot be empty. At least one file is required (unless manual=true)."
             )
-        
-        # Check if total_members == 1, then override product to Maxwell and claim_handler to MEDNET
-        # Check both query parameter and request body for total_members
-        total_members_value = total_members  # From query parameter
-        if isinstance(body, dict) and "total_members" in body:
-            total_members_value = body.get("total_members")  # Override with body value if present
-        
-        # Convert to int if it's a string (from query parameter)
-        if total_members_value is not None:
-            try:
-                total_members_value = int(total_members_value)
-            except (ValueError, TypeError):
-                total_members_value = None
         
         # Step 1: Load and cache all file contents in parallel
         async def _load_file_bytes(file_data: TOBFileData) -> tuple[TOBFileData, bytes]:
@@ -3148,6 +3287,116 @@ async def analyze_tob(
         )
     else:
         # Handle multipart/form-data (backward compatibility - single file only)
+        # Get manual parameter from query or form
+        manual_value = manual  # FastAPI converts string "true"/"false" to boolean
+        
+        # Convert string values to boolean for backward compatibility
+        if isinstance(manual_value, str):
+            manual_value = manual_value.lower().strip() in ("true", "yes", "1")
+        elif manual_value is None:
+            manual_value = False  # Default to False if not provided
+        
+        # Handle manual=true case for multipart/form-data
+        if manual_value is True:
+            if total_members is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail="When manual=true, 'total_members' is required."
+                )
+            
+            # Convert to int
+            try:
+                total_members_value = int(total_members)
+            except (ValueError, TypeError):
+                raise HTTPException(
+                    status_code=400,
+                    detail="'total_members' must be a valid integer."
+                )
+            
+            # Return default values: maxmed product, MEDNET claim handler, Gold local network
+            product_name = "maxmed"
+            claim_handler_name = "MEDNET"
+            default_local_network = "Gold"  # Default local network when manual=yes
+            
+            # Get product ID
+            from app.services.product_service import ProductService
+            product_folder_name = "MAXMED"
+            product_obj = ProductService.get_product_by_folder_name(sql_server_db, product_folder_name)
+            product_id = product_obj.ID if product_obj else None
+            
+            # Get claim handler ID
+            claim_handler_id = ProductService.get_network_id_by_name(sql_server_db, claim_handler_name)
+            
+            # Get default insurer
+            from sqlalchemy import text as sql_text
+            query_not_available = sql_text("""
+                SELECT ID, InsurerName
+                FROM dbo.Insurers
+                WHERE ID = 5 AND IsArchived = 0
+            """)
+            result_not_available = sql_server_db.execute(query_not_available)
+            not_available_insurer = result_not_available.fetchone()
+            final_insurer = not_available_insurer[1] if not_available_insurer else "OTHER / NOT AVAILABLE"
+            final_insurer_id = not_available_insurer[0] if not_available_insurer else 5
+            
+            # Determine policy holder type based on number of members
+            policy_holder_suggestion = PolicyHolderTypeService.suggest_policy_holder_type(
+                num_members=total_members_value,
+                product=product_name,
+                detected_type=None,
+                tob_text=None,
+                company_name=None
+            )
+            
+            # Get plan recommendation
+            plan_recommendation = None
+            if product_id and claim_handler_id and policy_holder_suggestion.get("target_group_category") is not None:
+                target_group_category_id = policy_holder_suggestion.get("target_group_category")
+                target_group_category_label = PolicyHolderTypeService.CATEGORY_LABELS.get(target_group_category_id)
+                if target_group_category_label:
+                    plan_recommendation = await _get_plan_recommendation_for_category(
+                        category="",
+                        claim_handler_id=claim_handler_id,
+                        product_id=product_id,
+                        target_group_category=target_group_category_label,
+                        local_network=default_local_network,  # Use Gold as default
+                        location=None,
+                        product_name=product_name,
+                        sql_server_db=sql_server_db
+                    )
+            
+            # Create response with defaults
+            combined_response = CombinedTOBAnalysisWithCategoryResponse(
+                product=product_name,
+                product_id=product_id,
+                claim_handler=claim_handler_name,
+                claim_handler_id=claim_handler_id,
+                local_network=default_local_network,  # Set to Gold
+                source="default",
+                allowed_networks=["MEDNET"],
+                reason=f"Manual mode (manual=true): Using default product 'Maxmed', claim handler 'MEDNET', and local network 'Gold'. Policy holder type determined from {total_members_value} member(s).",
+                company_name=None,
+                detected_type="unknown",
+                detected_from=None,
+                insurer=final_insurer,
+                insurer_id=final_insurer_id,
+                policy_holder_type=policy_holder_suggestion.get("policy_holder_type"),
+                target_group_category=policy_holder_suggestion.get("target_group_category"),
+                policy_holder_type_id=policy_holder_suggestion.get("policy_holder_type_id"),
+                policy_holder_type_confidence=policy_holder_suggestion.get("confidence"),
+                policy_holder_type_reason=policy_holder_suggestion.get("reason"),
+                category="",  # No category for multipart/form-data
+                filename=file.filename if file else "no_tob.pdf",
+                plan_recommendation=plan_recommendation
+            )
+            
+            return MultipleTOBAnalysisWrapperResponse(
+                results=MultipleTOBAnalysisResponse(
+                    data=[combined_response],
+                )
+            )
+        
+        # Continue with normal flow for multipart/form-data
         if not file:
             raise HTTPException(
                 status_code=400,
