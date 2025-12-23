@@ -2981,7 +2981,7 @@ async def analyze_tob(
             except (ValueError, TypeError):
                 total_members_value = None
         
-        # If manual=true, ignore TOB files and use defaults
+        # If manual=true, ignore TOB files and use defaults, but extract categories from payload
         if manual_value is True:
             if total_members_value is None:
                 raise HTTPException(
@@ -2992,7 +2992,7 @@ async def analyze_tob(
             # Return default values: maxmed product, MEDNET claim handler, Gold local network
             product_name = "maxmed"
             claim_handler_name = "MEDNET"
-            default_local_network = "Gold"  # Default local network when manual=yes
+            default_local_network = "Gold"  # Default local network when manual=true
             
             # Get product ID
             from app.services.product_service import ProductService
@@ -3034,64 +3034,82 @@ async def analyze_tob(
                 company_name=None
             )
             
-            # Get category from first TOB file if provided, otherwise default to "A"
-            category = "A"
-            filename = "no_tob.pdf"
+            # Extract categories from tobFiles payload (ignore filename and path)
+            categories = []
             try:
                 if isinstance(body, dict) and "tobFiles" in body and body.get("tobFiles"):
-                    first_file = body["tobFiles"][0]
-                    if isinstance(first_file, dict):
-                        category = first_file.get("category", "A")
-                        filename = first_file.get("path", "no_tob.pdf")
-            except (IndexError, TypeError, AttributeError):
-                # If tobFiles is empty or malformed, use defaults
+                    for file_data in body["tobFiles"]:
+                        if isinstance(file_data, dict):
+                            category = file_data.get("category")
+                            if category and category not in categories:
+                                categories.append(category)
+            except (TypeError, AttributeError):
                 pass
             
-            # Get plan recommendation if possible (before creating response)
-            plan_recommendation = None
-            if product_id and claim_handler_id and policy_holder_suggestion.get("target_group_category") is not None:
-                target_group_category_id = policy_holder_suggestion.get("target_group_category")
-                target_group_category_label = PolicyHolderTypeService.CATEGORY_LABELS.get(target_group_category_id)
-                if target_group_category_label:
-                    plan_recommendation = await _get_plan_recommendation_for_category(
-                        category=category,
-                        claim_handler_id=claim_handler_id,
-                        product_id=product_id,
-                        target_group_category=target_group_category_label,
-                        local_network=default_local_network,  # Use Gold as default
-                        location=None,
-                        product_name=product_name,
-                        sql_server_db=sql_server_db
-                    )
+            # If no categories found, default to "A"
+            if not categories:
+                categories = ["A"]
             
-            # Create response with defaults
-            default_response = CombinedTOBAnalysisWithCategoryResponse(
-                product=product_name,
-                product_id=product_id,
-                claim_handler=claim_handler_name,
-                claim_handler_id=claim_handler_id,
-                local_network=default_local_network,  # Set to Gold
-                source="default",
-                allowed_networks=["MEDNET"],
-                reason=f"Manual mode (manual=true): Using default product 'Maxmed', claim handler 'MEDNET', and local network 'Gold'. Policy holder type determined from {total_members_value} member(s).",
-                company_name=None,
-                detected_type="unknown",
-                detected_from=None,
-                insurer=final_insurer,
-                insurer_id=final_insurer_id,
-                policy_holder_type=policy_holder_suggestion.get("policy_holder_type"),
-                target_group_category=policy_holder_suggestion.get("target_group_category"),
-                policy_holder_type_id=policy_holder_suggestion.get("policy_holder_type_id"),
-                policy_holder_type_confidence=policy_holder_suggestion.get("confidence"),
-                policy_holder_type_reason=policy_holder_suggestion.get("reason"),
-                category=category,
-                filename=filename,
-                plan_recommendation=plan_recommendation
-            )
+            # Create responses for each category
+            responses = []
+            for category in categories:
+                # Get plan recommendation for this category
+                plan_recommendation = None
+                if product_id and claim_handler_id and policy_holder_suggestion.get("target_group_category") is not None:
+                    target_group_category_id = policy_holder_suggestion.get("target_group_category")
+                    target_group_category_label = PolicyHolderTypeService.CATEGORY_LABELS.get(target_group_category_id)
+                    if target_group_category_label:
+                        # Get location from file data if available
+                        location = None
+                        try:
+                            if isinstance(body, dict) and "tobFiles" in body:
+                                for file_data in body["tobFiles"]:
+                                    if isinstance(file_data, dict) and file_data.get("category") == category:
+                                        location = file_data.get("location")
+                                        break
+                        except (TypeError, AttributeError):
+                            pass
+                        
+                        plan_recommendation = await _get_plan_recommendation_for_category(
+                            category=category,
+                            claim_handler_id=claim_handler_id,
+                            product_id=product_id,
+                            target_group_category=target_group_category_label,
+                            local_network=default_local_network,  # Use Gold as default
+                            location=location,
+                            product_name=product_name,
+                            sql_server_db=sql_server_db
+                        )
+                
+                # Create response for this category
+                category_response = CombinedTOBAnalysisWithCategoryResponse(
+                    product=product_name,
+                    product_id=product_id,
+                    claim_handler=claim_handler_name,
+                    claim_handler_id=claim_handler_id,
+                    local_network=default_local_network,  # Set to Gold
+                    source="default",
+                    allowed_networks=["MEDNET"],
+                    reason=f"Manual mode (manual=true): Using default product 'Maxmed', claim handler 'MEDNET', and local network 'Gold'. Policy holder type determined from {total_members_value} member(s).",
+                    company_name=None,
+                    detected_type="unknown",
+                    detected_from=None,
+                    insurer=final_insurer,
+                    insurer_id=final_insurer_id,
+                    policy_holder_type=policy_holder_suggestion.get("policy_holder_type"),
+                    target_group_category=policy_holder_suggestion.get("target_group_category"),
+                    policy_holder_type_id=policy_holder_suggestion.get("policy_holder_type_id"),
+                    policy_holder_type_confidence=policy_holder_suggestion.get("confidence"),
+                    policy_holder_type_reason=policy_holder_suggestion.get("reason"),
+                    category=category,
+                    filename="no_tob.pdf",  # Ignore filename in manual mode
+                    plan_recommendation=plan_recommendation
+                )
+                responses.append(category_response)
             
             return MultipleTOBAnalysisWrapperResponse(
                 results=MultipleTOBAnalysisResponse(
-                    data=[default_response],
+                    data=responses,
                 )
             )
         

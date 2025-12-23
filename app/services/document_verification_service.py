@@ -762,6 +762,17 @@ class DocumentVerificationService:
         # Check if file is Excel based on extension
         filename_lower = filename.lower() if filename else ""
         is_excel = filename_lower.endswith(('.xlsx', '.xls', '.csv')) or file_path.lower().endswith(('.xlsx', '.xls', '.csv'))
+        is_pdf = filename_lower.endswith('.pdf') or file_path.lower().endswith('.pdf')
+        
+        # CRITICAL: Remove Ratesheet from valid sub-categories if file is PDF (Ratesheet is Excel/CSV ONLY)
+        if is_pdf and "Ratesheet" in valid_sub_categories:
+            valid_sub_categories = [cat for cat in valid_sub_categories if cat != "Ratesheet"]
+            print(f"DEBUG: File is PDF - removed 'Ratesheet' from valid sub-categories (Ratesheet is Excel/CSV only)")
+        
+        # CRITICAL: Remove Census List from valid sub-categories if file is PDF (Census List is Excel/CSV ONLY)
+        if is_pdf and "Census List" in valid_sub_categories:
+            valid_sub_categories = [cat for cat in valid_sub_categories if cat != "Census List"]
+            print(f"DEBUG: File is PDF - removed 'Census List' from valid sub-categories (Census List is Excel/CSV only)")
         
         # Get actual page count
         actual_pages = self._get_document_page_count(file_path, is_excel)
@@ -863,6 +874,33 @@ class DocumentVerificationService:
                         "indicators_found": ["Filename contains 'KYC' and 'form(s)'", "Document contains KYC form structure with company detail fields"]
                     }
         
+        # STRONG FILENAME-BASED PRIORITY: If filename contains "quote", prioritize "Signed and Stamped Quote"
+        if main_category == "Document verification" and "Signed and Stamped Quote" in valid_sub_categories:
+            if "quote" in filename_lower:
+                # Filename strongly suggests Quote - check if text also supports it
+                text_lower = text_sample.lower()
+                # Check if text contains quote indicators
+                quote_indicators = [
+                    "quote",
+                    "quotation",
+                    "premium",
+                    "coverage",
+                    "policy",
+                    "insurance",
+                    "signed",
+                    "stamped"
+                ]
+                has_quote_indicators = sum(1 for indicator in quote_indicators if indicator in text_lower) >= 3
+                
+                if has_quote_indicators:
+                    # Filename AND content suggest Quote - return immediately with high confidence
+                    return {
+                        "detected_type": "Signed and Stamped Quote",
+                        "confidence": 0.95,
+                        "reasoning": f"Filename '{filename}' contains 'quote', and document content contains quote indicators (premium, coverage, insurance pricing). This is clearly a Quote document, not a Ratesheet (which is Excel/CSV format only).",
+                        "indicators_found": ["Filename contains 'quote'", "Document contains quote/pricing information"]
+                    }
+        
         llm_provider = getattr(settings, 'LLM_PROVIDER', 'openai').lower()
         
         # Build detection prompt
@@ -890,6 +928,27 @@ class DocumentVerificationService:
                             result["reasoning"] = f"Filename '{filename}' contains 'KYC' and 'form(s)' which strongly indicates this is a KYC Form. The document may mention 'Certificate of Incumbency' as a reference or requirement, but the document itself is a KYC Form to fill out. Original reasoning: {result.get('reasoning', '')}"
                             if "Filename contains 'KYC' and 'form(s)'" not in result.get("indicators_found", []):
                                 result.setdefault("indicators_found", []).insert(0, "Filename contains 'KYC' and 'form(s)'")
+            
+            # POST-PROCESSING: Override if PDF is detected as Ratesheet (Ratesheet is Excel/CSV ONLY)
+            if main_category == "Document verification":
+                # Check if file is PDF (from filename)
+                is_pdf_from_filename = filename_lower.endswith('.pdf') if filename else False
+                if is_pdf_from_filename and detected_type == "Ratesheet":
+                    # PDF cannot be a Ratesheet - override to Quote or other appropriate type
+                    if "Signed and Stamped Quote" in valid_sub_categories:
+                        result["detected_type"] = "Signed and Stamped Quote"
+                        result["confidence"] = max(result.get("confidence", 0.0), 0.85)
+                        result["reasoning"] = f"Filename '{filename}' is a PDF file. Ratesheet is Excel/CSV format ONLY. This PDF document contains pricing/quote information, so it is classified as 'Signed and Stamped Quote'. Original reasoning: {result.get('reasoning', '')}"
+                        if "PDF file (Ratesheet is Excel/CSV only)" not in result.get("indicators_found", []):
+                            result.setdefault("indicators_found", []).insert(0, "PDF file (Ratesheet is Excel/CSV only)")
+                elif "quote" in filename_lower and detected_type != "Signed and Stamped Quote":
+                    # Filename contains "quote" but LLM detected something else - override
+                    if "Signed and Stamped Quote" in valid_sub_categories:
+                        result["detected_type"] = "Signed and Stamped Quote"
+                        result["confidence"] = max(result.get("confidence", 0.0), 0.9)
+                        result["reasoning"] = f"Filename '{filename}' contains 'quote' which strongly indicates this is a 'Signed and Stamped Quote' document. Original reasoning: {result.get('reasoning', '')}"
+                        if "Filename contains 'quote'" not in result.get("indicators_found", []):
+                            result.setdefault("indicators_found", []).insert(0, "Filename contains 'quote'")
             
             return result
         except Exception as e:
@@ -931,14 +990,16 @@ TASK:
 4. Provide confidence score (0.0-1.0) indicating how certain you are
 5. List specific indicators found in the document that support your detection
 
-CRITICAL FILENAME PRIORITY RULE:
+CRITICAL FILENAME PRIORITY RULES:
 - **IF FILENAME CONTAINS "KYC" AND "form" OR "forms": The document MUST be classified as "KYC Form"**
+- **IF FILENAME CONTAINS "quote": The document MUST be classified as "Signed and Stamped Quote" (if PDF)**
 - Filename is a STRONG indicator - if filename is "KYC forms.pdf" or "KYC_form.pdf", it's almost certainly a KYC Form
 - Even if the text mentions "Certificate of Incumbency", if filename contains "KYC" and "form(s)", it's a KYC Form that may be asking ABOUT certificates, not a certificate itself
 
 IMPORTANT RULES:
-- For "Census List": Document must contain personal/demographic fields (name, gender, location, salary, Emirates ID, passport, visa) - NEVER rates or pricing
-- For "Ratesheet": Document must contain rates, amounts, pricing, fees - NEVER personal details like name, gender, location, salary
+- For "Census List": Document must contain personal/demographic fields (name, gender, location, salary, Emirates ID, passport, visa) - NEVER rates or pricing. Excel/CSV format ONLY (not PDF).
+- For "Ratesheet": Document must contain rates, amounts, pricing, fees - NEVER personal details like name, gender, location, salary. **CRITICAL: Ratesheet is Excel/CSV format ONLY - PDF files with pricing should be classified as "Signed and Stamped Quote", NOT Ratesheet.**
+- For "Signed and Stamped Quote": Document contains insurance premium quotes, pricing information, coverage details. PDF format. If filename contains "quote", it's almost certainly a Quote, not a Ratesheet.
 - For "KYC Form": Document MUST be a FORM with:
   * Title explicitly mentioning "KYC" or "Know Your Customer" or "KYC Form" or "KYC – Company Details"
   * Form structure with labeled fields and spaces/lines to fill in
@@ -1128,6 +1189,10 @@ Respond in JSON format:
             import fitz  # PyMuPDF
             from PIL import Image
             import io
+            import warnings
+            
+            # Suppress PIL decompression bomb warnings - we'll handle size limits ourselves
+            warnings.filterwarnings('ignore', category=Image.DecompressionBombWarning)
             
             pdf_document = fitz.open(file_path)
             total_pages = min(num_pages, len(pdf_document))
@@ -1136,19 +1201,82 @@ Respond in JSON format:
             
             for page_num in range(total_pages):
                 page = pdf_document[page_num]
-                # Render page to image at 300 DPI
-                mat = fitz.Matrix(300/72, 300/72)
+                
+                # Check page dimensions to determine appropriate DPI
+                # Large pages need lower DPI to avoid creating oversized images
+                page_rect = page.rect
+                page_width_inches = page_rect.width / 72
+                page_height_inches = page_rect.height / 72
+                
+                # Calculate max DPI that won't exceed Textract's 10,000 pixel limit
+                max_dimension = 10000
+                max_dpi_from_width = (max_dimension / page_width_inches) if page_width_inches > 0 else 300
+                max_dpi_from_height = (max_dimension / page_height_inches) if page_height_inches > 0 else 300
+                max_safe_dpi = min(max_dpi_from_width, max_dpi_from_height, 200)  # Cap at 200 DPI for safety
+                
+                # Use calculated DPI or 200, whichever is lower
+                dpi = max(150, int(max_safe_dpi))  # Minimum 150 DPI for readability
+                print(f"DEBUG: Page {page_num + 1} size: {page_width_inches:.1f}\" x {page_height_inches:.1f}\", using DPI: {dpi}")
+                
+                mat = fitz.Matrix(dpi/72, dpi/72)
                 pix = page.get_pixmap(matrix=mat)
                 
                 # Convert to PIL Image
                 img_data = pix.tobytes("png")
                 image = Image.open(io.BytesIO(img_data))
                 
+                # AWS Textract limits: max 10,000 x 10,000 pixels, max 5MB file size
+                max_dimension = 10000
+                max_file_size_mb = 4.5  # Leave some margin below 5MB limit
+                
+                # Check if image needs resizing
+                width, height = image.size
+                needs_resize = False
+                
+                if width > max_dimension or height > max_dimension:
+                    # Calculate scale factor to fit within max dimensions
+                    scale = min(max_dimension / width, max_dimension / height)
+                    new_width = int(width * scale)
+                    new_height = int(height * scale)
+                    image = image.resize((new_width, new_height), Image.Resampling.LANCZOS)
+                    print(f"DEBUG: Resized page {page_num + 1} image from {width}x{height} to {new_width}x{new_height} pixels")
+                    needs_resize = True
+                
                 # Convert PIL Image to bytes (PNG format)
                 img_bytes = io.BytesIO()
-                image.save(img_bytes, format='PNG')
+                image.save(img_bytes, format='PNG', optimize=True)
                 img_bytes.seek(0)
                 image_bytes = img_bytes.read()
+                
+                # Check file size and resize if needed (with JPEG compression if PNG is too large)
+                file_size_mb = len(image_bytes) / (1024 * 1024)
+                if file_size_mb > max_file_size_mb:
+                    # Try JPEG with quality 85 to reduce file size
+                    print(f"DEBUG: PNG too large ({file_size_mb:.2f}MB), converting to JPEG...")
+                    img_bytes_jpeg = io.BytesIO()
+                    # Convert RGBA to RGB if needed (JPEG doesn't support transparency)
+                    if image.mode == 'RGBA':
+                        rgb_image = Image.new('RGB', image.size, (255, 255, 255))
+                        rgb_image.paste(image, mask=image.split()[3])
+                        image = rgb_image
+                    image.save(img_bytes_jpeg, format='JPEG', quality=85, optimize=True)
+                    img_bytes_jpeg.seek(0)
+                    image_bytes = img_bytes_jpeg.read()
+                    file_size_mb = len(image_bytes) / (1024 * 1024)
+                    print(f"DEBUG: JPEG size: {file_size_mb:.2f}MB")
+                    
+                    # If still too large, resize more aggressively
+                    if file_size_mb > max_file_size_mb:
+                        # Resize to reduce file size further
+                        scale_factor = (max_file_size_mb / file_size_mb) ** 0.5  # Square root for area
+                        new_width = int(image.size[0] * scale_factor)
+                        new_height = int(image.size[1] * scale_factor)
+                        image = image.resize((new_width, new_height), Image.Resampling.LANCZOS)
+                        img_bytes_jpeg = io.BytesIO()
+                        image.save(img_bytes_jpeg, format='JPEG', quality=85, optimize=True)
+                        img_bytes_jpeg.seek(0)
+                        image_bytes = img_bytes_jpeg.read()
+                        print(f"DEBUG: Further resized to {new_width}x{new_height} pixels, size: {len(image_bytes)/(1024*1024):.2f}MB")
                 
                 # Use AWS Textract detect_document_text on image
                 try:
@@ -1169,7 +1297,66 @@ Respond in JSON format:
                         print(f"DEBUG: Extracted {len(page_text_blocks)} text lines from page {page_num + 1}")
                     
                 except Exception as textract_error:
-                    print(f"DEBUG: Textract failed for page {page_num + 1}: {textract_error}")
+                    error_str = str(textract_error)
+                    # Check if it's a size/parameter error
+                    if "InvalidParameterException" in error_str or "invalid parameters" in error_str.lower():
+                        print(f"DEBUG: Textract failed for page {page_num + 1} due to invalid parameters (likely image too large). Attempting with smaller image...")
+                        # Try with even smaller image (max 4000x4000, lower quality JPEG)
+                        try:
+                            # Get original image again if we modified it
+                            if 'image' not in locals() or image.size[0] > 4000 or image.size[1] > 4000:
+                                # Re-render at lower DPI
+                                page = pdf_document[page_num]
+                                dpi = 150  # Lower DPI for retry
+                                mat = fitz.Matrix(dpi/72, dpi/72)
+                                pix = page.get_pixmap(matrix=mat)
+                                img_data = pix.tobytes("png")
+                                image = Image.open(io.BytesIO(img_data))
+                            
+                            # Resize to max 4000x4000
+                            max_retry_dim = 4000
+                            if image.size[0] > max_retry_dim or image.size[1] > max_retry_dim:
+                                scale = min(max_retry_dim / image.size[0], max_retry_dim / image.size[1])
+                                new_width = int(image.size[0] * scale)
+                                new_height = int(image.size[1] * scale)
+                                image = image.resize((new_width, new_height), Image.Resampling.LANCZOS)
+                                print(f"DEBUG: Resized to {new_width}x{new_height} for retry")
+                            
+                            # Convert to JPEG with lower quality (70) for smaller file size
+                            img_bytes_jpeg = io.BytesIO()
+                            if image.mode == 'RGBA':
+                                rgb_image = Image.new('RGB', image.size, (255, 255, 255))
+                                rgb_image.paste(image, mask=image.split()[3])
+                                image = rgb_image
+                            image.save(img_bytes_jpeg, format='JPEG', quality=70, optimize=True)
+                            img_bytes_jpeg.seek(0)
+                            retry_image_bytes = img_bytes_jpeg.read()
+                            retry_size_mb = len(retry_image_bytes) / (1024 * 1024)
+                            print(f"DEBUG: Retry image size: {retry_size_mb:.2f}MB")
+                            
+                            # Retry Textract with smaller image
+                            response = self.textract_parser.client.detect_document_text(
+                                Document={'Bytes': retry_image_bytes}
+                            )
+                            
+                            # Extract text from response
+                            page_text_blocks = []
+                            for block in response.get('Blocks', []):
+                                if block.get('BlockType') == 'LINE':
+                                    text = block.get('Text', '').strip()
+                                    if text:
+                                        page_text_blocks.append(text)
+                            
+                            if page_text_blocks:
+                                all_text_blocks.extend(page_text_blocks)
+                                print(f"DEBUG: Successfully extracted {len(page_text_blocks)} text lines from page {page_num + 1} after resizing")
+                                continue
+                            else:
+                                print(f"DEBUG: Retry succeeded but no text extracted from page {page_num + 1}")
+                        except Exception as retry_error:
+                            print(f"DEBUG: Retry with smaller image also failed for page {page_num + 1}: {retry_error}")
+                    else:
+                        print(f"DEBUG: Textract failed for page {page_num + 1}: {textract_error}")
                     continue
             
             pdf_document.close()
@@ -1177,17 +1364,19 @@ Respond in JSON format:
             if all_text_blocks:
                 combined_text = '\n'.join(all_text_blocks)
                 print(f"DEBUG: Successfully extracted {len(combined_text)} characters from {total_pages} pages using PDF-to-image OCR")
-                return {"raw_text": combined_text}
+                return {"raw_text": combined_text, "pages_scanned": total_pages}
             else:
-                print(f"DEBUG: No text extracted from PDF pages using PDF-to-image OCR")
-                return None
+                print(f"DEBUG: No text extracted from PDF pages using PDF-to-image OCR after processing {total_pages} pages")
+                return {"raw_text": "", "pages_scanned": total_pages}  # Return empty but with page count
                 
         except ImportError:
             print(f"DEBUG: PyMuPDF not available for PDF-to-image conversion")
-            return None
+            return {"raw_text": "", "pages_scanned": 0}
         except Exception as e:
             print(f"DEBUG: PDF-to-image OCR extraction failed: {e}")
-            return None
+            import traceback
+            traceback.print_exc()
+            return {"raw_text": "", "pages_scanned": 0}
     
     def _extract_excel_text(self, file_path: str, num_sheets: int = 1, textract_cache: Optional[Dict[str, Any]] = None) -> Tuple[str, Optional[Dict[str, Any]]]:
         """
