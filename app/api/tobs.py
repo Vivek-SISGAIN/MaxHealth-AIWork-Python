@@ -1547,27 +1547,42 @@ async def _get_plan_recommendation_for_category(
 ) -> Optional[Dict[str, Any]]:
     """Get plan recommendation for a single category."""
     try:
+        print(f"DEBUG: _get_plan_recommendation_for_category called - category: '{category}', claim_handler_id: {claim_handler_id}, product_id: {product_id}, target_group_category: '{target_group_category}', local_network: '{local_network}'")
+        
         # Validate and get claim handler name
         claim_handler_name = _network_id_to_name(claim_handler_id, sql_server_db)
         if not claim_handler_name:
             claim_handler_name = "MEDNET"
+        print(f"DEBUG: Claim handler name: '{claim_handler_name}'")
         
         # Validate product
         product_obj = ProductService.get_product_by_id(sql_server_db, product_id)
         if not product_obj:
+            print(f"DEBUG: Product ID {product_id} not found in database")
             return None
         product_name = product_name or product_obj.Name
+        print(f"DEBUG: Product name: '{product_name}'")
         
         # Call external API
+        print(f"DEBUG: Calling external API for claim_handler_id: {claim_handler_id}, product_id: {product_id}")
         external_response = await _call_external_plan_api(claim_handler_id, product_id)
+        print(f"DEBUG: External API response type: {type(external_response)}, keys: {list(external_response.keys()) if isinstance(external_response, dict) else 'N/A'}")
+        if isinstance(external_response, dict):
+            print(f"DEBUG: External API response structure: {json.dumps(external_response, default=str)[:500]}...")  # Print first 500 chars
+        
         external_items = _get_external_api_items(external_response)
+        print(f"DEBUG: External API returned {len(external_items) if external_items else 0} items")
         
         if not external_items:
+            print(f"DEBUG: No external API items returned - cannot get plan recommendation")
+            print(f"DEBUG: Response structure check - data: {external_response.get('data') if isinstance(external_response, dict) else 'N/A'}, items: {external_response.get('items') if isinstance(external_response, dict) else 'N/A'}")
             return None
         
         # Derive tier filters
         tier_mapping_service = NetworkTierMappingService()
         network_mapping_service = NetworkMappingService()
+        print(f"DEBUG: Getting plan recommendation - local_network: '{local_network}', claim_handler: '{claim_handler_name}', product: '{product_name}'")
+        
         filters = _derive_tier_filters(
             local_network,
             claim_handler_name,
@@ -1578,13 +1593,56 @@ async def _get_plan_recommendation_for_category(
         
         mapped_tier_names = filters["names"]
         mapped_tier_numbers = filters["numbers"]
+        print(f"DEBUG: Initial tier filters - names: {mapped_tier_names}, numbers: {mapped_tier_numbers}")
         
         if not mapped_tier_names and local_network:
             mapped_tier_names = tier_mapping_service.find_matching_tier_names(
                 local_network, claim_handler_name
             )
+            print(f"DEBUG: After find_matching_tier_names - names: {mapped_tier_names}")
+            
+            # If still no match and local_network contains network name + tier (e.g., "NAS RN", "NAS Restricted (RN) Network")
+            if not mapped_tier_names and claim_handler_name:
+                # Try extracting tier from patterns like "NAS RN", "NAS Restricted (RN) Network", "NEURON CN", etc.
+                local_network_upper = local_network.upper()
+                claim_handler_upper = claim_handler_name.upper()
+                
+                # Remove claim handler name from local network to get tier
+                tier_part = local_network_upper.replace(claim_handler_upper, "").strip()
+                
+                # Also try to extract tier from parentheses: "NAS Restricted (RN) Network" -> "RN"
+                import re
+                paren_match = re.search(r'\(([A-Z0-9+]+)\)', local_network_upper)
+                if paren_match:
+                    tier_part = paren_match.group(1).strip()
+                    print(f"DEBUG: Extracted tier from parentheses: '{tier_part}'")
+                
+                if tier_part:
+                    maxhealth_network = tier_mapping_service.get_maxhealth_network(claim_handler_name)
+                    if maxhealth_network:
+                        # Get all tier names for this network
+                        all_tier_names = tier_mapping_service.get_all_tier_names_for_network(maxhealth_network)
+                        print(f"DEBUG: All tier names for {maxhealth_network}: {all_tier_names}")
+                        
+                        # Try direct tier name match (case-insensitive)
+                        for known_tier_name in all_tier_names:
+                            if known_tier_name and known_tier_name != "-":
+                                if tier_part == known_tier_name.upper() or known_tier_name.upper() == tier_part:
+                                    mapped_tier_names = [known_tier_name]
+                                    print(f"DEBUG: Mapped '{local_network}' -> tier name '{known_tier_name}' for {claim_handler_name} (exact match)")
+                                    break
+                        
+                        # If no exact match, try fuzzy match
+                        if not mapped_tier_names:
+                            for known_tier_name in all_tier_names:
+                                if known_tier_name and known_tier_name != "-":
+                                    if tier_part in known_tier_name.upper() or known_tier_name.upper() in tier_part:
+                                        mapped_tier_names = [known_tier_name]
+                                        print(f"DEBUG: Mapped '{local_network}' -> tier name '{known_tier_name}' for {claim_handler_name} (fuzzy match)")
+                                        break
         
         # Filter external API items
+        print(f"DEBUG: Filtering {len(external_items)} external API items with tier names: {mapped_tier_names}, target_group_category: '{target_group_category}'")
         filtered_items = _filter_external_api_items(
             items=external_items,
             target_group_category=target_group_category,
@@ -1593,9 +1651,11 @@ async def _get_plan_recommendation_for_category(
             claim_handler_id=claim_handler_id,
             product_id=product_id
         )
+        print(f"DEBUG: After filtering with tier names: {len(filtered_items)} items matched")
         
         if not filtered_items:
             # Try without network tier filter as fallback
+            print(f"DEBUG: No items matched with tier filter, trying without tier filter...")
             filtered_items = _filter_external_api_items(
                 items=external_items,
                 target_group_category=target_group_category,
@@ -1604,8 +1664,10 @@ async def _get_plan_recommendation_for_category(
                 claim_handler_id=claim_handler_id,
                 product_id=product_id
             )
+            print(f"DEBUG: After filtering without tier names: {len(filtered_items)} items matched")
         
         if not filtered_items:
+            print(f"DEBUG: No plans found matching criteria - target_group_category: '{target_group_category}', tier_names: {mapped_tier_names}, claim_handler_id: {claim_handler_id}, product_id: {product_id}")
             return None
         
         # Sort filtered items: prefer higher planCategoryID, then by name
@@ -3626,10 +3688,13 @@ async def analyze_tob(
             
             # Get plan recommendation (no location for multipart/form-data)
             plan_recommendation = None
+            print(f"DEBUG: Checking plan recommendation conditions - product_id: {product_id}, claim_handler_id: {claim_handler_id}, target_group_category: {policy_holder_suggestion.get('target_group_category')}")
             if product_id and claim_handler_id and policy_holder_suggestion.get("target_group_category") is not None:
                 target_group_category_id = policy_holder_suggestion.get("target_group_category")
                 target_group_category_label = PolicyHolderTypeService.CATEGORY_LABELS.get(target_group_category_id)
+                print(f"DEBUG: target_group_category_id: {target_group_category_id}, label: {target_group_category_label}")
                 if target_group_category_label:
+                    print(f"DEBUG: Calling _get_plan_recommendation_for_category with local_network: '{network_result.local_network}'")
                     plan_recommendation = await _get_plan_recommendation_for_category(
                         category="",
                         claim_handler_id=claim_handler_id,
@@ -3640,6 +3705,11 @@ async def analyze_tob(
                         product_name=product_name,
                         sql_server_db=sql_server_db
                     )
+                    print(f"DEBUG: plan_recommendation result: {plan_recommendation is not None}")
+                else:
+                    print(f"DEBUG: No label found for target_group_category_id: {target_group_category_id}")
+            else:
+                print(f"DEBUG: Plan recommendation conditions not met - product_id: {product_id}, claim_handler_id: {claim_handler_id}, target_group_category: {policy_holder_suggestion.get('target_group_category')}")
             
             # Combine results (for backward compatibility, return as single result in array)
             combined_response = CombinedTOBAnalysisWithCategoryResponse(

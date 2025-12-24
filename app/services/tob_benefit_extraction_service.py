@@ -132,14 +132,81 @@ class TOBBenefitExtractionService:
         # Extract text from PDF
         pdf_text = self.extract_text_from_pdf(file_path)
         
-        # Limit text length to avoid token limits (keep first 25000 chars for comprehensive search)
-        # Increased from 12000 to capture more content for exhaustive benefit extraction
-        text_sample = pdf_text[:25000] if len(pdf_text) > 25000 else pdf_text
+        # Smart text extraction: prioritize benefits section
+        text_sample = self._extract_benefits_section(pdf_text)
         
         # Use LLM to extract benefit pointers
         llm_result = self._extract_with_llm(text_sample)
         
         return llm_result
+    
+    def _extract_benefits_section(self, full_text: str) -> str:
+        """
+        Intelligently extract the benefits section from PDF text
+        Prioritizes finding benefits tables and schedules
+        
+        Args:
+            full_text: Full extracted text from PDF
+            
+        Returns:
+            Text sample focusing on benefits section
+        """
+        # Keywords that indicate benefits section
+        benefits_keywords = [
+            "schedule of benefits",
+            "benefits table",
+            "section vi",
+            "benefit",
+            "coverage",
+            "annual limit",
+            "network",
+            "co-pay",
+            "co-payment",
+            "deductible",
+            "maternity",
+            "inpatient",
+            "outpatient"
+        ]
+        
+        # Try to find benefits section
+        text_lower = full_text.lower()
+        benefits_start = -1
+        
+        # Look for section headers
+        for keyword in benefits_keywords:
+            pos = text_lower.find(keyword)
+            if pos != -1:
+                # Found a benefits-related section
+                # Extract from 2000 chars before to ensure we get context
+                start_pos = max(0, pos - 2000)
+                # Extract up to 80000 chars to capture full benefits table (increased for models with large context windows)
+                end_pos = min(len(full_text), pos + 80000)
+                benefits_text = full_text[start_pos:end_pos]
+                
+                # If we found a substantial benefits section, use it
+                if len(benefits_text) > 5000:
+                    # Combine with beginning of document (for plan name, network info)
+                    beginning = full_text[:15000]
+                    return beginning + "\n\n--- BENEFITS SECTION ---\n\n" + benefits_text
+        
+        # If no specific section found, use intelligent sampling
+        # Take beginning (plan info) + middle section (likely benefits) + end (exclusions might have benefit info)
+        text_length = len(full_text)
+        
+        # For models with large context windows (128k+ tokens), we can use more text
+        # Approx 1 token = 4 chars, so 100k chars ≈ 25k tokens (well within 128k limit)
+        if text_length <= 100000:
+            return full_text
+        
+        # Take first 20000 chars (plan info, network)
+        beginning = full_text[:20000]
+        
+        # Take middle section (likely where benefits table is) - increased size
+        middle_start = text_length // 3
+        middle_end = min(text_length, middle_start + 80000)
+        middle = full_text[middle_start:middle_end]
+        
+        return beginning + "\n\n--- MIDDLE SECTION ---\n\n" + middle
     
     def _extract_with_llm(self, text: str) -> Dict[str, Any]:
         """
@@ -181,11 +248,14 @@ class TOBBenefitExtractionService:
 
 CRITICAL EXTRACTION PRINCIPLES:
 1. EXHAUSTIVE SEARCH: Search the ENTIRE document thoroughly. Do not miss any benefits that exist.
-2. SYNONYM AWARENESS: Look for synonyms, variations, alternative names, and related terms. Benefits may be phrased differently.
-3. CONTEXT UNDERSTANDING: Understand context - a benefit might be mentioned in different sections (summary, detailed benefits, exclusions, etc.)
-4. MULTIPLE MENTIONS: If a benefit appears multiple times, extract the most comprehensive information.
-5. IMPLICIT INFORMATION: Extract information even if it's not explicitly labeled with the exact term.
-6. NO MISSING BENEFITS: If a benefit category exists in the document, you MUST extract it. Only use null if the benefit is explicitly stated as "not covered", "excluded", or truly absent.
+2. EXTRACT EXACT VALUES: When extracting benefits, include the EXACT values, amounts, percentages, limits, and conditions mentioned. Do NOT just say "Covered" - extract the specific details like "AED 2,500,000", "10% Co-pay", "15 sessions per year", "Up to AED 10,000", etc.
+3. TABLE STRUCTURE AWARENESS: Benefits are often in tables with rows and columns. Read across rows to understand the full benefit details including limits, co-pays, and conditions.
+4. SYNONYM AWARENESS: Look for synonyms, variations, alternative names, and related terms. Benefits may be phrased differently.
+5. CONTEXT UNDERSTANDING: Understand context - a benefit might be mentioned in different sections (summary, detailed benefits, exclusions, etc.)
+6. MULTIPLE MENTIONS: If a benefit appears multiple times, extract the most comprehensive information with all details.
+7. IMPLICIT INFORMATION: Extract information even if it's not explicitly labeled with the exact term.
+8. NO MISSING BENEFITS: If a benefit category exists in the document, you MUST extract it. Only use null if the benefit is explicitly stated as "not covered", "excluded", or truly absent.
+9. COMBINE RELATED INFO: When a benefit has multiple aspects (e.g., "10% Coinsurance up to a maximum ceiling of AED 50"), extract the complete information.
 
 Extract these benefit pointers:
 {pointers_list}
@@ -193,13 +263,14 @@ Extract these benefit pointers:
 DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
 
 1. ANNUAL LIMIT:
-   - Look for: "Annual Limit", "Annual Maximum", "Sum Insured", "Coverage Limit", "Policy Limit", "Yearly Limit", "Per Annum Limit", "Annual Coverage", "Maximum Benefit", "Total Sum Insured", "Aggregate Limit", "Per Policy Year", "PPPY", "Per Person Per Year"
+   - Look for: "Annual Limit", "Annual Maximum", "Sum Insured", "Coverage Limit", "Policy Limit", "Yearly Limit", "Per Annum Limit", "Annual Coverage", "Maximum Benefit", "Total Sum Insured", "Aggregate Limit", "Annual Aggregate Limit", "Per Policy Year", "PPPY", "Per Person Per Year"
    - Check: Overall limits, maximum coverage amounts, total benefits per year
+   - Extract: The EXACT amount with currency (e.g., "AED 2,500,000", "AED 500,000/-")
 
 2. NETWORK:
-   - Look for: "Network", "Provider Network", "Panel", "Network Hospitals", "Network Providers", "Preferred Providers", "Panel Hospitals", "Network Name", "Insurance Network"
+   - Look for: "Network", "Provider Network", "Panel", "Network Hospitals", "Network Providers", "Preferred Providers", "Panel Hospitals", "Network Name", "Insurance Network", "Medical Providers Network"
    - Check: Network names like MEDNET, NAS, MAXNET, NEXTCARE, CIGNA, DAMAN, ROYAL, WW (Worldwide), etc.
-   - Extract: All network names mentioned, including different networks for different areas
+   - Extract: The EXACT network name(s) mentioned (e.g., "NAS General Network", "MEDNET", "NAS")
 
 2a. LOCAL NETWORK / TIER:
    - Look for: "Network Tier", "Tier", "Level", "Plan Tier", "Network Level", "Network Plan", "Local Network", "Network Code"
@@ -207,39 +278,43 @@ DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
    - Extract: The specific tier/level name within the network (e.g., "N1" for DubaiCare, "CN" for NAS, "Gold" for Mednet)
 
 3. AREA OF COVERAGE:
-   - Look for: "Area of Coverage", "Geographical Coverage", "Coverage Area", "Service Area", "Territory", "Region", "Coverage Territory", "Geographic Scope", "Coverage Location"
+   - Look for: "Area of Coverage", "Geographical Coverage", "Coverage Area", "Service Area", "Territory", "Region", "Coverage Territory", "Geographic Scope", "Coverage Location", "Geographical Limit"
    - Check: UAE, Dubai, Abu Dhabi, GCC, Worldwide, Regional, International, etc.
-   - Extract: All geographical areas covered
+   - Extract: The EXACT geographical coverage mentioned (e.g., "Worldwide Excluding USA & Canada", "UAE", "Worldwide")
+   - Note: If different coverage for different services (e.g., "Elective: Worldwide Excluding USA & Canada, Emergency: Worldwide"), extract both
 
 4. DEDUCTIBLE / EXCESS ON CONSULTATION:
-   - Look for: "Deductible", "Excess", "Co-insurance", "Co-pay", "Out-of-pocket", "Deductible on Consultation", "Excess on Consultation", "Consultation Deductible", "Consultation Excess", "OPD Deductible", "Outpatient Deductible"
+   - Look for: "Deductible", "Excess", "Co-insurance", "Co-pay", "Out-of-pocket", "Deductible on Consultation", "Excess on Consultation", "Consultation Deductible", "Consultation Excess", "OPD Deductible", "Outpatient Deductible", "Consultation Deductible (For any services other than maternity & Dental)"
    - Check: Consultation-specific deductibles, excess amounts, out-of-pocket limits
+   - Extract: The EXACT deductible/co-insurance amount or percentage with any maximums (e.g., "10% Coinsurance up to a maximum ceiling of AED 50")
 
 5. CO-PAYMENT ON OUT PATIENT:
-   - Look for: "Co-payment", "Co-pay", "Co-insurance", "Outpatient Co-pay", "OP Co-pay", "OPD Co-pay", "Outpatient Co-insurance", "Outpatient Cost Sharing", "OP Cost Share", "Outpatient Percentage", "OP Percentage"
+   - Look for: "Co-payment", "Co-pay", "Co-insurance", "Outpatient Co-pay", "OP Co-pay", "OPD Co-pay", "Outpatient Co-insurance", "Outpatient Cost Sharing", "OP Cost Share", "Outpatient Percentage", "OP Percentage", "Co-Payment on Out Patient", "Out-patient Co-Insurance / Deductibles"
    - Check: Outpatient services, consultations, OPD services, clinic visits
-   - Extract: Percentage or fixed amount for outpatient services
+   - Extract: The EXACT co-payment percentage or amount with any conditions (e.g., "10% Coinsurance", "20% Co-Insurance (On top of applied deductible inside Network)")
 
 6. CO-PAYMENT ON PHARMACY:
-   - Look for: "Pharmacy Co-pay", "Drug Co-pay", "Medication Co-pay", "Pharmacy Co-insurance", "Prescription Co-pay", "Pharmaceutical Co-pay", "Medicine Co-pay", "Drug Co-insurance", "Pharmacy Cost Share"
+   - Look for: "Pharmacy Co-pay", "Drug Co-pay", "Medication Co-pay", "Pharmacy Co-insurance", "Prescription Co-pay", "Pharmaceutical Co-pay", "Medicine Co-pay", "Drug Co-insurance", "Pharmacy Cost Share", "Pharmaceuticals Co-Insurance", "Co-Payment on Pharmacy"
    - Check: Pharmacy benefits, drug coverage, medication costs, prescription drugs
-   - Extract: Co-payment for pharmacy/drug purchases
+   - Extract: The EXACT co-payment percentage or amount (e.g., "Nil Co-insurance", "20% Co-Insurance")
 
 7. PHARMACEUTICALS/DRUGS SUBLIMIT:
    - Look for: "Drug Sublimit", "Pharmaceutical Sublimit", "Medicine Limit", "Drug Limit", "Pharmacy Limit", "Prescription Limit", "Medication Sublimit", "Pharmaceutical Limit", "Drug Coverage Limit", "Medicine Coverage Limit"
    - Check: Specific limits for drugs, medications, pharmaceuticals, prescriptions
 
 8. HOSPITAL ACCOMMODATION:
-   - Look for: "Hospital Accommodation", "Room Type", "Accommodation", "Room Category", "Hospital Room", "Inpatient Room", "Room Charges", "Accommodation Charges", "Room and Board", "Private Room", "Semi-Private Room", "Standard Room", "Suite"
+   - Look for: "Hospital Accommodation", "Room Type", "Accommodation", "Room Category", "Hospital Room", "Inpatient Room", "Room Charges", "Accommodation Charges", "Room and Board", "Private Room", "Semi-Private Room", "Standard Room", "Suite", "Accommodation (Upgrading up on patient request or in case of nonavailability of covered Room Type is at the expenses of insured member)", "In-patient cash benefit if Free of Charge treatment is taken free of charge at a Govt. Facility in UAE"
    - Check: Room types covered, accommodation limits, room charges
+   - Extract: The EXACT room type and any limits (e.g., "Covered in Private Room", "Covered Up to AED 250 per night / Maximum of 7 days")
 
 9. HOSPITAL CHARGES:
    - Look for: "Hospital Charges", "Inpatient Charges", "Hospital Services", "Inpatient Services", "Hospital Fees", "Inpatient Fees", "Hospital Costs", "Surgery Charges", "Operating Theatre", "Surgeon Fees", "Anesthetist Fees", "Consultant Fees", "Hospital Expenses"
    - Check: All charges covered during hospitalization, surgery, procedures
 
 10. HEALTH CHECK:
-    - Look for: "Health Check", "Health Screening", "Preventive Care", "Preventive Services", "Wellness Check", "Annual Checkup", "Routine Checkup", "Preventive Health", "Health Screening", "Preventive Examination", "Wellness Services", "Preventive Tests", "Screening Tests"
+    - Look for: "Health Check", "Health Screening", "Preventive Care", "Preventive Services", "Wellness Check", "Annual Checkup", "Routine Checkup", "Preventive Health", "Health Screening", "Preventive Examination", "Wellness Services", "Preventive Tests", "Screening Tests", "Annual Health Check Up"
     - Check: Preventive care benefits, health screenings, annual checkups, vaccinations
+    - Extract: The EXACT limit and coverage details (e.g., "Covered up to AED 1,000", "Covered up to AED 1,000 with 10% Co-pay")
 
 11. HEALTH CHECK - CO-PAYMENT:
     - Look for: "Health Check Co-pay", "Preventive Co-pay", "Screening Co-pay", "Wellness Co-pay", "Checkup Co-pay", "Preventive Care Co-pay", "Health Screening Co-pay"
@@ -266,20 +341,24 @@ DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
     - Check: Co-payment for alternative medicine services
 
 17. MATERNITY LIMIT:
-    - Look for: "Maternity Limit", "Maternity Coverage", "Maternity Benefit", "Maternity Maximum", "Pregnancy Coverage", "Maternity Services Limit", "Maternity Care Limit", "Maternity Benefit Limit", "Prenatal Coverage", "Maternity Services"
+    - Look for: "Maternity Limit", "Maternity Coverage", "Maternity Benefit", "Maternity Maximum", "Pregnancy Coverage", "Maternity Services Limit", "Maternity Care Limit", "Maternity Benefit Limit", "Prenatal Coverage", "Maternity Services", "Minimum Maternity Benefit"
     - Check: Maternity benefit limits, pregnancy coverage amounts, maternity care limits
+    - Extract: The EXACT maternity limits mentioned (e.g., "Normal: Covered up to AED 10,000, C-Section, Complications & Medically Necessary Terminations: AED 10,000", "Covered up to Annual Aggregate Limits")
 
 18. MATERNITY CO-PAY OP:
-    - Look for: "Maternity OP Co-pay", "Outpatient Maternity Co-pay", "Maternity Outpatient Co-pay", "Prenatal Co-pay", "Antenatal Co-pay", "Maternity OP Co-insurance", "Outpatient Maternity Cost Share"
+    - Look for: "Maternity OP Co-pay", "Outpatient Maternity Co-pay", "Maternity Outpatient Co-pay", "Prenatal Co-pay", "Antenatal Co-pay", "Maternity OP Co-insurance", "Outpatient Maternity Cost Share", "Maternity Co-Pay OP", "Consultation Deductible for Maternity"
     - Check: Co-payment for outpatient maternity services, prenatal visits
+    - Extract: The EXACT co-payment percentage or amount (e.g., "10% Coinsurance up to a maximum ceiling of AED 50")
 
 19. MATERNITY CO-PAY IP:
-    - Look for: "Maternity IP Co-pay", "Inpatient Maternity Co-pay", "Maternity Inpatient Co-pay", "Delivery Co-pay", "Maternity IP Co-insurance", "Inpatient Maternity Cost Share", "Delivery Cost Share"
+    - Look for: "Maternity IP Co-pay", "Inpatient Maternity Co-pay", "Maternity Inpatient Co-pay", "Delivery Co-pay", "Maternity IP Co-insurance", "Inpatient Maternity Cost Share", "Delivery Cost Share", "Maternity Co-Pay IP", "Coinsurance"
     - Check: Co-payment for inpatient maternity services, delivery charges
+    - Extract: The EXACT co-payment percentage or amount (e.g., "10%", "20% Co-Insurance over and above standard deductibles")
 
 20. PSYCHIATRY:
-    - Look for: "Psychiatry", "Psychiatric Services", "Mental Health", "Mental Health Services", "Psychiatric Treatment", "Psychiatric Care", "Mental Health Care", "Psychiatric Consultation", "Mental Health Treatment", "Psychiatric Therapy", "Behavioral Health"
+    - Look for: "Psychiatry", "Psychiatric Services", "Mental Health", "Mental Health Services", "Psychiatric Treatment", "Psychiatric Care", "Mental Health Care", "Psychiatric Consultation", "Mental Health Treatment", "Psychiatric Therapy", "Behavioral Health", "Psychiatric Treatment (Out-Patient)", "Psychiatric Treatment (In-Patient)", "Psychological Counselling"
     - Check: Psychiatry benefits, mental health coverage, psychiatric services limits
+    - Extract: The EXACT limits and coverage details (e.g., "Covered (upto max AED 5,000/-)", "20 days PMPY (following admission)")
 
 21. PSYCHIATRY - CO-PAYMENT:
     - Look for: "Psychiatry Co-pay", "Mental Health Co-pay", "Psychiatric Co-pay", "Psychiatry Co-insurance", "Mental Health Co-insurance", "Psychiatric Cost Share"
@@ -302,8 +381,9 @@ DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
     - Check: Co-payment for optical services
 
 26. OUTPATIENT PHYSIOTHERAPY:
-    - Look for: "Physiotherapy", "Physical Therapy", "Physiotherapy OP", "Outpatient Physiotherapy", "OP Physiotherapy", "Physical Therapy OP", "Outpatient Physical Therapy", "Physio OP", "Rehabilitation OP", "Physiotherapy Sessions", "Physical Therapy Sessions"
+    - Look for: "Physiotherapy", "Physical Therapy", "Physiotherapy OP", "Outpatient Physiotherapy", "OP Physiotherapy", "Physical Therapy OP", "Outpatient Physical Therapy", "Physio OP", "Rehabilitation OP", "Physiotherapy Sessions", "Physical Therapy Sessions", "Outpatient Physiotherapy", "Physio, Chemo, and Radio Therapy"
     - Check: Outpatient physiotherapy benefits, number of sessions, coverage limits
+    - Extract: The EXACT limit and coverage details (e.g., "Covered up to a maximum of 15 sessions per year", "Covered")
 
 SEARCH STRATEGY:
 - Read through ALL sections: Benefits Summary, Detailed Benefits, Coverage Details, Exclusions, Limitations, etc.
@@ -349,9 +429,20 @@ Return your analysis in JSON format with the following structure:
 
 CRITICAL REMINDER:
 - Extract EVERY benefit that exists in the document, even if phrased differently
+- Extract EXACT VALUES: Include specific amounts, percentages, limits, session counts, and conditions - do NOT just say "Covered"
+- Read tables carefully: Benefits in tables often have multiple columns - read across to get complete information
 - Use synonyms and variations to find benefits
 - Only use null if the benefit is explicitly stated as "not covered", "excluded", "N/A", or truly absent from the document
-- Be thorough and comprehensive - do not miss any benefits that are present in the PDF"""
+- Be thorough and comprehensive - do not miss any benefits that are present in the PDF
+- When you see "Covered", look for additional details like limits, co-pays, conditions, or restrictions nearby
+
+EXAMPLES OF GOOD EXTRACTIONS:
+- Annual Limit: "AED 2,500,000/-" (NOT just "Covered")
+- Network: "NAS General Network" (NOT just "Network")
+- Co-Payment on Out Patient: "10% Coinsurance up to a maximum ceiling of AED 50" (NOT just "10%")
+- Maternity Limit: "Normal: Covered up to AED 10,000, C-Section, Complications & Medically Necessary Terminations: AED 10,000" (NOT just "AED 10,000")
+- Outpatient Physiotherapy: "Covered up to a maximum of 15 sessions per year" (NOT just "Covered")
+- Health Check: "Covered up to AED 1,000 with 10% Co-pay" (NOT just "Covered")"""
         
         return prompt
     
@@ -359,17 +450,18 @@ CRITICAL REMINDER:
         """Call OpenAI LLM for extraction"""
         try:
             client = self._get_openai_client()
-            model = getattr(settings, 'OPENAI_MODEL', 'gpt-4')
+            # Use model with large context window (gpt-4o or gpt-4-turbo have 128k tokens)
+            model = getattr(settings, 'OPENAI_MODEL', 'gpt-4o')
             
             response = client.chat.completions.create(
                 model=model,
                 messages=[
-                    {"role": "system", "content": "You are an expert at extracting structured information from insurance documents. Always return valid JSON."},
+                    {"role": "system", "content": "You are an expert at extracting structured information from insurance documents. Always return valid JSON with exact values and details."},
                     {"role": "user", "content": prompt}
                 ],
                 temperature=0.1,
                 response_format={"type": "json_object"},
-                max_tokens=2000
+                max_tokens=3000
             )
             
             result = json.loads(response.choices[0].message.content)
@@ -381,11 +473,12 @@ CRITICAL REMINDER:
         """Call Anthropic Claude LLM for extraction"""
         try:
             client = self._get_anthropic_client()
+            # Claude models have 200k token context window
             model = getattr(settings, 'ANTHROPIC_MODEL', 'claude-3-opus-20240229')
             
             response = client.messages.create(
                 model=model,
-                max_tokens=2000,
+                max_tokens=3000,
                 temperature=0.1,
                 messages=[
                     {"role": "user", "content": prompt}

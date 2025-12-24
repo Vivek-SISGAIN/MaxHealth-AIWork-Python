@@ -1,10 +1,15 @@
 """
 LLM-based variation comparison service
 Uses LLM to intelligently compare benefit pointers with plan variations
+Supports OpenAI, Anthropic, and Google Gemini
 """
 from typing import List, Dict, Any, Optional
 import json
+import re
+import logging
 from app.config import settings
+
+logger = logging.getLogger(__name__)
 
 
 class VariationLLMComparisonService:
@@ -12,12 +17,29 @@ class VariationLLMComparisonService:
     Service that uses LLM to intelligently compare benefit pointers with plan variations
     """
     
-    def __init__(self):
+    def __init__(self, provider_override: Optional[str] = None):
+        """
+        Initialize LLM comparison service
+        
+        Args:
+            provider_override: Optional provider override ('openai', 'anthropic', 'gemini')
+                               If not provided, uses LLM_PROVIDER from settings
+        """
+        if provider_override:
+            self.llm_provider = provider_override.lower()
+            logger.info(f"Initializing VariationLLMComparisonService with PROVIDER OVERRIDE: {self.llm_provider.upper()}")
+        else:
+            self.llm_provider = getattr(settings, 'LLM_PROVIDER', 'openai').lower()
+            logger.info(f"Initializing VariationLLMComparisonService with LLM provider: {self.llm_provider.upper()}")
         self.llm_client = self._initialize_llm_client()
+        if self.llm_client:
+            logger.info(f"Successfully initialized {self.llm_provider.upper()} client")
+        else:
+            logger.warning(f"Failed to initialize {self.llm_provider.upper()} client. Will use fallback comparison.")
     
     def _initialize_llm_client(self):
-        """Initialize LLM client (OpenAI or Anthropic)"""
-        llm_provider = getattr(settings, 'LLM_PROVIDER', 'openai').lower()
+        """Initialize LLM client (OpenAI, Anthropic, or Gemini)"""
+        llm_provider = self.llm_provider
         
         if llm_provider == 'openai':
             try:
@@ -25,31 +47,55 @@ class VariationLLMComparisonService:
                 import httpx
                 api_key = getattr(settings, 'OPENAI_API_KEY', None)
                 if not api_key:
-                    print("Warning: OPENAI_API_KEY not set. LLM comparison will not be available.")
+                    logger.warning("OPENAI_API_KEY not set. LLM comparison will not be available.")
                     return None
                 
+                logger.info("Initializing OpenAI client...")
                 http_client = httpx.Client()
                 client = openai.OpenAI(api_key=api_key, http_client=http_client)
+                logger.info("OpenAI client initialized successfully")
                 return client
             except ImportError:
-                print("Warning: OpenAI not installed. Install with: pip install openai")
+                logger.warning("OpenAI not installed. Install with: pip install openai")
                 return None
             except Exception as e:
-                print(f"Warning: Failed to initialize OpenAI client: {e}")
+                logger.error(f"Failed to initialize OpenAI client: {e}")
                 return None
         elif llm_provider == 'anthropic':
             try:
                 import anthropic
                 api_key = getattr(settings, 'ANTHROPIC_API_KEY', None)
                 if not api_key:
-                    print("Warning: ANTHROPIC_API_KEY not set. LLM comparison will not be available.")
+                    logger.warning("ANTHROPIC_API_KEY not set. LLM comparison will not be available.")
                     return None
-                return anthropic.Anthropic(api_key=api_key)
+                logger.info("Initializing Anthropic client...")
+                client = anthropic.Anthropic(api_key=api_key)
+                logger.info("Anthropic client initialized successfully")
+                return client
             except ImportError:
-                print("Warning: Anthropic not installed. Install with: pip install anthropic")
+                logger.warning("Anthropic not installed. Install with: pip install anthropic")
                 return None
             except Exception as e:
-                print(f"Warning: Failed to initialize Anthropic client: {e}")
+                logger.error(f"Failed to initialize Anthropic client: {e}")
+                return None
+        elif llm_provider == 'gemini':
+            try:
+                import google.generativeai as genai
+                api_key = getattr(settings, 'GEMINI_API_KEY', None)
+                if not api_key:
+                    logger.warning("GEMINI_API_KEY not set. LLM comparison will not be available.")
+                    return None
+                logger.info("Initializing Google Gemini client...")
+                model_name = getattr(settings, 'GEMINI_MODEL', 'gemini-2.0-flash-exp')
+                logger.info(f"Using Gemini model: {model_name}")
+                genai.configure(api_key=api_key)
+                logger.info("Gemini client initialized successfully")
+                return genai
+            except ImportError:
+                logger.warning("Google Generative AI not installed. Install with: pip install google-generativeai")
+                return None
+            except Exception as e:
+                logger.error(f"Failed to initialize Gemini client: {e}")
                 return None
         return None
     
@@ -78,11 +124,13 @@ class VariationLLMComparisonService:
             return self._fallback_comparison(benefit_pointer_value, variations)
         
         try:
+            logger.info(f"Using {self.llm_provider.upper()} to compare benefit '{benefit_name}' with {len(variations)} variations")
             prompt = self._build_comparison_prompt(benefit_name, benefit_pointer_value, variations)
             result = self._call_llm(prompt)
+            logger.info(f"{self.llm_provider.upper()} comparison completed successfully for '{benefit_name}'")
             return self._parse_llm_result(result, variations)
         except Exception as e:
-            print(f"Warning: LLM comparison failed: {e}. Falling back to simple matching.")
+            logger.error(f"{self.llm_provider.upper()} comparison failed for '{benefit_name}': {e}. Falling back to simple matching.")
             return self._fallback_comparison(benefit_pointer_value, variations)
     
     def _build_comparison_prompt(
@@ -123,9 +171,15 @@ Variation {i + 1}:
    - Network information (e.g., "Royal (Within UAE), WW (Outside UAE)")
    - Any conditions or restrictions mentioned in the full text
 2. Analyze each variation's description, note, and limit value
-3. Determine which variations meet or exceed the TOB requirement based on the FULL context
+3. **MATCHING PRIORITY:**
+   a. **First Priority:** Find variations that EXACTLY match the TOB requirement (same percentage AND same amount/limit)
+   b. **Second Priority:** If no exact match exists, find variations that MEET OR EXCEED the TOB requirement (>= for amounts, >= for percentages)
+   c. **Third Priority:** If no variations meet the requirement, find the NEXT HIGHER variation (smallest variation that is greater than the requirement)
 4. For each matching variation, provide reasoning that references the specific parts of the TOB text
-5. Select the BEST matching variation (prefer smallest that meets requirement, or best value)
+5. Select the BEST matching variation:
+   - If exact match exists: Select the exact match
+   - If no exact match but variations meet requirement: Select the smallest variation that meets requirement (to minimize cost)
+   - If no variations meet requirement: Select the next higher variation (smallest variation greater than requirement)
 
 **Comparison Rules:**
 - For amounts/limits: Variation must be >= TOB requirement (consider currency and geographic scope)
@@ -152,24 +206,32 @@ Variation {i + 1}:
 }}
 
 **Important:**
-- Only mark variations as matches if they truly meet or exceed the TOB requirement
-- The best match should be the smallest variation that meets the requirement (to minimize cost)
-- If no variations meet the requirement, return empty matches array
+- **ALWAYS recommend ONE variation** - never return empty matches array
+- **Priority order for recommendation:**
+  1. Exact match (same percentage AND same amount/limit as TOB requirement)
+  2. Smallest variation that meets or exceeds requirement (>= TOB requirement)
+  3. Next higher variation (smallest variation greater than requirement) - use this ONLY if no variations meet requirement
+- For complex variations with multiple parameters (e.g., "20% max. AED 50"):
+  - Exact match: Same percentage AND same max amount
+  - Meets requirement: Percentage >= TOB percentage AND max amount >= TOB max amount
+  - Next higher: Smallest variation where both percentage and max amount are greater than TOB requirement
 - Be precise and conservative in your matching
+- Always provide reasoning for why the selected variation was chosen
 """
         
         return prompt
     
     def _call_llm(self, prompt: str) -> Dict[str, Any]:
         """Call LLM provider"""
-        llm_provider = getattr(settings, 'LLM_PROVIDER', 'openai').lower()
-        
-        if llm_provider == 'openai':
+        logger.debug(f"Calling {self.llm_provider.upper()} LLM API...")
+        if self.llm_provider == 'openai':
             return self._call_openai(prompt)
-        elif llm_provider == 'anthropic':
+        elif self.llm_provider == 'anthropic':
             return self._call_anthropic(prompt)
+        elif self.llm_provider == 'gemini':
+            return self._call_gemini(prompt)
         else:
-            raise ValueError(f"LLM provider {llm_provider} not supported")
+            raise ValueError(f"LLM provider {self.llm_provider} not supported")
     
     def _call_openai(self, prompt: str) -> Dict[str, Any]:
         """Call OpenAI API"""
@@ -177,6 +239,7 @@ Variation {i + 1}:
             raise ValueError("OpenAI client not initialized")
         
         model = getattr(settings, 'OPENAI_MODEL', 'gpt-3.5-turbo')
+        logger.info(f"Calling OpenAI API with model: {model}")
         
         response = self.llm_client.chat.completions.create(
             model=model,
@@ -204,6 +267,7 @@ Variation {i + 1}:
             raise ValueError("Anthropic client not initialized")
         
         model = getattr(settings, 'ANTHROPIC_MODEL', 'claude-3-opus-20240229')
+        logger.info(f"Calling Anthropic API with model: {model}")
         
         response = self.llm_client.messages.create(
             model=model,
@@ -216,13 +280,67 @@ Variation {i + 1}:
         
         content = response.content[0].text
         # Extract JSON from response
-        import re
         json_match = re.search(r'\{.*\}', content, re.DOTALL)
         if json_match:
             result = json.loads(json_match.group())
         else:
             result = json.loads(content)
         
+        return result
+    
+    def _call_gemini(self, prompt: str) -> Dict[str, Any]:
+        """Call Google Gemini API with structured output"""
+        if not self.llm_client:
+            raise ValueError("Gemini client not initialized")
+        
+        import google.generativeai as genai
+        
+        # Get model name from config
+        model_name = getattr(settings, 'GEMINI_MODEL', 'gemini-2.0-flash-exp')
+        logger.info(f"Calling Google Gemini API with model: {model_name}")
+        model = self.llm_client.GenerativeModel(model_name)
+        
+        # Define JSON schema for structured output
+        json_schema = {
+            "type": "object",
+            "properties": {
+                "matches": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "variation_index": {"type": "integer"},
+                            "meets_requirement": {"type": "boolean"},
+                            "reasoning": {"type": "string"},
+                            "is_best_match": {"type": "boolean"}
+                        },
+                        "required": ["variation_index", "meets_requirement", "reasoning"]
+                    }
+                },
+                "best_match_index": {"type": "integer"},
+                "overall_reasoning": {"type": "string"}
+            },
+            "required": ["matches", "best_match_index", "overall_reasoning"]
+        }
+        
+        # Generate content with structured output
+        generation_config = {
+            "temperature": 0.2,
+            "max_output_tokens": 2000,
+            "response_mime_type": "application/json",
+            "response_schema": json_schema
+        }
+        
+        logger.debug(f"Gemini request: prompt length={len(prompt)} chars, max_output_tokens={generation_config['max_output_tokens']}")
+        response = model.generate_content(
+            prompt,
+            generation_config=generation_config
+        )
+        
+        logger.debug(f"Gemini response received: {len(response.text)} chars")
+        # Parse JSON response
+        result = json.loads(response.text)
+        logger.info(f"Gemini API call completed successfully. Found {len(result.get('matches', []))} matching variations.")
         return result
     
     def _parse_llm_result(

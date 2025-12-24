@@ -53,13 +53,15 @@ class Settings(BaseSettings):
     BENEFIT_MATCHING_THRESHOLD: float = 0.1  # Threshold for LLM benefit matching (0-1 scale, default 10%)
     
     # LLM Settings for Intelligent Recommendations
-    LLM_PROVIDER: str = "openai"  # Options: "openai", "anthropic", "none"
+    LLM_PROVIDER: str = "openai"  # Options: "openai", "anthropic", "gemini", "none"
     LLM_ENABLED: bool = True  # Enable/disable LLM enhancement
     LLM_MODE: str = "ai_only"  # Options: "ai_only" (pure LLM, no deterministic) or "hybrid" (deterministic + LLM)
     OPENAI_API_KEY: Optional[str] = None
-    OPENAI_MODEL: str = "gpt-3.5-turbo"  # or "gpt-3.5-turbo" for faster/cheaper
+    OPENAI_MODEL: str = "gpt-4o"  # gpt-4o (128k tokens), gpt-4-turbo (128k tokens), or gpt-3.5-turbo (16k tokens)
     ANTHROPIC_API_KEY: Optional[str] = None
-    ANTHROPIC_MODEL: str = "claude-3-opus-20240229"  # or "claude-3-sonnet-20240229" for faster/cheaper
+    ANTHROPIC_MODEL: str = "claude-3-opus-20240229"  # claude-3-opus/sonnet/haiku (200k tokens)
+    GEMINI_API_KEY: Optional[str] = None
+    GEMINI_MODEL: str = "gemini-2.0-flash-exp"  # gemini-2.0-flash-exp (fast), gemini-1.5-pro (better quality)
     
     # AWS Textract Settings
     AWS_REGION: str = "ap-southeast-1"

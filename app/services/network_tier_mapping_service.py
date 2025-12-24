@@ -110,7 +110,7 @@ class NetworkTierMappingService:
         Match a local network string to a tier using keywords
         
         Args:
-            local_network: Local network string from TOB (e.g., "Gold", "CN", "Premium Plus")
+            local_network: Local network string from TOB (e.g., "Gold", "CN", "Premium Plus", "NAS RN")
             network_name: Optional MaxHealth network name to get specific tier name
             
         Returns:
@@ -124,8 +124,33 @@ class NetworkTierMappingService:
             return None
         
         local_network_lower = local_network.lower().strip()
+        local_network_upper = local_network.upper().strip()
         
-        # Try to get tier number from keyword matching
+        # If network_name is provided and local_network contains network name + tier (e.g., "NAS RN", "NEURON CN")
+        # Try to extract tier name directly first
+        if network_name:
+            # Get all tier names for this network
+            all_tier_names = self.get_all_tier_names_for_network(network_name)
+            # Remove network name from local_network to get tier part
+            network_name_upper = network_name.upper().replace("MAXHEALTH - ", "").replace("MAXHEALTH-", "")
+            tier_part = local_network_upper.replace(network_name_upper, "").strip()
+            
+            # Try to match tier name directly
+            for tier_name in all_tier_names:
+                if tier_name and tier_name != "-":
+                    tier_name_upper = tier_name.upper()
+                    # Check if tier name matches (exact or contained)
+                    if tier_name_upper == tier_part or tier_name_upper in tier_part or tier_part in tier_name_upper:
+                        # Get tier number for this tier name
+                        tier_number = self.get_tier_number_for_network(network_name, tier_name)
+                        if tier_number:
+                            return {
+                                "tier_number": tier_number,
+                                "tier_name": tier_name,
+                                "network_name": network_name
+                            }
+        
+        # Fallback to keyword matching
         tier_number = self.get_tier_from_keyword(local_network_lower)
         
         if tier_number is None:
@@ -138,7 +163,7 @@ class NetworkTierMappingService:
         # If network_name provided, get the specific tier name
         if network_name:
             tier_name = self.get_tier_name(network_name, tier_number)
-            if tier_name:
+            if tier_name and tier_name != "-":
                 result["tier_name"] = tier_name
             result["network_name"] = network_name
         

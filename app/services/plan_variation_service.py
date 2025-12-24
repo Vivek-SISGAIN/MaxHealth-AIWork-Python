@@ -24,66 +24,102 @@ class PlanVariationService:
         """
         variations = []
         
-        # Method 1: Get variations through VariationBenefitCategory system (ConnectedToVariationCategory)
+        # Get all variations using HealthInsurancePlanBenefit (same pattern as Annual Limit query)
+        # This ensures we get all variation categories that have actual variation options
+        # Fetch individual records to properly include names and descriptions
         query = text("""
             SELECT 
-                v.ID AS VariationCategoryID,
-                v.VariationCategoryName,
-                v.BenefitCategoryName,
-                v.VariationGroupCategory,
-                v.VariationCategorySequence,
-                COUNT(DISTINCT b.ID) AS BenefitCount,
-                STRING_AGG(b.Name, ', ') WITHIN GROUP (ORDER BY b.Name) AS BenefitNames
-            FROM dbo.HealthInsurancePlanCoverage pb
-            JOIN dbo.Benefit b ON pb.BenefitID = b.ID
-            JOIN dbo.VariationBenefitCategory c ON b.CategoryID = c.ID
-            LEFT JOIN dbo.VariationBenefitCategory v ON b.ConnectedToVariationCategory = v.ID
-            WHERE pb.HealthInsurancePlanID = :plan_id
-              AND pb.IsArchived = 0
-              AND b.IsArchived = 0
-              AND b.IsObsolete = 0
-              AND b.ConnectedToVariationCategory IS NOT NULL
-              AND v.ID IS NOT NULL
-              AND v.IsArchived = 0
-            GROUP BY v.ID, v.VariationCategoryName, v.BenefitCategoryName, v.VariationGroupCategory, v.VariationCategorySequence
-            ORDER BY v.VariationCategorySequence
+                a.CategoryID AS VariationCategoryID,
+                c.VariationCategoryName,
+                c.BenefitCategoryName,
+                c.VariationGroupCategory,
+                c.VariationCategorySequence,
+                a.ID AS AddOnID,
+                a.Name AS BenefitName,
+                b.Description AS BenefitDescription
+            FROM dbo.HealthInsurancePlanBenefit b
+            JOIN dbo.AddOns a ON b.AddOnsID = a.ID
+            JOIN dbo.VariationBenefitCategory c ON a.CategoryID = c.ID
+            WHERE b.HealthInsurancePlanID = :plan_id
+              AND a.IsArchived = 0
+              AND b.AdditionalPremium <> 0
+              AND c.IsVariation = 1
+              AND a.IsObsolete = 0
+              AND b.IsAvailable = 1
+            ORDER BY c.VariationCategorySequence, a.Name
         """)
         
         result = sql_server_db.execute(query, {"plan_id": plan_id})
         
+        # Track which variation categories we've found
+        found_category_ids = set()
+        # Group benefits by category
+        category_benefits = {}
+        
         for row in result:
-            # Skip if variation_category_id is None (shouldn't happen with the filter, but safety check)
-            if row[0] is None:
+            variation_category_id = row[0]
+            if variation_category_id is None:
                 continue
                 
-            # Remove duplicates from benefit names manually since STRING_AGG doesn't support DISTINCT
-            benefit_names_str = row[6] if row[6] else ""
-            benefit_names = list(set([name.strip() for name in benefit_names_str.split(',') if name.strip()]))
+            found_category_ids.add(variation_category_id)
+            
+            # Initialize category if not exists
+            if variation_category_id not in category_benefits:
+                category_benefits[variation_category_id] = {
+                    "variation_category_id": variation_category_id,
+                    "variation_category_name": row[1],
+                    "benefit_category_name": row[2],
+                    "variation_group_category": row[3],
+                    "variation_category_sequence": row[4],
+                    "benefit_names": [],
+                    "benefit_descriptions": []
+                }
+            
+            # row[5] = AddOnID, row[6] = BenefitName, row[7] = BenefitDescription
+            benefit_name = row[6] if row[6] else ""
+            benefit_description = row[7] if row[7] else ""
+            
+            # Add to lists (avoid duplicates based on AddOnID)
+            addon_id = row[5]
+            # Check if this AddOnID already exists in the list
+            existing_addon_ids = category_benefits[variation_category_id].get("_addon_ids", [])
+            if addon_id not in existing_addon_ids:
+                category_benefits[variation_category_id]["benefit_names"].append(benefit_name)
+                category_benefits[variation_category_id]["benefit_descriptions"].append(benefit_description)
+                if "_addon_ids" not in category_benefits[variation_category_id]:
+                    category_benefits[variation_category_id]["_addon_ids"] = []
+                category_benefits[variation_category_id]["_addon_ids"].append(addon_id)
+        
+        # Convert to final format
+        for category_id, category_data in category_benefits.items():
+            # Sort for consistent output - create list of tuples (name, description) for sorting
+            name_desc_pairs = list(zip(category_data["benefit_names"], category_data["benefit_descriptions"]))
+            name_desc_pairs.sort(key=lambda x: x[0])  # Sort by name
+            
+            # Unzip back to separate lists
+            sorted_names, sorted_descriptions = zip(*name_desc_pairs) if name_desc_pairs else ([], [])
+            
+            # Remove temporary tracking field
+            category_data.pop("_addon_ids", None)
             
             variations.append({
-                "variation_category_id": row[0],
-                "variation_category_name": row[1],
-                "benefit_category_name": row[2],
-                "variation_group_category": row[3],
-                "variation_category_sequence": row[4],
-                "benefit_count": row[5],
-                "benefit_names": benefit_names
+                "variation_category_id": category_data["variation_category_id"],
+                "variation_category_name": category_data["variation_category_name"],
+                "benefit_category_name": category_data["benefit_category_name"],
+                "variation_group_category": category_data["variation_group_category"],
+                "variation_category_sequence": category_data["variation_category_sequence"],
+                "benefit_count": len(sorted_names),
+                "benefit_names": list(sorted_names),
+                "benefit_descriptions": list(sorted_descriptions)
             })
         
-        # Method 2: Check for Annual Limit variations stored as multiple plan benefits
-        # (These are stored differently - as multiple HealthInsurancePlanBenefit entries)
-        annual_limit_variation = PlanVariationService.get_annual_limit_variation(sql_server_db, plan_id)
-        if annual_limit_variation and annual_limit_variation.get("benefits"):
-            # Check if Annual Limit variation is already in the list
-            annual_limit_exists = any(
-                v.get("variation_category_id") == 1 or 
-                v.get("variation_category_name") == "Annual Limit"
-                for v in variations
-            )
-            
-            if not annual_limit_exists:
-                # Add Annual Limit variation to the list
+        # Also check for Annual Limit variations (in case they're stored differently)
+        # This ensures Annual Limit is included even if the query above didn't catch it
+        if 1 not in found_category_ids:
+            annual_limit_variation = PlanVariationService.get_annual_limit_variation(sql_server_db, plan_id)
+            if annual_limit_variation and annual_limit_variation.get("benefits"):
                 benefit_names = [b.get("benefit_name", "") for b in annual_limit_variation.get("benefits", [])]
+                benefit_descriptions = [b.get("benefit_description", "") for b in annual_limit_variation.get("benefits", [])]
                 variations.append({
                     "variation_category_id": 1,
                     "variation_category_name": "Annual Limit",
@@ -91,7 +127,8 @@ class PlanVariationService:
                     "variation_group_category": 0,
                     "variation_category_sequence": 1,
                     "benefit_count": annual_limit_variation.get("benefit_count", 0),
-                    "benefit_names": benefit_names
+                    "benefit_names": benefit_names,
+                    "benefit_descriptions": benefit_descriptions
                 })
         
         return variations
@@ -472,29 +509,32 @@ class PlanVariationService:
                     return None
             return None
         
-        # Get all Annual Limit plan benefits for this plan
+        # Get all Annual Limit plan benefits for this plan using accurate query
         # Annual Limit variations are stored as multiple HealthInsurancePlanBenefit entries
         # with different AddOnsIDs. Limit values are in the Description field.
         query = text("""
-            SELECT
-                pb.ID AS PlanBenefitID,
-                pb.AddOnsID,
-                pb.Description,
-                pb.Limit,
-                pb.AdditionalPremium,
-                a.Name AS AddOnName
-            FROM dbo.HealthInsurancePlanBenefit pb
-            LEFT JOIN dbo.AddOns a ON pb.AddOnsID = a.ID
-            WHERE pb.HealthInsurancePlanID = :plan_id
-              AND pb.IsArchived = 0
-              AND (
-                pb.Description LIKE '%Annual%Limit%' 
-                OR pb.Description LIKE '%Sum Insured%'
-                OR pb.Description LIKE '%Annual Maximum%'
-                OR pb.Description LIKE '%Coverage Limit%'
-                OR pb.Description LIKE '%Policy Limit%'
-              )
-            ORDER BY pb.AddOnsID
+            SELECT 
+                a.ID,
+                b.HealthInsurancePlanID,
+                a.Name,
+                b.Description,
+                a.CategoryID,
+                c.VariationCategoryName,
+                b.AdditionalPremium,
+                b.IsPercentage,
+                b.IsReduction,
+                b.ID AS PlanBenefitID
+            FROM dbo.HealthInsurancePlanBenefit b
+            JOIN dbo.AddOns a ON b.AddOnsID = a.ID
+            JOIN dbo.VariationBenefitCategory c ON a.CategoryID = c.ID
+            WHERE b.HealthInsurancePlanID = :plan_id
+              AND a.CategoryID = 1
+              AND a.IsArchived = 0
+              AND b.AdditionalPremium <> 0
+              AND c.IsVariation = 1
+              AND a.IsObsolete = 0
+              AND b.IsAvailable = 1
+            ORDER BY b.AdditionalPremium, b.ID
         """)
         
         result = sql_server_db.execute(query, {"plan_id": plan_id})
@@ -508,41 +548,35 @@ class PlanVariationService:
         base_limit_benefit = None
         
         for row in rows:
-            plan_benefit_id = row[0]
-            addons_id = row[1]
-            description = row[2]
-            limit_field = row[3]
-            additional_premium = row[4]
-            addon_name = row[5]
+            addon_id = row[0]
+            plan_id_db = row[1]
+            addon_name = row[2]
+            description = row[3]
+            category_id = row[4]
+            variation_category_name = row[5]
+            additional_premium = row[6] if row[6] is not None else 0.0
+            is_percentage = bool(row[7]) if row[7] is not None else False
+            is_reduction = bool(row[8]) if row[8] is not None else False
+            plan_benefit_id = row[9]
             
             # Extract limit value from description
             limit_value = extract_numeric_value(description)
+            if limit_value is None:
+                # Try extracting from addon name
+                limit_value = extract_numeric_value(addon_name)
             
-            # Check if this is a base limit (no specific value) or a variation
-            is_base = (
-                "in full up to annual limit" in description.lower() or
-                "up to annual limit" in description.lower()
-            ) and limit_value is None
-            
-            if is_base:
-                base_limit_benefit = {
-                    "plan_benefit_id": plan_benefit_id,
-                    "addons_id": addons_id,
-                    "description": description,
-                    "limit_value": None,  # Uses plan's base annual limit
-                    "additional_premium": additional_premium,
-                    "addon_name": addon_name,
-                    "is_base": True
-                }
-            elif limit_value is not None:
-                # This is a variation with a specific limit value
+            # All results from this query are variations (AdditionalPremium <> 0)
+            # So we don't need to check for base limit
+            if limit_value is not None or description:
                 variations.append({
                     "plan_benefit_id": plan_benefit_id,
-                    "addons_id": addons_id,
+                    "addons_id": addon_id,
                     "description": description,
                     "limit_value": limit_value,
                     "additional_premium": additional_premium,
                     "addon_name": addon_name,
+                    "is_percentage": is_percentage,
+                    "is_reduction": is_reduction,
                     "is_base": False
                 })
         
@@ -551,6 +585,14 @@ class PlanVariationService:
             # Convert to benefit format similar to variation detail response
             benefits = []
             for var in variations:
+                # Format note with limit value if available
+                note_parts = []
+                if var["limit_value"] is not None:
+                    note_parts.append(f"Limit: {var['limit_value']:,.0f}")
+                if var["additional_premium"] is not None:
+                    note_parts.append(f"Premium: {var['additional_premium']}")
+                note = ", ".join(note_parts) if note_parts else None
+                
                 benefits.append({
                     "plan_coverage_id": var["plan_benefit_id"],
                     "benefit_id": var["addons_id"],
@@ -558,7 +600,7 @@ class PlanVariationService:
                     "benefit_description": var["description"],
                     "category_name": "Annual Limit",
                     "is_covered": True,
-                    "note": f"Limit: {var['limit_value']:,.0f}, Premium: {var['additional_premium']}",
+                    "note": note,
                     "sequence": 1,
                     "limit_value": var["limit_value"],
                     "additional_premium": var["additional_premium"]
@@ -570,7 +612,7 @@ class PlanVariationService:
                 "variation_category_name": "Annual Limit",
                 "benefits": benefits,
                 "benefit_count": len(benefits),
-                "base_limit_benefit": base_limit_benefit
+                "base_limit_benefit": base_limit_benefit  # May be None if no base limit found
             }
         
         return None

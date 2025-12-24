@@ -13,6 +13,7 @@ class PlanVariationResponse(BaseModel):
     variation_group_category: Optional[int]
     benefit_count: int
     benefit_names: List[str]
+    benefit_descriptions: Optional[List[str]] = None  # Descriptions for each benefit name
     ai_recommended: Optional[bool] = False  # True if variation meets/exceeds TOB requirements
     recommendation_reason: Optional[str] = None  # Reason for recommendation
     tob_value: Optional[str] = None  # Extracted TOB value (raw text from TOB extraction)
