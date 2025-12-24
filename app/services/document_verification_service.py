@@ -153,7 +153,9 @@ class DocumentVerificationService:
                 "reasoning": str,
                 "indicators_found": List[str],
                 "verification_method": str,
-                "pages_scanned": int
+                "pages_scanned": int,
+                "signature_status": bool or None (True if signature found, False if not found, None if detection failed or not PDF),
+                "stamp_status": bool or None (True if stamp found, False if not found, None if detection failed or not PDF)
             }
         """
         # Validate main category
@@ -206,6 +208,7 @@ class DocumentVerificationService:
         
         # Check if file is Excel based on sub-category
         is_excel = sub_category in self.EXCEL_SUB_CATEGORIES
+        is_pdf = not is_excel  # If not Excel, assume PDF (for document verification)
         
         # Get actual page count to avoid processing more pages than exist
         actual_pages = self._get_document_page_count(file_path, is_excel)
@@ -237,6 +240,14 @@ class DocumentVerificationService:
             confidence = llm_result.get("confidence", 0.0)
             is_match = llm_result.get("is_match", False)
             
+            # Check for signatures/stamps in PDF (only for PDF files, check early for efficiency)
+            signature_status = None
+            stamp_status = None
+            if is_pdf:  # is_pdf is True when not Excel
+                sig_stamp_result = self._detect_signature_or_stamp(file_path)
+                signature_status = sig_stamp_result.get("has_signature", None)
+                stamp_status = sig_stamp_result.get("has_stamp", None)
+            
             # If we have high confidence (>= 0.85), return immediately
             if confidence >= min_confidence:
                 return {
@@ -246,7 +257,9 @@ class DocumentVerificationService:
                     "reasoning": llm_result.get("reasoning", ""),
                     "indicators_found": llm_result.get("indicators_found", []),
                     "verification_method": "llm_incremental",
-                    "pages_scanned": pages_scanned
+                    "pages_scanned": pages_scanned,
+                    "signature_status": signature_status,  # True/False/None
+                    "stamp_status": stamp_status  # True/False/None
                 }
             
             # If confidence is decent (>= 0.7) and it's a match, return
@@ -258,7 +271,9 @@ class DocumentVerificationService:
                     "reasoning": llm_result.get("reasoning", ""),
                     "indicators_found": llm_result.get("indicators_found", []),
                     "verification_method": "llm_incremental",
-                    "pages_scanned": pages_scanned
+                    "pages_scanned": pages_scanned,
+                    "signature_status": signature_status,  # True/False/None
+                    "stamp_status": stamp_status  # True/False/None
                 }
         
         # If we've scanned max pages and still low confidence, return last result
@@ -270,11 +285,21 @@ class DocumentVerificationService:
                 "reasoning": "Could not extract text from document or document is empty",
                 "indicators_found": [],
                 "verification_method": "error",
-                "pages_scanned": pages_scanned
+                "pages_scanned": pages_scanned,
+                "signature_status": None,
+                "stamp_status": None
             }
         
         # Validate the final result
         llm_result = self._validate_llm_response(llm_result, sub_category)
+        
+        # Check for signatures/stamps in PDF (only for PDF files)
+        signature_status = None
+        stamp_status = None
+        if is_pdf:  # is_pdf is True when not Excel
+            sig_stamp_result = self._detect_signature_or_stamp(file_path)
+            signature_status = sig_stamp_result.get("has_signature", None)
+            stamp_status = sig_stamp_result.get("has_stamp", None)
         
         final_confidence = llm_result.get("confidence", 0.0)
         return {
@@ -284,7 +309,9 @@ class DocumentVerificationService:
             "reasoning": llm_result.get("reasoning", "Scanned multiple pages but confidence remains low"),
             "indicators_found": llm_result.get("indicators_found", []),
             "verification_method": "llm_incremental",
-            "pages_scanned": pages_scanned
+            "pages_scanned": pages_scanned,
+            "signature_status": signature_status,  # True/False/None
+            "stamp_status": stamp_status  # True/False/None
         }
     
     def _validate_llm_response(self, llm_result: Dict[str, Any], selected_type: str, filename: str = "") -> Dict[str, Any]:
@@ -727,7 +754,9 @@ class DocumentVerificationService:
                 "indicators_found": List[str],
                 "verification_method": str,
                 "pages_scanned": int,
-                "all_matches": List[Dict] (optional - top matches with confidence)
+                "all_matches": List[Dict] (optional - top matches with confidence),
+                "signature_status": bool or None (True if signature found, False if not found, None if detection failed or not PDF),
+                "stamp_status": bool or None (True if stamp found, False if not found, None if detection failed or not PDF)
             }
         """
         # Validate main category
@@ -820,13 +849,57 @@ class DocumentVerificationService:
         reasoning = detection_result.get("reasoning", "")
         indicators_found = detection_result.get("indicators_found", [])
         
+        # Check for signatures/stamps in PDF (only for PDF files)
+        signature_status = None
+        stamp_status = None
+        if is_pdf:
+            sig_stamp_result = self._detect_signature_or_stamp(file_path)
+            signature_status = sig_stamp_result.get("has_signature", None)
+            stamp_status = sig_stamp_result.get("has_stamp", None)
+            
+            # Validate "Signed and Stamped" categories against actual signature/stamp detection
+            if "Signed and Stamped" in detected_sub_category:
+                has_signature_or_stamp = (signature_status is True) or (stamp_status is True)
+                no_signature_or_stamp = (signature_status is False) and (stamp_status is False)
+                
+                if no_signature_or_stamp:
+                    # No signature/stamp detected - modify category to indicate unsigned status
+                    # Change "Signed and Stamped Table of Benefits" to "Table of Benefits (Unsigned)"
+                    # Change "Signed and Stamped Quote" to "Quote (Unsigned)"
+                    original_category = detected_sub_category
+                    if "Table of Benefits" in detected_sub_category:
+                        detected_sub_category = "Table of Benefits (Unsigned)"
+                        doc_type = "Table of Benefits"
+                    elif "Quote" in detected_sub_category:
+                        detected_sub_category = "Quote (Unsigned)"
+                        doc_type = "Quote"
+                    else:
+                        # Generic fallback - remove "Signed and Stamped" prefix
+                        doc_type = detected_sub_category.replace("Signed and Stamped ", "").strip()
+                        detected_sub_category = doc_type + " (Unsigned)"
+                    
+                    # Update reasoning to be clear
+                    reasoning = f"The document is a {doc_type}, but no signature or stamp was detected in the PDF. The document appears to be unsigned/unstamped."
+                    # Reduce confidence significantly when mismatch detected
+                    confidence = max(confidence * 0.70, 0.35)  # Reduce by 30% but keep minimum 0.35
+                    indicators_found.append("⚠️ No signature or stamp detected - document is unsigned")
+                elif has_signature_or_stamp:
+                    # Signature/stamp detected - validation passed, keep original category name
+                    if signature_status:
+                        indicators_found.append("✓ Signature detected in PDF")
+                    if stamp_status:
+                        indicators_found.append("✓ Stamp detected in PDF")
+                # If signature_status/stamp_status is None, detection failed - don't adjust
+        
         return {
             "detected_sub_category": detected_sub_category,
             "confidence": round(confidence * 100, 2),  # Convert to percentage
             "reasoning": reasoning,
             "indicators_found": indicators_found,
             "verification_method": "llm_detection",
-            "pages_scanned": pages_scanned
+            "pages_scanned": pages_scanned,
+            "signature_status": signature_status,  # True/False/None
+            "stamp_status": stamp_status  # True/False/None
         }
     
     def _llm_detect_document_type(
@@ -999,7 +1072,8 @@ CRITICAL FILENAME PRIORITY RULES:
 IMPORTANT RULES:
 - For "Census List": Document must contain personal/demographic fields (name, gender, location, salary, Emirates ID, passport, visa) - NEVER rates or pricing. Excel/CSV format ONLY (not PDF).
 - For "Ratesheet": Document must contain rates, amounts, pricing, fees - NEVER personal details like name, gender, location, salary. **CRITICAL: Ratesheet is Excel/CSV format ONLY - PDF files with pricing should be classified as "Signed and Stamped Quote", NOT Ratesheet.**
-- For "Signed and Stamped Quote": Document contains insurance premium quotes, pricing information, coverage details. PDF format. If filename contains "quote", it's almost certainly a Quote, not a Ratesheet.
+- For "Signed and Stamped Quote": Document contains insurance premium quotes, pricing information, coverage details. PDF format. If filename contains "quote", it's almost certainly a Quote, not a Ratesheet. **NOTE: Classify as "Signed and Stamped Quote" based on content type (quote), regardless of whether signatures/stamps are visible in the text sample. The system will validate actual signature/stamp presence separately.**
+- For "Signed and Stamped Table of Benefits": Document contains table of benefits, coverage details, policy terms, benefit schedules. PDF format. **NOTE: Classify as "Signed and Stamped Table of Benefits" based on content type (TOB/benefits table), regardless of whether signatures/stamps are visible in the text sample. The system will validate actual signature/stamp presence separately.**
 - For "KYC Form": Document MUST be a FORM with:
   * Title explicitly mentioning "KYC" or "Know Your Customer" or "KYC Form" or "KYC – Company Details"
   * Form structure with labeled fields and spaces/lines to fill in
@@ -1745,3 +1819,198 @@ Remember: When in doubt, set is_match to FALSE. Accuracy is more important than 
             return result
         except Exception as e:
             raise ValueError(f"Anthropic API call failed: {str(e)}")
+    
+    def _detect_signature_or_stamp(self, file_path: str) -> Dict[str, Any]:
+        """
+        Detect if PDF contains signatures or stamps
+        
+        Args:
+            file_path: Path to PDF file
+            
+        Returns:
+            {
+                "has_signature": bool or None (True/False/None if detection failed),
+                "has_stamp": bool or None (True/False/None if detection failed),
+                "signature_indicators": List[str],
+                "stamp_indicators": List[str]
+            }
+        """
+        try:
+            import fitz  # PyMuPDF
+            pdf_document = fitz.open(file_path)
+            
+            has_signature = False
+            has_stamp = False
+            signature_indicators = []
+            stamp_indicators = []
+            
+            # Check all pages (signatures/stamps can be on any page, usually last page)
+            total_pages = len(pdf_document)
+            # Check all pages, but prioritize last page and first few pages
+            pages_to_check_list = list(range(total_pages))
+            # Reorder to check last page first (most common location)
+            if total_pages > 1:
+                pages_to_check_list = [total_pages - 1] + [i for i in range(total_pages - 1)]
+            
+            for page_num in pages_to_check_list:
+                page = pdf_document[page_num]
+                
+                # 1. Check for signature/stamp annotations/widgets
+                annots = page.annots()
+                for annot in annots:
+                    annot_type = annot.type[1] if annot.type else ""  # Get type name
+                    annot_info = annot.info
+                    
+                    # Check for signature field/widget
+                    if annot_type in ["Sig", "Widget"] or "signature" in str(annot_info).lower():
+                        has_signature = True
+                        signature_indicators.append(f"Signature annotation found on page {page_num + 1}")
+                    
+                    # Check for stamp annotation
+                    if "stamp" in str(annot_info).lower() or annot_type == "Stamp":
+                        has_stamp = True
+                        stamp_indicators.append(f"Stamp annotation found on page {page_num + 1}")
+                
+                # 2. Check for images (signatures/stamps are often images)
+                # Focus on detecting actual visual signatures and stamps like:
+                # - Circular stamps (aspect ratio ~1.0, reasonable size, often in bottom portion)
+                # - Handwritten signatures (cursive-like, in bottom portion, reasonable size)
+                image_list = page.get_images()
+                page_rect = page.rect
+                page_height = page_rect.height
+                page_width = page_rect.width
+                
+                for img_index, img in enumerate(image_list):
+                    # Get image position
+                    img_rects = page.get_image_rects(img[0])  # img[0] is xref
+                    
+                    for img_rect in img_rects:
+                        img_width = img_rect.width
+                        img_height = img_rect.height
+                        img_area = img_width * img_height
+                        page_area = page_width * page_height
+                        img_y_position = img_rect.y0
+                        img_x_position = img_rect.x0
+                        
+                        # EXCLUDE obvious non-signature/stamp images:
+                        # - Very large images (>25% of page) - likely logos/headers
+                        # - Images in top 30% of page - likely headers/logos
+                        # - Very wide images (>70% width) - likely banners
+                        # - Very tall images (>40% height) - likely sidebars
+                        
+                        is_too_large = (img_area / page_area) > 0.25
+                        is_in_top_portion = img_y_position < (page_height * 0.3)
+                        is_very_wide = img_width > (page_width * 0.70)
+                        is_very_tall = img_height > (page_height * 0.40)
+                        
+                        # Skip if clearly a logo/header/banner
+                        if is_too_large or (is_in_top_portion and is_very_wide) or is_very_tall:
+                            continue
+                        
+                        # Signature/stamp images are typically:
+                        # - Small to medium size (0.2% to 15% of page area)
+                        # - In bottom portion of page (bottom 35% - where signatures/stamps are placed)
+                        # - Not too wide (signatures are usually <60% width, stamps are circular/square)
+                        
+                        is_reasonable_size = 0.002 <= (img_area / page_area) <= 0.15  # 0.2% to 15%
+                        bottom_threshold = page_height * 0.65  # Bottom 35% of page
+                        is_in_bottom_portion = img_y_position > bottom_threshold
+                        is_not_too_wide = img_width < page_width * 0.60  # Less than 60% width
+                        is_not_too_tall = img_height < page_height * 0.25  # Less than 25% height
+                        
+                        aspect_ratio = img_width / img_height if img_height > 0 else 1
+                        
+                        # Only consider images in bottom portion (where signatures/stamps are typically placed)
+                        if is_reasonable_size and is_not_too_wide and is_not_too_tall and is_in_bottom_portion:
+                            # Check for circular stamp (aspect ratio close to 1.0, square/circular)
+                            # Circular stamps typically have aspect ratio between 0.7 and 1.4
+                            if 0.7 <= aspect_ratio <= 1.4:
+                                has_stamp = True
+                                stamp_indicators.append(f"Circular/stamp-like image found on page {page_num + 1} (bottom portion, size: {img_width:.0f}x{img_height:.0f}, aspect ratio: {aspect_ratio:.2f}, area: {img_area/page_area*100:.1f}% of page)")
+                            
+                            # Check for handwritten signature (wider aspect ratio, cursive-like)
+                            # Signatures typically have aspect ratio between 2.0 and 5.0 (wider than tall)
+                            elif 2.0 <= aspect_ratio <= 5.0:
+                                has_signature = True
+                                signature_indicators.append(f"Signature-like image found on page {page_num + 1} (bottom portion, size: {img_width:.0f}x{img_height:.0f}, aspect ratio: {aspect_ratio:.2f}, area: {img_area/page_area*100:.1f}% of page)")
+                            
+                            # Also check for near-square images in bottom portion (could be stamps)
+                            elif 0.8 <= aspect_ratio <= 1.8:
+                                has_stamp = True
+                                stamp_indicators.append(f"Stamp-like image found on page {page_num + 1} (bottom portion, size: {img_width:.0f}x{img_height:.0f}, aspect ratio: {aspect_ratio:.2f})")
+                
+                # 3. Check text for signature/stamp keywords (only as supporting evidence)
+                # Keywords alone are not enough - require visual evidence (image or annotation)
+                page_text = page.get_text().lower()
+                
+                # Only use keywords if we already have visual evidence (image or annotation)
+                has_visual_evidence = signature_indicators or stamp_indicators
+                
+                if has_visual_evidence:
+                    # Signature keywords - look for context that suggests actual signature
+                    signature_keywords_with_context = [
+                        r"signature\s*(?:of|by|below|above)",
+                        r"signed\s*(?:by|below|above|on)",
+                        r"authorized\s+signature"
+                    ]
+                    
+                    # Stamp keywords - look for context that suggests actual stamp
+                    stamp_keywords_with_context = [
+                        r"stamp\s*(?:of|by|below|above)",
+                        r"stamped\s*(?:by|below|above|on)",
+                        r"official\s+seal",
+                        r"company\s+stamp"
+                    ]
+                    
+                    import re
+                    for pattern in signature_keywords_with_context:
+                        if re.search(pattern, page_text, re.IGNORECASE):
+                            if not has_signature:  # Only add if not already detected
+                                has_signature = True
+                                signature_indicators.append(f"Signature keyword pattern '{pattern}' found on page {page_num + 1} (supporting visual evidence)")
+                            break
+                    
+                    for pattern in stamp_keywords_with_context:
+                        if re.search(pattern, page_text, re.IGNORECASE):
+                            if not has_stamp:  # Only add if not already detected
+                                has_stamp = True
+                                stamp_indicators.append(f"Stamp keyword pattern '{pattern}' found on page {page_num + 1} (supporting visual evidence)")
+                            break
+                
+                # 4. Check filename for signature/stamp indicators (only as supporting evidence)
+                # Filename alone is not enough - require visual evidence
+                filename = os.path.basename(file_path).lower()
+                if has_visual_evidence:
+                    if "signed" in filename:
+                        if "stamp" in filename and not has_stamp:
+                            has_stamp = True
+                            stamp_indicators.append("Filename contains 'stamped' (supporting visual evidence)")
+                        elif not has_signature:
+                            has_signature = True
+                            signature_indicators.append("Filename contains 'signed' (supporting visual evidence)")
+            
+            pdf_document.close()
+            
+            # Return False if we checked but found nothing, True if found, None only on error
+            # We've checked all pages, so if no indicators found, it means False (not found)
+            # Require visual evidence (image or annotation) - keywords/filename alone are not enough
+            has_visual_signature = any("image" in ind.lower() or "annotation" in ind.lower() for ind in signature_indicators)
+            has_visual_stamp = any("image" in ind.lower() or "annotation" in ind.lower() for ind in stamp_indicators)
+            
+            return {
+                "has_signature": has_signature if has_visual_signature else False,  # Require visual evidence
+                "has_stamp": has_stamp if has_visual_stamp else False,  # Require visual evidence
+                "signature_indicators": signature_indicators,
+                "stamp_indicators": stamp_indicators
+            }
+            
+        except Exception as e:
+            print(f"DEBUG: Error detecting signature/stamp: {e}")
+            import traceback
+            traceback.print_exc()
+            return {
+                "has_signature": None,
+                "has_stamp": None,
+                "signature_indicators": [],
+                "stamp_indicators": []
+            }

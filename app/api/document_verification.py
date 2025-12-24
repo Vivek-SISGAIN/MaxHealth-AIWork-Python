@@ -41,7 +41,9 @@ async def verify_document_type(
             "indicators_found": List[str],
             "verification_method": str,
             "pages_scanned": int,
-            "detected_sub_category": str (if sub_category was not provided)
+            "detected_sub_category": str (if sub_category was not provided),
+            "signature_status": bool or None (True if signature found, False if not found, None if detection failed or not PDF),
+            "stamp_status": bool or None (True if stamp found, False if not found, None if detection failed or not PDF)
         }
     """
     # Determine file type based on extension
