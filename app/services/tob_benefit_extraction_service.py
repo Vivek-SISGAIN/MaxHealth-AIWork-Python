@@ -703,15 +703,23 @@ DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
 13. DENTAL - CO-PAYMENT:
     - Look for: "Dental Co-pay", "Dental Co-insurance", "Dental Cost Share", "Dental Co-payment", "Dental Cost Sharing", or percentage coverage statements like "X% covered" (where X% covered means (100-X)% co-payment)
     - Check: Co-payment for dental services
+    - CRITICAL: Extract ONLY co-payment for PREVENTIVE and ROUTINE dental treatment. DO NOT include any information about MAJOR dental procedures (major restorative, orthodontic, crowns, bridges, implants, etc.)
+    - EXCLUDE: Any mention of "major", "major restorative", "orthodontic", "crowns", "bridges", "implants", "major dental", "complex dental", "dental surgery" - these belong in "Dental - Major" field, NOT here
     - IMPORTANT: If the TOB says "X% covered" (e.g., "80% covered"), this means the user pays (100-X)% as co-payment. Extract the USER'S co-payment percentage, not the coverage percentage. For example:
       * "80% covered" → Extract as "20%" or "20% co-payment" (user pays 20%)
       * "100% covered" → Extract as "Nil" or "0%" (user pays nothing)
       * "70% covered" → Extract as "30%" or "30% co-payment" (user pays 30%)
-    - If explicit co-payment is mentioned (e.g., "20% co-payment", "10% co-insurance"), extract that value directly
+    - If explicit co-payment is mentioned for preventive/routine treatment (e.g., "20% co-payment", "10% co-insurance"), extract that value directly
+    - If the TOB shows multiple co-payments like "100% of preventive treatment, 80% of routine treatment, 50% of major restorative..." → Extract ONLY "100% of preventive treatment, 80% of routine treatment" (exclude the major part)
 
 14. DENTAL - MAJOR:
-    - Look for: "Major Dental", "Major Dental Procedures", "Complex Dental", "Dental Surgery", "Major Dental Treatment", "Advanced Dental", "Dental Operations", "Major Dental Work"
-    - Check: Major/complex dental procedures, dental surgery coverage
+    - Look for: "Major Dental", "Major Dental Procedures", "Complex Dental", "Dental Surgery", "Major Dental Treatment", "Advanced Dental", "Dental Operations", "Major Dental Work", "Major Restorative", "Orthodontic", "Crowns", "Bridges", "Implants", "Major Restorative Treatment", "Orthodontic Treatment"
+    - Check: Major/complex dental procedures, dental surgery coverage, major restorative work, orthodontic treatment
+    - IMPORTANT: Extract BOTH the coverage/co-payment information AND the procedure types for major dental work. For example:
+      * If TOB shows: "50% of major restorative (such as crowns, bridges or implants)" → Extract as: "50% of major restorative (such as crowns, bridges or implants)"
+      * If TOB shows: "50% of major restorative and orthodontic treatment up to the age of 19" → Extract as: "50% of major restorative and orthodontic treatment up to the age of 19"
+      * Include the percentage, procedure types, and any age limits or conditions
+    - This field should contain ALL information related to major dental procedures, including co-payment percentages specific to major work
 
 15. ALTERNATIVE MEDICINE:
     - Look for: "Alternative Medicine", "Complementary Medicine", "Traditional Medicine", "Ayurveda", "Homeopathy", "Acupuncture", "Chiropractic", "Naturopathy", "Herbal Medicine", "Alternative Therapy", "Complementary Therapy", "Traditional Therapy"
@@ -1198,11 +1206,41 @@ EXAMPLES OF GOOD EXTRACTIONS:
                 if pharmacy_co_pay_lower in ["paid in full", "covered", "nil", "nil co-insurance", "nil co-pay", "nil co-payment", "no co-payment", "no co-pay"]:
                     normalized["co_payment_on_pharmacy"] = "Nil"
         
-        # Normalize Dental - Co-Payment: Convert "X% covered" to co-payment percentage (user's share)
+        # Normalize Dental - Co-Payment: Convert "X% covered" to co-payment percentage (user's share) and remove major-related information
         if normalized.get("dental_co_payment"):
             dental_co_pay = normalized["dental_co_payment"]
             if isinstance(dental_co_pay, str):
                 dental_co_pay_lower = dental_co_pay.lower().strip()
+                
+                # Remove major-related information from Dental - Co-Payment
+                # Look for patterns like ", 50% of major", ", major restorative", "orthodontic", etc.
+                # Split by common separators and filter out major-related parts
+                major_keywords = [
+                    r',\s*\d+%\s*of\s*major',
+                    r',\s*major\s+restorative',
+                    r',\s*major\s+dental',
+                    r',\s*orthodontic',
+                    r',\s*\d+%\s*of\s*major\s+restorative',
+                    r',\s*\d+%\s*of\s*major\s+restorative\s+and\s+orthodontic',
+                    r',\s*major\s+restorative\s+\(.*?\)',
+                    r',\s*\d+%\s*of\s*major\s+restorative\s+\(.*?\)',
+                    r',\s*\d+%\s*of\s*major\s+restorative\s+and\s+orthodontic\s+treatment.*',
+                ]
+                
+                cleaned_value = dental_co_pay
+                for pattern in major_keywords:
+                    cleaned_value = re.sub(pattern, '', cleaned_value, flags=re.IGNORECASE)
+                
+                # Clean up any trailing commas, spaces, or "and" at the end
+                cleaned_value = re.sub(r',\s*$', '', cleaned_value)
+                cleaned_value = re.sub(r'\s+and\s*$', '', cleaned_value)
+                cleaned_value = cleaned_value.strip()
+                
+                if cleaned_value and cleaned_value != dental_co_pay:
+                    # If we removed major information, update the value
+                    normalized["dental_co_payment"] = cleaned_value
+                    dental_co_pay = cleaned_value
+                    dental_co_pay_lower = dental_co_pay.lower().strip()
                 
                 # Check if it's in "X% covered" format
                 covered_match = re.search(r'(\d+)%\s*covered', dental_co_pay_lower)
