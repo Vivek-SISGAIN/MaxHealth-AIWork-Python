@@ -3722,6 +3722,7 @@ class BenefitPointersResponse(BaseModel):
     optical_frames_contact_lenses: Optional[str] = Field(None, serialization_alias="Optical - Frames & Contact Lenses")
     optical_co_payment: Optional[str] = Field(None, serialization_alias="Optical - Co-Payment")
     outpatient_physiotherapy: Optional[str] = Field(None, serialization_alias="Outpatient Physiotherapy")
+    pre_existing_and_chronic_conditions: Optional[str] = Field(None, serialization_alias="Pre-existing and Chronic Conditions")
     
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "BenefitPointersResponse":
@@ -3763,6 +3764,7 @@ class ExtractTOBBenefitsRequest(BaseModel):
 @router.post("/tobs/extract-benefits", response_model=TOBBenefitExtractionResponse)
 async def extract_tob_benefits(
     request: Request,
+    insurer: Optional[str] = Query(None, description="Insurer name (e.g., 'BUPA', 'Bupa') - required for extracting 'Pre-existing and Chronic Conditions' pointer"),
     db: Session = Depends(get_db)
 ):
     """
@@ -3923,7 +3925,7 @@ async def extract_tob_benefits(
         other_tobs_list = json_request.otherTobs or []
     
     # Helper function to process a single TOB file
-    async def process_single_tob(file_data: TOBFileData, is_current: bool) -> TOBBenefitExtractionItem:
+    async def process_single_tob(file_data: TOBFileData, is_current: bool, insurer: Optional[str] = None) -> TOBBenefitExtractionItem:
         """Process a single TOB file and extract benefit pointers"""
         filename = file_data.path
         
@@ -3991,16 +3993,21 @@ async def extract_tob_benefits(
                 temp_file_path = temp_file.name
             
             # Extract benefit pointers using thread pool to avoid blocking
+            # Insurer is passed from query parameter to conditionally extract certain pointers (e.g., Pre-existing and Chronic Conditions for Bupa)
+            if insurer:
+                print(f"DEBUG: Using insurer '{insurer}' from query parameter for benefit extraction")
+            
+            # Extract benefit pointers using thread pool to avoid blocking
             # Create a new instance of the extraction service for each file to ensure complete isolation
             from app.services.tob_benefit_extraction_service import TOBBenefitExtractionService
             file_extraction_service = TOBBenefitExtractionService()
             
             loop = asyncio.get_event_loop()
             with ThreadPoolExecutor() as executor:
+                # Use lambda to properly bind the instance method with arguments
                 benefit_pointers = await loop.run_in_executor(
                     executor,
-                    file_extraction_service.extract_benefit_pointers,
-                    temp_file_path
+                    lambda: file_extraction_service.extract_benefit_pointers(temp_file_path, insurer=insurer)
                 )
             
             return TOBBenefitExtractionItem(
@@ -4027,11 +4034,11 @@ async def extract_tob_benefits(
     
     # Add current TOBs tasks
     for file_data in current_tobs_list:
-        all_tasks.append(process_single_tob(file_data, is_current=True))
+        all_tasks.append(process_single_tob(file_data, is_current=True, insurer=insurer))
     
     # Add other TOBs tasks
     for file_data in other_tobs_list:
-        all_tasks.append(process_single_tob(file_data, is_current=False))
+        all_tasks.append(process_single_tob(file_data, is_current=False, insurer=insurer))
     
     # Execute all tasks in parallel
     results = await asyncio.gather(*all_tasks, return_exceptions=True)

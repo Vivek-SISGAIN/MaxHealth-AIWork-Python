@@ -431,6 +431,48 @@ async def get_case_tobs(
     return tobs
 
 
+@router.get("/insurers", response_model=Dict[str, Any])
+async def get_insurers(
+    sql_server_db: Session = Depends(get_sql_server_db)
+):
+    """
+    Get list of all active insurers from the database
+    
+    Returns:
+        Dictionary with 'insurers' list containing insurer ID and name
+    """
+    from sqlalchemy import text
+    
+    try:
+        query = text("""
+            SELECT ID, InsurerName
+            FROM dbo.Insurers
+            WHERE IsArchived = 0
+            ORDER BY InsurerName
+        """)
+        
+        result = sql_server_db.execute(query)
+        insurers = result.fetchall()
+        
+        insurers_list = [
+            {
+                "id": insurer[0],
+                "name": insurer[1]
+            }
+            for insurer in insurers
+        ]
+        
+        return {
+            "total": len(insurers_list),
+            "insurers": insurers_list
+        }
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to retrieve insurers: {str(e)}"
+        )
+
+
 @router.get("/{tob_id}", response_model=TOBResponse)
 async def get_tob(
     tob_id: int,
@@ -729,6 +771,7 @@ def _match_insurer_name(sql_server_db: Session, extracted_insurer_name: Optional
         return {"insurer": None, "insurer_id": None}
     
     from sqlalchemy import text
+    import re
     
     # Map product/brand names to actual insurer names
     # SmartCare is a Cigna product, so map it to CIGNA
@@ -759,6 +802,11 @@ def _match_insurer_name(sql_server_db: Session, extracted_insurer_name: Optional
     # Normalize the extracted name for matching
     normalized_extracted = extracted_insurer_name.strip().upper()
     
+    # Extract key words from extracted name (remove common words like "AND", "CO", "COMPANY", etc.)
+    common_words = {"AND", "OR", "THE", "CO", "COMPANY", "INSURANCE", "REINSURANCE", "NATIONAL", "INTERNATIONAL", "GROUP", "HOLDING", "LLC", "LTD", "LIMITED"}
+    extracted_words = set(re.findall(r'\b\w+\b', normalized_extracted))
+    extracted_key_words = extracted_words - common_words
+    
     # Try exact match first (case-insensitive)
     query = text("""
         SELECT ID, InsurerName
@@ -771,9 +819,10 @@ def _match_insurer_name(sql_server_db: Session, extracted_insurer_name: Optional
     match = result.fetchone()
     
     if match:
+        print(f"DEBUG: Exact match found for '{extracted_insurer_name}': {match[1]}")
         return {"insurer": match[1], "insurer_id": match[0]}
     
-    # Try partial match (contains)
+    # Try partial match (extracted name contains insurer name)
     query_partial = text("""
         SELECT ID, InsurerName
         FROM dbo.Insurers
@@ -785,6 +834,7 @@ def _match_insurer_name(sql_server_db: Session, extracted_insurer_name: Optional
     match_partial = result_partial.fetchone()
     
     if match_partial:
+        print(f"DEBUG: Partial match (insurer contains extracted) found for '{extracted_insurer_name}': {match_partial[1]}")
         return {"insurer": match_partial[1], "insurer_id": match_partial[0]}
     
     # Try reverse partial match (extracted name contains insurer name)
@@ -799,9 +849,66 @@ def _match_insurer_name(sql_server_db: Session, extracted_insurer_name: Optional
     match_reverse = result_reverse.fetchone()
     
     if match_reverse:
+        print(f"DEBUG: Reverse partial match (extracted contains insurer) found for '{extracted_insurer_name}': {match_reverse[1]}")
         return {"insurer": match_reverse[1], "insurer_id": match_reverse[0]}
     
+    # Try keyword-based matching (extract key words and match against insurer names)
+    if extracted_key_words:
+        # Get all insurers and check for keyword matches
+        query_all = text("""
+            SELECT ID, InsurerName
+            FROM dbo.Insurers
+            WHERE IsArchived = 0
+        """)
+        result_all = sql_server_db.execute(query_all)
+        all_insurers = result_all.fetchall()
+        
+        best_match = None
+        best_match_score = 0
+        
+        for insurer in all_insurers:
+            insurer_id = insurer[0]
+            insurer_name = insurer[1].upper()
+            
+            # Skip "OTHER / NOT AVAILABLE"
+            if insurer_id == 5:
+                continue
+            
+            # Extract key words from insurer name
+            insurer_words = set(re.findall(r'\b\w+\b', insurer_name))
+            insurer_key_words = insurer_words - common_words
+            
+            # Calculate match score based on common key words
+            common_key_words = extracted_key_words & insurer_key_words
+            if common_key_words:
+                # Calculate score: more common words = better match
+                # Also prioritize matches where key words appear in similar positions
+                score = len(common_key_words)
+                
+                # Bonus for acronym matches (e.g., "DNI" in both)
+                extracted_acronyms = re.findall(r'\b[A-Z]{2,}\b', normalized_extracted)
+                insurer_acronyms = re.findall(r'\b[A-Z]{2,}\b', insurer_name)
+                if extracted_acronyms and insurer_acronyms:
+                    if any(acr in insurer_acronyms for acr in extracted_acronyms):
+                        score += 5  # Strong bonus for acronym match
+                
+                # Bonus if main words match (first few key words)
+                extracted_main_words = sorted(list(extracted_key_words))[:3]
+                insurer_main_words = sorted(list(insurer_key_words))[:3]
+                if extracted_main_words and insurer_main_words:
+                    if extracted_main_words[0] in insurer_main_words:
+                        score += 3
+                
+                if score > best_match_score:
+                    best_match_score = score
+                    best_match = insurer
+        
+        if best_match and best_match_score >= 2:  # Require at least 2 matching keywords
+            print(f"DEBUG: Keyword match found for '{extracted_insurer_name}': {best_match[1]} (score: {best_match_score})")
+            return {"insurer": best_match[1], "insurer_id": best_match[0]}
+    
     # No match found - return "OTHER / NOT AVAILABLE" insurer (ID: 5)
+    print(f"DEBUG: No match found for '{extracted_insurer_name}', returning OTHER / NOT AVAILABLE")
     query_not_available = text("""
         SELECT ID, InsurerName
         FROM dbo.Insurers
@@ -1594,6 +1701,62 @@ async def _get_plan_recommendation_for_category(
         mapped_tier_names = filters["names"]
         mapped_tier_numbers = filters["numbers"]
         print(f"DEBUG: Initial tier filters - names: {mapped_tier_names}, numbers: {mapped_tier_numbers}")
+        
+        # CRITICAL: Special mapping for MAXGLOBAL + NEURON with Cigna Open networks
+        # SmartCare 1 → Cigna Open 1 → Premium Plus (CN)
+        # SmartCare 2 → Cigna Open 2 → Premium (GN+)
+        # SmartCare 3 → Cigna Open 3 → Enhanced (RN)
+        if product_name and product_name.lower() == "maxglobal" and claim_handler_name and claim_handler_name.upper() == "NEURON" and local_network:
+            local_network_upper = local_network.upper().strip()
+            maxhealth_network = tier_mapping_service.get_maxhealth_network("NEURON")
+            
+            # Map Cigna Open 1 → Premium Plus (CN)
+            if "CIGNA OPEN 1" in local_network_upper or local_network_upper == "CIGNA OPEN 1":
+                # Try different tier name variations for CN/Premium Plus
+                tier_name_candidates = ["Premium Plus", "CN", "Comprehensive"]
+                for tier_name in tier_name_candidates:
+                    tier_number = tier_mapping_service.get_tier_number_for_network(maxhealth_network, tier_name) if maxhealth_network else None
+                    if tier_number:
+                        mapped_tier_names = [tier_name]
+                        mapped_tier_numbers = [tier_number]
+                        print(f"DEBUG: MAXGLOBAL+NEURON mapping - Cigna Open 1 → {tier_name} (CN), tier_number: {tier_number}")
+                        break
+                else:
+                    # Fallback: use CN directly
+                    mapped_tier_names = ["CN"]
+                    print(f"DEBUG: MAXGLOBAL+NEURON mapping - Cigna Open 1 → CN (Premium Plus)")
+            
+            # Map Cigna Open 2 → Premium (GN+)
+            elif "CIGNA OPEN 2" in local_network_upper or local_network_upper == "CIGNA OPEN 2":
+                # Try different tier name variations for GN+/Premium
+                tier_name_candidates = ["Premium", "GN+", "General Plus", "GN"]
+                for tier_name in tier_name_candidates:
+                    tier_number = tier_mapping_service.get_tier_number_for_network(maxhealth_network, tier_name) if maxhealth_network else None
+                    if tier_number:
+                        mapped_tier_names = [tier_name]
+                        mapped_tier_numbers = [tier_number]
+                        print(f"DEBUG: MAXGLOBAL+NEURON mapping - Cigna Open 2 → {tier_name} (GN+), tier_number: {tier_number}")
+                        break
+                else:
+                    # Fallback: use GN+ directly
+                    mapped_tier_names = ["GN+"]
+                    print(f"DEBUG: MAXGLOBAL+NEURON mapping - Cigna Open 2 → GN+ (Premium)")
+            
+            # Map Cigna Open 3 → Enhanced (RN)
+            elif "CIGNA OPEN 3" in local_network_upper or local_network_upper == "CIGNA OPEN 3":
+                # Try different tier name variations for RN/Enhanced
+                tier_name_candidates = ["Enhanced", "RN", "Restricted"]
+                for tier_name in tier_name_candidates:
+                    tier_number = tier_mapping_service.get_tier_number_for_network(maxhealth_network, tier_name) if maxhealth_network else None
+                    if tier_number:
+                        mapped_tier_names = [tier_name]
+                        mapped_tier_numbers = [tier_number]
+                        print(f"DEBUG: MAXGLOBAL+NEURON mapping - Cigna Open 3 → {tier_name} (RN), tier_number: {tier_number}")
+                        break
+                else:
+                    # Fallback: use RN directly
+                    mapped_tier_names = ["RN"]
+                    print(f"DEBUG: MAXGLOBAL+NEURON mapping - Cigna Open 3 → RN (Enhanced)")
         
         if not mapped_tier_names and local_network:
             mapped_tier_names = tier_mapping_service.find_matching_tier_names(
@@ -2409,9 +2572,21 @@ async def _process_file_for_network_detection(
                 print(f"DEBUG: 'Gold' not found in database, using 'Gold' as fallback.")
         
         # Helper function to get default network
-        # DEFAULT RULE: When no claim handler is found or unknown → default to MEDNET
+        # DEFAULT RULE: 
+        # - For MAXGLOBAL: Always default to NEURON (only maxglobal_neuron plans available in database)
+        # - For other products: Default to MEDNET if allowed, otherwise use first allowed network
         def get_default_network() -> str:
-            # Always default to MEDNET if allowed, otherwise use first allowed network
+            # CRITICAL: For MAXGLOBAL, always default to NEURON
+            if product_normalized.lower() == "maxglobal":
+                if "NEURON" in allowed_networks:
+                    return "NEURON"
+                return allowed_networks[0] if allowed_networks else "NEURON"
+            # CRITICAL: For MAXFLEX, always default to NEURON
+            if product_normalized.lower() == "maxflex":
+                if "NEURON" in allowed_networks:
+                    return "NEURON"
+                return allowed_networks[0] if allowed_networks else "NEURON"
+            # For other products, default to MEDNET if allowed
             if "MEDNET" in allowed_networks:
                 return "MEDNET"
             return allowed_networks[0] if allowed_networks else "MEDNET"
@@ -2816,14 +2991,165 @@ async def _process_single_file(
         # Wait for both to complete in parallel
         network_result, policy_holder_suggestion = await asyncio.gather(network_task, policy_task)
         
-        # Batch database lookups
-        product_folder_name = product_name.upper()
-        product_obj = ProductService.get_product_by_folder_name(sql_server_db, product_folder_name)
-        product_id = product_obj.ID if product_obj else None
+        # CRITICAL: If product is MAXGLOBAL, force claim handler to NEURON
+        # because only maxglobal_neuron plans are available in the database
+        if product_name.lower() == "maxglobal":
+            network_result.detected_network = "NEURON"
+            network_result.source = "default"
+            network_result.reason = f"Product is MAXGLOBAL. Claim handler forced to NEURON (only maxglobal_neuron plans available in database). {network_result.reason}"
+            print(f"DEBUG: Product is MAXGLOBAL. Forcing claim handler to NEURON.")
         
+        # Batch database lookups
         claim_handler_id = None
         if network_result.detected_network:
             claim_handler_id = ProductService.get_network_id_by_name(sql_server_db, network_result.detected_network)
+        
+        # CRITICAL: For MAXGLOBAL, ensure claim_handler_id is set to NEURON
+        # This must happen BEFORE product lookup to get correct product ID
+        if product_name.lower() == "maxglobal":
+            if not claim_handler_id or network_result.detected_network.upper() != "NEURON":
+                # Force NEURON network ID for MAXGLOBAL
+                claim_handler_id = ProductService.get_network_id_by_name(sql_server_db, "NEURON")
+                if not claim_handler_id:
+                    print(f"ERROR: Could not find NEURON network ID in database for MAXGLOBAL product.")
+                else:
+                    print(f"DEBUG: Set claim_handler_id to {claim_handler_id} (NEURON) for MAXGLOBAL product")
+        
+        # Get product ID - for MAXGLOBAL, MAXFLEX, MAXMED, and MAXTAILOR, use network-specific product lookup
+        # MAXGLOBAL:
+        #   MEDNET (Network ID: 1) → Product ID: 25, FolderName: "MAXGLOBAL"
+        #   NEURON (Network ID: 4) → Product ID: 28, FolderName: "MAXGLOBAL - NEURON"
+        # MAXFLEX:
+        #   NAS (Network ID: 3) → Product ID: 15, FolderName: "MAXFLEX - NAS"
+        #   NEURON (Network ID: 4) → Product ID: 17, FolderName: "MAXFLEX - NEURON"
+        #   MAXNET (Network ID: 5) → Product ID: 21, FolderName: "MAXFLEX-MAXNET"
+        #   MEDNET (Network ID: 1) → Product ID: 9, FolderName: "MAXFLEX"
+        # MAXMED:
+        #   NAS (Network ID: 3) → Product ID: 14, FolderName: "MAXMED - NAS"
+        #   NEURON (Network ID: 4) → Product ID: 16, FolderName: "MAXMED - NEURON"
+        #   MAXNET (Network ID: 5) → Product ID: 22, FolderName: "MAXMED-MAXNET"
+        #   MEDNET (Network ID: 1) → Product ID: 8, FolderName: "MAXMED"
+        # MAXTAILOR:
+        #   NAS (Network ID: 3) → Product ID: 29, FolderName: "MaxTailor - NAS"
+        #   NEURON (Network ID: 4) → Product ID: 30, FolderName: "MaxTailor - Neuron"
+        #   MEDNET (Network ID: 1) → Product ID: 23, FolderName: "MAXTAILOR"
+        product_id = None
+        if product_name.lower() in ["maxflex", "maxmed", "maxtailor"] and network_result.detected_network and claim_handler_id:
+            # For MAXFLEX, MAXMED, and MAXTAILOR, use network-specific product lookup
+            network_name_upper = network_result.detected_network.upper()
+            
+            # Try folder name with network suffix first (e.g., "MAXMED - NAS", "MAXFLEX - NEURON")
+            # Handle different folder name formats: " - " separator or "-" separator
+            product_folder_name_with_network = f"{product_name.upper()} - {network_name_upper}"
+            product_folder_name_with_network_alt = f"{product_name.upper()}-{network_name_upper}"
+            
+            print(f"DEBUG: Looking for {product_name.upper()} product with Network ID {claim_handler_id} (Network: {network_name_upper})")
+            
+            # Try with " - " separator first
+            product_obj = ProductService.get_product_by_folder_name_and_network(
+                sql_server_db, 
+                product_folder_name_with_network, 
+                claim_handler_id
+            )
+            
+            # If not found, try with "-" separator (for MAXNET)
+            if not product_obj:
+                product_obj = ProductService.get_product_by_folder_name_and_network(
+                    sql_server_db, 
+                    product_folder_name_with_network_alt, 
+                    claim_handler_id
+                )
+            
+            # If still not found, try alternative folder name format (without network suffix)
+            if not product_obj:
+                product_obj = ProductService.get_product_by_folder_name_and_network(
+                    sql_server_db,
+                    product_name.upper(),
+                    claim_handler_id
+                )
+                if product_obj:
+                    print(f"DEBUG: Found {product_name.upper()} product using alternative lookup (FolderName: '{product_name.upper()}')")
+            
+            if product_obj:
+                product_id = product_obj.ID
+                print(f"DEBUG: {product_name.upper()} product ID {product_id} found for {network_name_upper} network (Network ID: {claim_handler_id})")
+            else:
+                print(f"ERROR: Could not find {product_name.upper()} product for {network_name_upper} network (Network ID: {claim_handler_id}). This will cause plan recommendations to fail.")
+        elif product_name.lower() == "maxglobal":
+            # For MAXGLOBAL, ALWAYS use NEURON network (Network ID: 4)
+            # CRITICAL: Must use network-specific lookup to get correct product ID (28, not 25)
+            if not claim_handler_id:
+                print(f"ERROR: claim_handler_id is None for MAXGLOBAL product. Cannot lookup product.")
+            else:
+                # MAXGLOBAL with NEURON uses folder name "MAXGLOBAL - NEURON" (Product ID: 28)
+                product_folder_name_with_network = f"{product_name.upper()} - NEURON"
+                print(f"DEBUG: Looking for MAXGLOBAL product with FolderName '{product_folder_name_with_network}' and Network ID {claim_handler_id}")
+                
+                # Debug: List all MAXGLOBAL products to verify folder names
+                try:
+                    from sqlalchemy import text as sql_text
+                    debug_query = sql_text("""
+                        SELECT ID, FolderName, HealthInsurancePlanNetworkID, IsArchived
+                        FROM dbo.HealthInsuranceProduct
+                        WHERE FolderName LIKE :pattern AND IsArchived = 0
+                    """)
+                    debug_result = sql_server_db.execute(debug_query, {"pattern": f"%{product_name.upper()}%"})
+                    debug_products = debug_result.fetchall()
+                    print(f"DEBUG: Found {len(debug_products)} MAXGLOBAL products in database:")
+                    for prod in debug_products:
+                        print(f"  - Product ID: {prod[0]}, FolderName: '{prod[1]}', Network ID: {prod[2]}, Archived: {prod[3]}")
+                except Exception as e:
+                    print(f"DEBUG: Could not query MAXGLOBAL products: {e}")
+                
+                product_obj = ProductService.get_product_by_folder_name_and_network(
+                    sql_server_db, 
+                    product_folder_name_with_network, 
+                    claim_handler_id
+                )
+                
+                if not product_obj:
+                    print(f"WARNING: Could not find MAXGLOBAL product with FolderName '{product_folder_name_with_network}' and Network ID {claim_handler_id}")
+                    # Try alternative folder name format (without network suffix)
+                    product_obj = ProductService.get_product_by_folder_name_and_network(
+                        sql_server_db,
+                        product_name.upper(),
+                        claim_handler_id
+                    )
+                    if product_obj:
+                        print(f"DEBUG: Found MAXGLOBAL product using alternative folder name '{product_name.upper()}'")
+                
+                # DO NOT use fallback without network filter - it will return wrong product (MEDNET's ID 25)
+                product_id = product_obj.ID if product_obj else None
+                if product_id:
+                    print(f"DEBUG: MAXGLOBAL product ID {product_id} found for NEURON network (Network ID: {claim_handler_id})")
+                else:
+                    print(f"ERROR: Could not find MAXGLOBAL product for NEURON network (Network ID: {claim_handler_id}). This will cause plan recommendations to fail.")
+                    # As a last resort, query directly by network ID only
+                    try:
+                        from sqlalchemy import text as sql_text
+                        direct_query = sql_text("""
+                            SELECT TOP 1 ID, FolderName
+                            FROM dbo.HealthInsuranceProduct
+                            WHERE HealthInsurancePlanNetworkID = :network_id
+                              AND FolderName LIKE :pattern
+                              AND IsArchived = 0
+                            ORDER BY ID
+                        """)
+                        direct_result = sql_server_db.execute(direct_query, {
+                            "network_id": claim_handler_id,
+                            "pattern": f"%{product_name.upper()}%"
+                        })
+                        direct_product = direct_result.fetchone()
+                        if direct_product:
+                            product_id = direct_product[0]
+                            print(f"DEBUG: Found MAXGLOBAL product ID {product_id} using direct query (FolderName: '{direct_product[1]}')")
+                    except Exception as e:
+                        print(f"ERROR: Direct query also failed: {e}")
+        else:
+            # For other products, use standard folder name lookup
+            product_folder_name = product_name.upper()
+            product_obj = ProductService.get_product_by_folder_name(sql_server_db, product_folder_name)
+            product_id = product_obj.ID if product_obj else None
         
         # Use company_name as fallback for insurer matching if insurer not found
         final_insurer = network_result.insurer
@@ -3623,15 +3949,133 @@ async def analyze_tob(
             # Process file for network detection (claim handler + local network)
             network_result = await _process_file_for_network_detection(upload_file, product_name, allowed_networks, sql_server_db)
             
-            # Look up product ID by FolderName (product names like "maxmed" map to FolderName "MAXMED")
+            # CRITICAL: If product is MAXGLOBAL, force claim handler to NEURON
+            # because only maxglobal_neuron plans are available in the database
+            if product_name.lower() == "maxglobal":
+                network_result.detected_network = "NEURON"
+                network_result.source = "default"
+                network_result.reason = f"Product is MAXGLOBAL. Claim handler forced to NEURON (only maxglobal_neuron plans available in database). {network_result.reason}"
+                print(f"DEBUG: Product is MAXGLOBAL. Forcing claim handler to NEURON.")
+            
+            # Get claim handler ID
+            claim_handler_id = None
+            if network_result.detected_network:
+                claim_handler_id = ProductService.get_network_id_by_name(sql_server_db, network_result.detected_network)
+            
+            # CRITICAL: For MAXGLOBAL, ensure claim_handler_id is set to NEURON
+            if product_name.lower() == "maxglobal":
+                if not claim_handler_id or network_result.detected_network.upper() != "NEURON":
+                    # Force NEURON network ID for MAXGLOBAL
+                    claim_handler_id = ProductService.get_network_id_by_name(sql_server_db, "NEURON")
+                    if not claim_handler_id:
+                        print(f"ERROR: Could not find NEURON network ID in database for MAXGLOBAL product.")
+                    else:
+                        print(f"DEBUG: Set claim_handler_id to {claim_handler_id} (NEURON) for MAXGLOBAL product")
+            
+            # Look up product ID - for MAXGLOBAL, MAXFLEX, MAXMED, and MAXTAILOR, use network-specific product lookup
+            # MAXGLOBAL:
+            #   MEDNET (Network ID: 1) → Product ID: 25, FolderName: "MAXGLOBAL"
+            #   NEURON (Network ID: 4) → Product ID: 28, FolderName: "MAXGLOBAL - NEURON"
+            # MAXFLEX:
+            #   NAS (Network ID: 3) → Product ID: 15, FolderName: "MAXFLEX - NAS"
+            #   NEURON (Network ID: 4) → Product ID: 17, FolderName: "MAXFLEX - NEURON"
+            #   MAXNET (Network ID: 5) → Product ID: 21, FolderName: "MAXFLEX-MAXNET"
+            #   MEDNET (Network ID: 1) → Product ID: 9, FolderName: "MAXFLEX"
+            # MAXMED:
+            #   NAS (Network ID: 3) → Product ID: 14, FolderName: "MAXMED - NAS"
+            #   NEURON (Network ID: 4) → Product ID: 16, FolderName: "MAXMED - NEURON"
+            #   MAXNET (Network ID: 5) → Product ID: 22, FolderName: "MAXMED-MAXNET"
+            #   MEDNET (Network ID: 1) → Product ID: 8, FolderName: "MAXMED"
+            # MAXTAILOR:
+            #   NAS (Network ID: 3) → Product ID: 29, FolderName: "MaxTailor - NAS"
+            #   NEURON (Network ID: 4) → Product ID: 30, FolderName: "MaxTailor - Neuron"
+            #   MEDNET (Network ID: 1) → Product ID: 23, FolderName: "MAXTAILOR"
             product_id = None
-            product_folder_name = product_name.upper()  # Convert to uppercase (maxmed -> MAXMED)
-            product_obj = ProductService.get_product_by_folder_name(sql_server_db, product_folder_name)
-            if product_obj:
-                product_id = product_obj.ID
-                print(f"DEBUG: Found product ID {product_id} for product '{product_name}' (FolderName: {product_folder_name})")
+            if product_name.lower() in ["maxflex", "maxmed", "maxtailor"] and network_result.detected_network:
+                # For MAXFLEX, MAXMED, and MAXTAILOR, use network-specific product lookup
+                if not claim_handler_id:
+                    print(f"ERROR: claim_handler_id is None for {product_name.upper()} product with {network_result.detected_network}. Cannot lookup product.")
+                else:
+                    network_name_upper = network_result.detected_network.upper()
+                    
+                    # Try folder name with network suffix first (e.g., "MAXMED - NAS", "MAXFLEX - NEURON")
+                    # Handle different folder name formats: " - " separator or "-" separator
+                    product_folder_name_with_network = f"{product_name.upper()} - {network_name_upper}"
+                    product_folder_name_with_network_alt = f"{product_name.upper()}-{network_name_upper}"
+                    
+                    print(f"DEBUG: Looking for {product_name.upper()} product with Network ID {claim_handler_id} (Network: {network_name_upper})")
+                    
+                    # Try with " - " separator first
+                    product_obj = ProductService.get_product_by_folder_name_and_network(
+                        sql_server_db, 
+                        product_folder_name_with_network, 
+                        claim_handler_id
+                    )
+                    
+                    # If not found, try with "-" separator (for MAXNET)
+                    if not product_obj:
+                        product_obj = ProductService.get_product_by_folder_name_and_network(
+                            sql_server_db, 
+                            product_folder_name_with_network_alt, 
+                            claim_handler_id
+                        )
+                    
+                    # If still not found, try alternative folder name format (without network suffix)
+                    if not product_obj:
+                        product_obj = ProductService.get_product_by_folder_name_and_network(
+                            sql_server_db,
+                            product_name.upper(),
+                            claim_handler_id
+                        )
+                        if product_obj:
+                            print(f"DEBUG: Found {product_name.upper()} product using alternative folder name '{product_name.upper()}'")
+                    
+                    product_id = product_obj.ID if product_obj else None
+                    if product_id:
+                        print(f"DEBUG: {product_name.upper()} product ID {product_id} found for {network_name_upper} network (Network ID: {claim_handler_id})")
+                    else:
+                        print(f"ERROR: Could not find {product_name.upper()} product for {network_name_upper} network (Network ID: {claim_handler_id}). This will cause plan recommendations to fail.")
+            elif product_name.lower() == "maxglobal":
+                # For MAXGLOBAL, ALWAYS use NEURON network (Network ID: 4)
+                # CRITICAL: Must use network-specific lookup to get correct product ID (28, not 25)
+                if not claim_handler_id:
+                    print(f"ERROR: claim_handler_id is None for MAXGLOBAL product. Cannot lookup product.")
+                else:
+                    # MAXGLOBAL with NEURON uses folder name "MAXGLOBAL - NEURON" (Product ID: 28)
+                    product_folder_name_with_network = f"{product_name.upper()} - NEURON"
+                    print(f"DEBUG: Looking for MAXGLOBAL product with FolderName '{product_folder_name_with_network}' and Network ID {claim_handler_id}")
+                    product_obj = ProductService.get_product_by_folder_name_and_network(
+                        sql_server_db, 
+                        product_folder_name_with_network, 
+                        claim_handler_id
+                    )
+                    
+                    if not product_obj:
+                        print(f"WARNING: Could not find MAXGLOBAL product with FolderName '{product_folder_name_with_network}' and Network ID {claim_handler_id}")
+                        # Try alternative folder name format (without network suffix)
+                        product_obj = ProductService.get_product_by_folder_name_and_network(
+                            sql_server_db,
+                            product_name.upper(),
+                            claim_handler_id
+                        )
+                        if product_obj:
+                            print(f"DEBUG: Found MAXGLOBAL product using alternative folder name '{product_name.upper()}'")
+                    
+                    # DO NOT use fallback without network filter - it will return wrong product (MEDNET's ID 25)
+                    product_id = product_obj.ID if product_obj else None
+                    if product_id:
+                        print(f"DEBUG: MAXGLOBAL product ID {product_id} found for NEURON network (Network ID: {claim_handler_id})")
+                    else:
+                        print(f"ERROR: Could not find MAXGLOBAL product for NEURON network (Network ID: {claim_handler_id}). This will cause plan recommendations to fail.")
             else:
-                print(f"DEBUG: Product '{product_name}' (FolderName: {product_folder_name}) not found in database")
+                # For other products, use standard folder name lookup
+                product_folder_name = product_name.upper()  # Convert to uppercase (maxmed -> MAXMED)
+                product_obj = ProductService.get_product_by_folder_name(sql_server_db, product_folder_name)
+                if product_obj:
+                    product_id = product_obj.ID
+                    print(f"DEBUG: Found product ID {product_id} for product '{product_name}' (FolderName: {product_folder_name})")
+                else:
+                    print(f"DEBUG: Product '{product_name}' (FolderName: {product_folder_name}) not found in database")
             
             # Look up claim handler (network) ID by name
             claim_handler_id = None

@@ -36,17 +36,17 @@ class PlanVariationService:
                 c.VariationCategorySequence,
                 a.ID AS AddOnID,
                 a.Name AS BenefitName,
-                b.Description AS BenefitDescription
+                b.Description AS BenefitDescription,
+                b.AdditionalPremium
             FROM dbo.HealthInsurancePlanBenefit b
             JOIN dbo.AddOns a ON b.AddOnsID = a.ID
             JOIN dbo.VariationBenefitCategory c ON a.CategoryID = c.ID
             WHERE b.HealthInsurancePlanID = :plan_id
               AND a.IsArchived = 0
-              AND b.AdditionalPremium <> 0
               AND c.IsVariation = 1
               AND a.IsObsolete = 0
               AND b.IsAvailable = 1
-            ORDER BY c.VariationCategorySequence, a.Name
+            ORDER BY c.VariationCategorySequence, b.AdditionalPremium, a.Name
         """)
         
         result = sql_server_db.execute(query, {"plan_id": plan_id})

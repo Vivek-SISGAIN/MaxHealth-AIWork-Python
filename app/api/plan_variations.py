@@ -1056,6 +1056,60 @@ async def get_plan_variations_by_benefit_pointers(
     from sqlalchemy import text
     import re
     
+    def _detect_currency(text: Optional[str]) -> Optional[str]:
+        """Detect currency code (AED, USD, EUR, GBP) in text."""
+        if not text:
+            return None
+        
+        if not isinstance(text, str):
+            text = str(text)
+        
+        text_upper = text.upper()
+        # Check for currency codes in order of priority
+        currencies = ['AED', 'USD', 'EUR', 'GBP']
+        for currency in currencies:
+            if currency in text_upper:
+                return currency
+        return None
+    
+    def _convert_currency(amount: float, from_currency: str, to_currency: str) -> float:
+        """Convert currency amount from one currency to another."""
+        if from_currency == to_currency:
+            return amount
+        
+        # AED to USD conversion rate (approximately 3.6725 AED = 1 USD)
+        AED_TO_USD_RATE = 3.6725
+        
+        if from_currency == 'AED' and to_currency == 'USD':
+            return amount / AED_TO_USD_RATE
+        elif from_currency == 'USD' and to_currency == 'AED':
+            return amount * AED_TO_USD_RATE
+        elif from_currency == 'EUR' and to_currency == 'USD':
+            # EUR to USD (approximately 1.08 EUR = 1 USD)
+            return amount / 1.08
+        elif from_currency == 'USD' and to_currency == 'EUR':
+            return amount * 1.08
+        elif from_currency == 'GBP' and to_currency == 'USD':
+            # GBP to USD (approximately 1.27 GBP = 1 USD)
+            return amount / 1.27
+        elif from_currency == 'USD' and to_currency == 'GBP':
+            return amount * 1.27
+        elif from_currency == 'AED' and to_currency == 'EUR':
+            # AED -> USD -> EUR
+            return (amount / AED_TO_USD_RATE) / 1.08
+        elif from_currency == 'EUR' and to_currency == 'AED':
+            # EUR -> USD -> AED
+            return (amount * 1.08) * AED_TO_USD_RATE
+        elif from_currency == 'AED' and to_currency == 'GBP':
+            # AED -> USD -> GBP
+            return (amount / AED_TO_USD_RATE) / 1.27
+        elif from_currency == 'GBP' and to_currency == 'AED':
+            # GBP -> USD -> AED
+            return (amount * 1.27) * AED_TO_USD_RATE
+        
+        # If conversion not supported, return original amount
+        return amount
+    
     def _extract_numeric_value(text: Optional[str]) -> Optional[float]:
         """Extract numeric value from text like 'AED 2,500,000' or 'AED 1 Million'."""
         if not text:
@@ -1093,6 +1147,7 @@ async def get_plan_variations_by_benefit_pointers(
         """
         Extract numeric value from benefit pointer, preferring currency amounts over percentages.
         Handles multi-currency strings and complex formats.
+        Robust extraction that handles commas, parentheses, and multiple numbers correctly.
         """
         if not benefit_value:
             return None
@@ -1105,23 +1160,22 @@ async def get_plan_variations_by_benefit_pointers(
         
         # Handle multi-currency format: "USD: 1000000; AED: 3672500; GBP: 750000; EUR: 900000"
         # Prefer AED, then USD, then others
-        if ';' in benefit_value or (':' in benefit_value and any(currency in benefit_value.upper() for currency in ['USD', 'AED', 'EUR', 'GBP'])):
+        # Only trigger if format looks like explicit currency assignments (currency code immediately followed by colon and number)
+        multi_currency_pattern = r'\b(USD|AED|EUR|GBP)\s*:\s*\d'
+        if re.search(multi_currency_pattern, benefit_value, re.IGNORECASE):
             currency_values = {}
-            # Split by semicolon or comma
-            parts = re.split(r'[;,]', benefit_value)
+            # Split by semicolon first (multi-currency format uses semicolons)
+            parts = re.split(r';', benefit_value)
             for part in parts:
-                if ':' in part:
-                    key_value = part.split(':', 1)
-                    if len(key_value) == 2:
-                        currency = key_value[0].strip().upper()
-                        value_str = key_value[1].strip()
-                        # Extract numeric value
-                        num_match = re.search(r'(\d+(?:[,\s]\d+)*)', value_str.replace(',', '').replace(' ', ''))
-                        if num_match:
-                            try:
-                                currency_values[currency] = float(num_match.group(1).replace(',', '').replace(' ', ''))
-                            except:
-                                pass
+                # Look for pattern like "AED: 1000000" or "USD: 3672500"
+                currency_match = re.search(r'\b(USD|AED|EUR|GBP)\s*:\s*(\d{1,3}(?:,\d{3})*(?:\.\d+)?)', part, re.IGNORECASE)
+                if currency_match:
+                    currency = currency_match.group(1).upper()
+                    value_str = currency_match.group(2).replace(',', '')
+                    try:
+                        currency_values[currency] = float(value_str)
+                    except:
+                        pass
             
             # Prefer AED, then USD, then first available
             if currency_values:
@@ -1133,25 +1187,73 @@ async def get_plan_variations_by_benefit_pointers(
                     return list(currency_values.values())[0]
         
         # Look for currency amounts first (AED, USD, EUR, GBP)
-        # Pattern: "AED 30,000" or "AED 5,000,000" or "Outside UAE: AED 30,000"
-        currency_patterns = [
-            (r'AED[:\s]+(\d+(?:[,\s]\d+)*)', True),  # AED first (preferred)
-            (r'USD[:\s]+(\d+(?:[,\s]\d+)*)', False),
-            (r'EUR[:\s]+(\d+(?:[,\s]\d+)*)', False),
-            (r'GBP[:\s]+(\d+(?:[,\s]\d+)*)', False)
+        # Pattern must handle: "(AED 2,500)", "AED 10,000", "AED 1,837", etc.
+        # CRITICAL: Check patterns WITH commas FIRST, then fallback to patterns without commas
+        # This prevents matching "2" from "2,500" when the fallback pattern runs first
+        
+        # Step 1: Try patterns WITH commas first (these are usually the main amounts)
+        # Handle both Western format (3,672,500) and Indian format (3,67,250)
+        # Indian format: commas after first 3 digits, then every 2 digits (e.g., 3,67,250 = 367250)
+        # Western format: commas every 3 digits (e.g., 3,672,500)
+        
+        def parse_indian_number(num_str: str) -> float:
+            """Parse Indian numbering system (e.g., 3,67,250 -> 367250)"""
+            # Remove all commas and convert
+            return float(num_str.replace(',', '').replace(' ', ''))
+        
+        def parse_western_number(num_str: str) -> float:
+            """Parse Western numbering system (e.g., 3,672,500 -> 3672500)"""
+            # Remove all commas and convert
+            return float(num_str.replace(',', '').replace(' ', ''))
+        
+        currency_with_commas_patterns = [
+            (r'AED[:\s]*\(?\s*(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?)', True),  # AED with commas - handles both formats
+            (r'USD[:\s]*\(?\s*(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?)', False),  # USD with commas
+            (r'EUR[:\s]*\(?\s*(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?)', False),  # EUR with commas
+            (r'GBP[:\s]*\(?\s*(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?)', False),  # GBP with commas
+        ]
+        
+        # Collect all matches with commas
+        # Important: We need to find the LONGEST match to avoid partial matches like "67,250" from "3,67,250"
+        comma_matches = []
+        for pattern, is_preferred in currency_with_commas_patterns:
+            matches = list(re.finditer(pattern, benefit_value, re.IGNORECASE))
+            if matches:
+                # Find the longest match (most complete number)
+                longest_match = max(matches, key=lambda m: len(m.group(1)))
+                try:
+                    num_str = longest_match.group(1)
+                    # Try to parse (works for both Indian and Western formats since we remove all commas)
+                    value = parse_indian_number(num_str)  # Same logic for both
+                    comma_matches.append({'value': value, 'is_preferred': is_preferred, 'full_match': longest_match.group(0)})
+                except:
+                    continue
+        
+        # If we found matches with commas, prioritize AED and return largest
+        if comma_matches:
+            aed_matches = [m for m in comma_matches if m['is_preferred']]
+            if aed_matches:
+                return max(m['value'] for m in aed_matches)
+            return max(m['value'] for m in comma_matches)
+        
+        # Step 2: Only if NO comma matches found, try patterns WITHOUT commas
+        # But use a more restrictive pattern to avoid matching partial numbers
+        currency_without_commas_patterns = [
+            (r'AED[:\s\(\)]+(\d{4,}(?:\.\d+)?)', True),  # AED with 4+ digits (avoids matching "2" from "2,500")
+            (r'USD[:\s\(\)]+(\d{4,}(?:\.\d+)?)', False),
+            (r'EUR[:\s\(\)]+(\d{4,}(?:\.\d+)?)', False),
+            (r'GBP[:\s\(\)]+(\d{4,}(?:\.\d+)?)', False),
         ]
         
         currency_value = None
-        for pattern, is_preferred in currency_patterns:
+        for pattern, is_preferred in currency_without_commas_patterns:
             matches = re.finditer(pattern, benefit_value, re.IGNORECASE)
             for match in matches:
                 try:
                     value_str = match.group(1).replace(',', '').replace(' ', '')
                     value = float(value_str)
-                    # If AED, return immediately
                     if is_preferred:
                         return value
-                    # Store first non-AED currency match as fallback
                     if currency_value is None:
                         currency_value = value
                 except:
@@ -1170,12 +1272,35 @@ async def get_plan_variations_by_benefit_pointers(
                 # We'll handle this specially in comparison logic
                 return -float(pct_match.group(1))
         
-        # Fallback: use standard extraction (but prefer larger values)
-        normalized = benefit_value.upper().replace(",", "")
-        numbers = re.findall(r'(\d+(?:\.\d+)?)', normalized)
-        if numbers:
-            num_values = [float(n) for n in numbers]
-            # Return the largest number (usually the main amount, not a percentage)
+        # Fallback: extract all numbers and return the largest (usually the main amount)
+        # This handles cases where currency code might be missing or in unexpected format
+        # Find all numbers with commas first (these are usually currency amounts)
+        # Handle both Western format (3,672,500) and Indian format (3,67,250)
+        comma_numbers = re.findall(r'(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?)', benefit_value)
+        if comma_numbers:
+            # Convert comma-separated numbers to floats (works for both formats)
+            comma_values = []
+            for num_str in comma_numbers:
+                try:
+                    # Remove all commas - works for both Indian and Western formats
+                    comma_values.append(float(num_str.replace(',', '').replace(' ', '')))
+                except:
+                    pass
+            if comma_values:
+                # Return largest comma-separated number (usually the main benefit amount)
+                return max(comma_values)
+        
+        # If no comma-separated numbers, find all numbers and return the largest
+        # But be smart about filtering - avoid percentages and small counts
+        all_numbers = re.findall(r'(\d+(?:\.\d+)?)', benefit_value)
+        if all_numbers:
+            num_values = [float(n) for n in all_numbers]
+            # Filter out very small numbers (likely not the main amount)
+            # Keep numbers >= 10 (to avoid picking up percentages like "10%" or small counts)
+            significant_numbers = [n for n in num_values if n >= 10]
+            if significant_numbers:
+                return max(significant_numbers)
+            # If no significant numbers, return the largest anyway
             return max(num_values)
         
         return None
@@ -1207,7 +1332,8 @@ async def get_plan_variations_by_benefit_pointers(
         "Optical - Lenses": "Optical - Lenses",
         "Optical - Frames & Contact Lenses": "Optical - Frames & Contact Lenses",
         "Optical - Co-Payment": "Optical - Co-Payment",
-        "Outpatient Physiotherapy": "Outpatient Physiotherapy"
+        "Outpatient Physiotherapy": "Outpatient Physiotherapy",
+        "Pre-existing and Chronic Conditions": "Pre-existing and Chronic Conditions"
     }
     
     # Initialize LLM comparison service with Gemini for this specific endpoint
@@ -1261,12 +1387,22 @@ async def get_plan_variations_by_benefit_pointers(
             # Prefer currency amounts (AED) over percentages
             tob_numeric_value = _extract_numeric_value_from_benefit_pointer(benefit_value)
             
+            # Detect currency in TOB benefit
+            tob_currency = _detect_currency(str(benefit_value))
+            
             # Check if this is a percentage-based comparison
             is_percentage_comparison = tob_numeric_value is not None and tob_numeric_value < 0
             if is_percentage_comparison:
                 tob_percentage = abs(tob_numeric_value)  # Convert to positive percentage
             else:
                 tob_percentage = None
+            
+            # Extract percentage from TOB benefit if it exists (for complex variations like "20% up to AED 50")
+            tob_percentage_value = None
+            if '%' in str(benefit_value):
+                pct_match = re.search(r'(\d+(?:\.\d+)?)\s*%', str(benefit_value))
+                if pct_match:
+                    tob_percentage_value = float(pct_match.group(1))
             
             # Helper function to check if variation meets TOB requirement
             def variation_meets_requirement(variation_desc: str, variation_note: str = None) -> bool:
@@ -1276,13 +1412,25 @@ async def get_plan_variations_by_benefit_pointers(
                 tob_lower = str(benefit_value).lower()
                 
                 # For percentage comparisons
-                if is_percentage_comparison:
+                if is_percentage_comparison or tob_percentage_value is not None:
                     # Extract percentage from variation description or note
                     var_pct_match = re.search(r'(\d+(?:\.\d+)?)\s*%', variation_desc or variation_note or "")
                     if var_pct_match:
                         var_percentage = float(var_pct_match.group(1))
                         # Variation meets requirement if its percentage >= TOB percentage
-                        return var_percentage >= tob_percentage
+                        target_percentage = tob_percentage_value if tob_percentage_value is not None else tob_percentage
+                        if var_percentage >= target_percentage:
+                            # If TOB has an amount, also check amount
+                            if tob_numeric_value is not None and tob_numeric_value > 0:
+                                var_amount = _extract_numeric_value(variation_desc or variation_note or "")
+                                if var_amount is not None:
+                                    # Detect currencies and convert
+                                    var_currency = _detect_currency(variation_desc or variation_note or "")
+                                    tob_amount_converted = tob_numeric_value
+                                    if tob_currency and var_currency and tob_currency != var_currency:
+                                        tob_amount_converted = _convert_currency(tob_numeric_value, tob_currency, var_currency)
+                                    return var_amount >= tob_amount_converted
+                            return True
                     # If variation says "covered" or "100% covered" without explicit percentage, it's 100%
                     if "covered" in var_desc_lower or "covered" in var_note_lower:
                         if "not covered" not in var_note_lower:
@@ -1298,8 +1446,14 @@ async def get_plan_variations_by_benefit_pointers(
                         variation_amount = _extract_numeric_value(variation_note)
                     
                     if variation_amount is not None:
-                        # Variation meets requirement if its amount >= TOB amount
-                        return variation_amount >= tob_numeric_value
+                        # Detect currencies and convert if needed
+                        var_currency = _detect_currency(variation_desc or variation_note or "")
+                        tob_amount_converted = tob_numeric_value
+                        if tob_currency and var_currency and tob_currency != var_currency:
+                            tob_amount_converted = _convert_currency(tob_numeric_value, tob_currency, var_currency)
+                        
+                        # Variation meets requirement if its amount >= TOB amount (converted)
+                        return variation_amount >= tob_amount_converted
                     return False
                 
                 # If we can't extract TOB numeric value, check coverage status
@@ -1378,34 +1532,231 @@ async def get_plan_variations_by_benefit_pointers(
                     )
                 
                 # Sort by limit value ascending, then by additional_premium ascending
+                # Default plan values (additional_premium = 0 or null) should come first
                 all_variations.sort(key=lambda x: (
                     x.limit_value if x.limit_value else float('inf'),
-                    x.additional_premium if x.additional_premium is not None else float('inf')
+                    x.additional_premium if x.additional_premium is not None else 0.0
                 ))
                 
-                # Filter out default plan benefits first (those with additional_premium = 0.0 or null)
-                # Only include actual variations (with additional premium)
-                actual_variations = [
+                # Helper function to check if text-based TOB matches default variation semantically
+                def text_matches_default(tob_text: str, default_text: str) -> bool:
+                    """Check if TOB text semantically matches default variation text"""
+                    tob_lower = (tob_text or "").lower()
+                    default_lower = (default_text or "").lower()
+                    
+                    # Key phrases that indicate full coverage up to annual limit
+                    full_coverage_phrases = [
+                        "covered as part of normal benefits",
+                        "same as any general condition",
+                        "up to the benefit limit",
+                        "up to annual limit",
+                        "in full",
+                        "paid in full",
+                        "covered",
+                        "100%"
+                    ]
+                    
+                    # Check if both contain full coverage indicators
+                    tob_has_full_coverage = any(phrase in tob_lower for phrase in full_coverage_phrases)
+                    default_has_full_coverage = any(phrase in default_lower for phrase in full_coverage_phrases)
+                    
+                    # If both indicate full coverage, they match
+                    if tob_has_full_coverage and default_has_full_coverage:
+                        # Exclude if either explicitly says "not covered"
+                        if "not covered" not in tob_lower and "not covered" not in default_lower:
+                            return True
+                    
+                    # Also check for exact or near-exact matches
+                    if tob_lower.strip() == default_lower.strip():
+                        return True
+                    
+                    # Check if both are "nil", "not covered", or similar exclusions
+                    exclusion_phrases = ["nil", "not covered", "excluded", "n/a", "na"]
+                    tob_is_excluded = any(phrase in tob_lower for phrase in exclusion_phrases)
+                    default_is_excluded = any(phrase in default_lower for phrase in exclusion_phrases)
+                    if tob_is_excluded and default_is_excluded:
+                        return True
+                    
+                    return False
+                
+                # Helper function to check if TOB text matches a variation (for finding better matches)
+                def text_matches_variation(tob_text: str, var_text: str) -> bool:
+                    """Check if TOB text matches a variation text (more lenient than default matching)"""
+                    tob_lower = (tob_text or "").lower().strip()
+                    var_lower = (var_text or "").lower().strip()
+                    
+                    # Exact match
+                    if tob_lower == var_lower:
+                        return True
+                    
+                    # Normalize common variations
+                    tob_normalized = tob_lower.replace("u.s.", "usa").replace("u.s.a.", "usa").replace("excluding", "excl").replace(".", "").replace("coverage", "").strip()
+                    var_normalized = var_lower.replace("u.s.", "usa").replace("u.s.a.", "usa").replace("excluding", "excl").replace(".", "").replace("coverage", "").strip()
+                    
+                    if tob_normalized == var_normalized:
+                        return True
+                    
+                    # Check if key words match (for "Area of Coverage" type comparisons)
+                    # Extract key location words
+                    tob_words = set(re.findall(r'\b(worldwide|excluding|usa|u\.s\.|canada|uae|gcc|sea|isc|regional|ac)\b', tob_normalized, re.IGNORECASE))
+                    var_words = set(re.findall(r'\b(worldwide|excluding|usa|u\.s\.|canada|uae|gcc|sea|isc|regional|ac)\b', var_normalized, re.IGNORECASE))
+                    
+                    # If all key words from TOB are present in variation, it's a match
+                    if tob_words and var_words and tob_words.issubset(var_words):
+                        return True
+                    
+                    return False
+                
+                # Filter to only actual variations (additional_premium > 0) for recommendation logic
+                # Default values (additional_premium = 0 or null) will be included but not recommended
+                actual_variations_for_recommendation = [
                     v for v in all_variations 
-                    if v.additional_premium is not None and v.additional_premium != 0.0
+                    if v.additional_premium is not None and v.additional_premium > 0.0
                 ]
                 
-                # Filter to only variations that meet the requirement (for meets_requirement flag)
-                matching_variations = [
-                    v for v in actual_variations 
-                    if variation_meets_requirement(v.benefit_description or v.benefit_name or "")
+                # First, check if there's a better match in actual variations (for text-based comparisons)
+                # Use LLM for accurate text-based comparison
+                # Only match default if no better match exists in actual variations
+                has_better_match_in_variations = False
+                if tob_numeric_value is None and actual_variations_for_recommendation:
+                    # Use LLM to check if any actual variation matches better than default
+                    try:
+                        variations_dict_for_llm = [
+                            {
+                                "benefit_name": v.benefit_name,
+                                "benefit_description": v.benefit_description,
+                                "note": v.note,
+                                "limit_value": v.limit_value,
+                                "additional_premium": v.additional_premium,
+                                "plan_coverage_id": v.plan_coverage_id,
+                                "benefit_id": v.benefit_id
+                            }
+                            for v in actual_variations_for_recommendation
+                        ]
+                        
+                        llm_result = llm_comparison_service.compare_benefit_with_variations(
+                            benefit_name=benefit_name,
+                            benefit_pointer_value=str(benefit_value),
+                            variations=variations_dict_for_llm
+                        )
+                        
+                        # If LLM found a best match, there's a better match than default
+                        if llm_result.get("best_match"):
+                            has_better_match_in_variations = True
+                    except Exception as e:
+                        endpoint_logger.warning(f"LLM comparison failed for {benefit_name}, falling back to text matching: {e}")
+                        # Fallback to text matching
+                        for var in actual_variations_for_recommendation:
+                            var_desc = var.benefit_description or var.benefit_name or ""
+                            if text_matches_variation(str(benefit_value), var_desc):
+                                has_better_match_in_variations = True
+                                break
+                
+                # Check if TOB matches default plan value (additional_premium = 0 or null)
+                # Only match default if no better match exists in actual variations
+                default_plan_variations = [
+                    v for v in all_variations 
+                    if (v.additional_premium is None or v.additional_premium == 0.0)
                 ]
                 
-                # Mark only the best matching variation as ai_recommended=True
-                if matching_variations:
-                    best_variation = matching_variations[0]  # Already sorted, first one is best
-                    # Find and update the best variation in actual_variations
-                    for i, var in enumerate(actual_variations):
-                        if (var.plan_coverage_id == best_variation.plan_coverage_id and 
-                            var.benefit_id == best_variation.benefit_id):
-                            # Create updated variation with ai_recommended=True
-                            actual_variations[i] = VariationBenefitResponse(
-                                plan_coverage_id=var.plan_coverage_id,
+                tob_matches_default = False
+                tob_less_than_default = False
+                if default_plan_variations and not has_better_match_in_variations:
+                    for default_var in default_plan_variations:
+                        desc = default_var.benefit_description or default_var.benefit_name or ""
+                        
+                        # For numeric comparisons
+                        if tob_numeric_value is not None:
+                            default_numeric_value = _extract_numeric_value(desc)
+                            
+                            if default_numeric_value is not None:
+                                # Detect currencies and convert if needed
+                                default_currency = _detect_currency(desc)
+                                tob_amount_converted = tob_numeric_value
+                                if tob_currency and default_currency and tob_currency != default_currency:
+                                    tob_amount_converted = _convert_currency(tob_numeric_value, tob_currency, default_currency)
+                                
+                                # Check if TOB matches default (within small tolerance)
+                                if abs(default_numeric_value - tob_amount_converted) < 0.01:
+                                    tob_matches_default = True
+                                    break
+                                # Check if TOB is less than default (default already meets/exceeds requirement)
+                                elif tob_amount_converted < default_numeric_value:
+                                    tob_less_than_default = True
+                                    break
+                        else:
+                            # For text-based comparisons (when tob_numeric_value is None)
+                            # Use LLM to check if TOB matches default value accurately
+                            try:
+                                default_variations_dict = [
+                                    {
+                                        "benefit_name": default_var.benefit_name,
+                                        "benefit_description": default_var.benefit_description,
+                                        "note": default_var.note,
+                                        "limit_value": default_var.limit_value,
+                                        "additional_premium": default_var.additional_premium,
+                                        "plan_coverage_id": default_var.plan_coverage_id,
+                                        "benefit_id": default_var.benefit_id
+                                    }
+                                ]
+                                
+                                llm_result_default = llm_comparison_service.compare_benefit_with_variations(
+                                    benefit_name=benefit_name,
+                                    benefit_pointer_value=str(benefit_value),
+                                    variations=default_variations_dict
+                                )
+                                
+                                # If LLM found a match and it meets requirement, TOB matches default
+                                if llm_result_default.get("best_match") and llm_result_default.get("meets_requirement", False):
+                                    tob_matches_default = True
+                                    break
+                            except Exception as e:
+                                endpoint_logger.warning(f"LLM comparison failed for default check of {benefit_name}, falling back to text matching: {e}")
+                                # Fallback to text matching
+                                if text_matches_default(str(benefit_value), desc):
+                                    tob_matches_default = True
+                                    break
+                
+                # If TOB matches default plan value OR TOB is less than default, only return the default value
+                # Don't include any actual variations (additional_premium > 0)
+                # Default value already meets/exceeds the requirement
+                if tob_matches_default or tob_less_than_default:
+                    # Filter to only default values (additional_premium = 0 or null)
+                    all_variations = [
+                        v for v in all_variations 
+                        if (v.additional_premium is None or v.additional_premium == 0.0)
+                    ]
+                    # Keep only the first default value if multiple exist
+                    if all_variations:
+                        all_variations = [all_variations[0]]
+                else:
+                    # Filter to only actual variations that meet the requirement (for meets_requirement flag)
+                    # For text-based comparisons, use text_matches_variation for better matching
+                    matching_variations = []
+                    if tob_numeric_value is None:
+                        # Use text-based matching for text-only benefits (e.g., Area of Coverage)
+                        for v in actual_variations_for_recommendation:
+                            var_desc = v.benefit_description or v.benefit_name or ""
+                            if text_matches_variation(str(benefit_value), var_desc):
+                                matching_variations.append(v)
+                    else:
+                        # Use existing variation_meets_requirement for numeric comparisons
+                        matching_variations = [
+                            v for v in actual_variations_for_recommendation 
+                            if variation_meets_requirement(v.benefit_description or v.benefit_name or "")
+                        ]
+                
+                    # Mark only the best matching actual variation as ai_recommended=True
+                    # Only mark actual variations (additional_premium > 0), not default values
+                    if matching_variations:
+                        best_variation = matching_variations[0]  # Already sorted, first one is best
+                        # Find and update the best variation in all_variations
+                        for i, var in enumerate(all_variations):
+                            if (var.plan_coverage_id == best_variation.plan_coverage_id and 
+                                var.benefit_id == best_variation.benefit_id):
+                                # Create updated variation with ai_recommended=True
+                                all_variations[i] = VariationBenefitResponse(
+                                    plan_coverage_id=var.plan_coverage_id,
                                 benefit_id=var.benefit_id,
                                 benefit_name=var.benefit_name,
                                 benefit_description=var.benefit_description,
@@ -1418,9 +1769,6 @@ async def get_plan_variations_by_benefit_pointers(
                                 ai_recommended=True
                             )
                             break
-                
-                # Use only actual variations (excluding default benefits)
-                all_variations = actual_variations
             
             else:
                 # For other variation categories, query HealthInsurancePlanBenefit directly
@@ -1444,7 +1792,6 @@ async def get_plan_variations_by_benefit_pointers(
                     WHERE b.HealthInsurancePlanID = :plan_id
                       AND a.CategoryID = :variation_category_id
                       AND a.IsArchived = 0
-                      AND b.AdditionalPremium <> 0
                       AND c.IsVariation = 1
                       AND a.IsObsolete = 0
                       AND b.IsAvailable = 1
@@ -1532,36 +1879,267 @@ async def get_plan_variations_by_benefit_pointers(
                             )
                 
                 # Sort by limit_value ascending, then by additional_premium ascending
+                # Default plan values (additional_premium = 0 or null) should come first
                 all_variations.sort(key=lambda x: (
                     x.limit_value if x.limit_value is not None else float('inf'),
-                    x.additional_premium if x.additional_premium is not None else float('inf')
+                    x.additional_premium if x.additional_premium is not None else 0.0
                 ))
                 
-                # Filter out default plan benefits - only include actual variations
-                # Actual variations must have additional_premium > 0 (not 0.0 or None)
-                # Note: Variations from HealthInsurancePlanBenefit query already filtered by AdditionalPremium <> 0
-                # But variations from get_variation_details_for_plan might include base benefits
-                actual_variations = [
+                # Helper function to check if text-based TOB matches default variation semantically
+                def text_matches_default(tob_text: str, default_text: str) -> bool:
+                    """Check if TOB text semantically matches default variation text"""
+                    tob_lower = (tob_text or "").lower()
+                    default_lower = (default_text or "").lower()
+                    
+                    # Key phrases that indicate full coverage up to annual limit
+                    full_coverage_phrases = [
+                        "covered as part of normal benefits",
+                        "same as any general condition",
+                        "up to the benefit limit",
+                        "up to annual limit",
+                        "in full",
+                        "paid in full",
+                        "covered",
+                        "100%"
+                    ]
+                    
+                    # Check if both contain full coverage indicators
+                    tob_has_full_coverage = any(phrase in tob_lower for phrase in full_coverage_phrases)
+                    default_has_full_coverage = any(phrase in default_lower for phrase in full_coverage_phrases)
+                    
+                    # If both indicate full coverage, they match
+                    if tob_has_full_coverage and default_has_full_coverage:
+                        # Exclude if either explicitly says "not covered"
+                        if "not covered" not in tob_lower and "not covered" not in default_lower:
+                            return True
+                    
+                    # Also check for exact or near-exact matches
+                    if tob_lower.strip() == default_lower.strip():
+                        return True
+                    
+                    # Check if both are "nil", "not covered", or similar exclusions
+                    exclusion_phrases = ["nil", "not covered", "excluded", "n/a", "na"]
+                    tob_is_excluded = any(phrase in tob_lower for phrase in exclusion_phrases)
+                    default_is_excluded = any(phrase in default_lower for phrase in exclusion_phrases)
+                    if tob_is_excluded and default_is_excluded:
+                        return True
+                    
+                    return False
+                
+                # Helper function to check if TOB text matches a variation (for finding better matches)
+                def text_matches_variation(tob_text: str, var_text: str) -> bool:
+                    """Check if TOB text matches a variation text (more lenient than default matching)"""
+                    tob_lower = (tob_text or "").lower().strip()
+                    var_lower = (var_text or "").lower().strip()
+                    
+                    # Exact match
+                    if tob_lower == var_lower:
+                        return True
+                    
+                    # Normalize common variations
+                    tob_normalized = tob_lower.replace("u.s.", "usa").replace("u.s.a.", "usa").replace("excluding", "excl").replace(".", "").replace("coverage", "").strip()
+                    var_normalized = var_lower.replace("u.s.", "usa").replace("u.s.a.", "usa").replace("excluding", "excl").replace(".", "").replace("coverage", "").strip()
+                    
+                    if tob_normalized == var_normalized:
+                        return True
+                    
+                    # Check if key words match (for "Area of Coverage" type comparisons)
+                    # Extract key location words
+                    tob_words = set(re.findall(r'\b(worldwide|excluding|usa|u\.s\.|canada|uae|gcc|sea|isc|regional|ac)\b', tob_normalized, re.IGNORECASE))
+                    var_words = set(re.findall(r'\b(worldwide|excluding|usa|u\.s\.|canada|uae|gcc|sea|isc|regional|ac)\b', var_normalized, re.IGNORECASE))
+                    
+                    # If all key words from TOB are present in variation, it's a match
+                    if tob_words and var_words and tob_words.issubset(var_words):
+                        return True
+                    
+                    return False
+                
+                # Filter to only actual variations (additional_premium > 0) for recommendation logic
+                # Default values (additional_premium = 0 or null) will be included but not recommended
+                actual_variations_for_recommendation = [
                     v for v in all_variations 
                     if v.additional_premium is not None and v.additional_premium > 0.0
                 ]
                 
-                # Filter to only variations that meet the requirement (for meets_requirement flag)
-                matching_variations = [
-                    v for v in actual_variations 
-                    if variation_meets_requirement(v.benefit_description or v.benefit_name or "", v.note)
+                # First, check if there's a better match in actual variations (for text-based comparisons)
+                # Use LLM for accurate text-based comparison
+                # Only match default if no better match exists in actual variations
+                has_better_match_in_variations = False
+                if tob_numeric_value is None and actual_variations_for_recommendation:
+                    # Use LLM to check if any actual variation matches better than default
+                    try:
+                        variations_dict_for_llm = [
+                            {
+                                "benefit_name": v.benefit_name,
+                                "benefit_description": v.benefit_description,
+                                "note": v.note,
+                                "limit_value": v.limit_value,
+                                "additional_premium": v.additional_premium,
+                                "plan_coverage_id": v.plan_coverage_id,
+                                "benefit_id": v.benefit_id
+                            }
+                            for v in actual_variations_for_recommendation
+                        ]
+                        
+                        llm_result = llm_comparison_service.compare_benefit_with_variations(
+                            benefit_name=benefit_name,
+                            benefit_pointer_value=str(benefit_value),
+                            variations=variations_dict_for_llm
+                        )
+                        
+                        # If LLM found a best match, there's a better match than default
+                        if llm_result.get("best_match"):
+                            has_better_match_in_variations = True
+                    except Exception as e:
+                        endpoint_logger.warning(f"LLM comparison failed for {benefit_name}, falling back to text matching: {e}")
+                        # Fallback to text matching
+                        for var in actual_variations_for_recommendation:
+                            var_desc = var.benefit_description or var.benefit_name or ""
+                            if text_matches_variation(str(benefit_value), var_desc):
+                                has_better_match_in_variations = True
+                                break
+                
+                # Check if TOB matches default plan value (additional_premium = 0 or null)
+                # Only match default if no better match exists in actual variations
+                default_plan_variations = [
+                    v for v in all_variations 
+                    if (v.additional_premium is None or v.additional_premium == 0.0)
                 ]
                 
-                # Mark only the best matching variation as ai_recommended=True
-                if matching_variations:
-                    best_variation = matching_variations[0]  # Already sorted, first one is best
-                    # Find and update the best variation in actual_variations
-                    for i, var in enumerate(actual_variations):
-                        if (var.plan_coverage_id == best_variation.plan_coverage_id and 
-                            var.benefit_id == best_variation.benefit_id):
-                            # Create updated variation with ai_recommended=True
-                            actual_variations[i] = VariationBenefitResponse(
-                                plan_coverage_id=var.plan_coverage_id,
+                tob_matches_default = False
+                tob_less_than_default = False
+                if default_plan_variations and not has_better_match_in_variations:
+                    for default_var in default_plan_variations:
+                        desc = default_var.benefit_description or default_var.benefit_name or ""
+                        
+                        # For numeric comparisons
+                        if tob_numeric_value is not None:
+                            default_numeric_value = _extract_numeric_value(desc)
+                            
+                            if default_numeric_value is not None:
+                                # Detect currencies and convert if needed
+                                default_currency = _detect_currency(desc)
+                                tob_amount_converted = tob_numeric_value
+                                if tob_currency and default_currency and tob_currency != default_currency:
+                                    tob_amount_converted = _convert_currency(tob_numeric_value, tob_currency, default_currency)
+                                
+                                # Check if TOB matches default (within small tolerance)
+                                if abs(default_numeric_value - tob_amount_converted) < 0.01:
+                                    tob_matches_default = True
+                                    break
+                                # Check if TOB is less than default (default already meets/exceeds requirement)
+                                elif tob_amount_converted < default_numeric_value:
+                                    tob_less_than_default = True
+                                    break
+                        else:
+                            # For text-based comparisons (when tob_numeric_value is None)
+                            # Use LLM to check if TOB matches default value accurately
+                            try:
+                                default_variations_dict = [
+                                    {
+                                        "benefit_name": default_var.benefit_name,
+                                        "benefit_description": default_var.benefit_description,
+                                        "note": default_var.note,
+                                        "limit_value": default_var.limit_value,
+                                        "additional_premium": default_var.additional_premium,
+                                        "plan_coverage_id": default_var.plan_coverage_id,
+                                        "benefit_id": default_var.benefit_id
+                                    }
+                                ]
+                                
+                                llm_result_default = llm_comparison_service.compare_benefit_with_variations(
+                                    benefit_name=benefit_name,
+                                    benefit_pointer_value=str(benefit_value),
+                                    variations=default_variations_dict
+                                )
+                                
+                                # If LLM found a match and it meets requirement, TOB matches default
+                                if llm_result_default.get("best_match") and llm_result_default.get("meets_requirement", False):
+                                    tob_matches_default = True
+                                    break
+                            except Exception as e:
+                                endpoint_logger.warning(f"LLM comparison failed for default check of {benefit_name}, falling back to text matching: {e}")
+                                # Fallback to text matching
+                                if text_matches_default(str(benefit_value), desc):
+                                    tob_matches_default = True
+                                    break
+                
+                # If TOB matches default plan value OR TOB is less than default, only return the default value
+                # Don't include any actual variations (additional_premium > 0)
+                # Default value already meets/exceeds the requirement
+                if tob_matches_default or tob_less_than_default:
+                    # Filter to only default values (additional_premium = 0 or null)
+                    all_variations = [
+                        v for v in all_variations 
+                        if (v.additional_premium is None or v.additional_premium == 0.0)
+                    ]
+                    # Keep only the first default value if multiple exist
+                    if all_variations:
+                        all_variations = [all_variations[0]]
+                else:
+                    # Filter to only actual variations that meet the requirement (for meets_requirement flag)
+                    # For text-based comparisons, use text_matches_variation for better matching
+                    matching_variations = []
+                    if tob_numeric_value is None:
+                        # Use LLM for text-only benefits (e.g., Area of Coverage, Network)
+                        try:
+                            variations_dict_for_llm = [
+                                {
+                                    "benefit_name": v.benefit_name,
+                                    "benefit_description": v.benefit_description,
+                                    "note": v.note,
+                                    "limit_value": v.limit_value,
+                                    "additional_premium": v.additional_premium,
+                                    "plan_coverage_id": v.plan_coverage_id,
+                                    "benefit_id": v.benefit_id
+                                }
+                                for v in actual_variations_for_recommendation
+                            ]
+                            
+                            llm_result = llm_comparison_service.compare_benefit_with_variations(
+                                benefit_name=benefit_name,
+                                benefit_pointer_value=str(benefit_value),
+                                variations=variations_dict_for_llm
+                            )
+                            
+                            # Get matched variations from LLM result
+                            llm_matches = llm_result.get("matches", [])
+                            if llm_matches:
+                                # Map LLM matches back to actual variations
+                                for llm_match in llm_matches:
+                                    match_plan_coverage_id = llm_match.get("plan_coverage_id")
+                                    match_benefit_id = llm_match.get("benefit_id")
+                                    
+                                    for v in actual_variations_for_recommendation:
+                                        if (v.plan_coverage_id == match_plan_coverage_id and 
+                                            v.benefit_id == match_benefit_id):
+                                            matching_variations.append(v)
+                                            break
+                        except Exception as e:
+                            endpoint_logger.warning(f"LLM comparison failed for {benefit_name}, falling back to text matching: {e}")
+                            # Fallback to text matching
+                            for v in actual_variations_for_recommendation:
+                                var_desc = v.benefit_description or v.benefit_name or ""
+                                if text_matches_variation(str(benefit_value), var_desc):
+                                    matching_variations.append(v)
+                    else:
+                        # Use existing variation_meets_requirement for numeric comparisons
+                        matching_variations = [
+                            v for v in actual_variations_for_recommendation 
+                            if variation_meets_requirement(v.benefit_description or v.benefit_name or "", v.note)
+                        ]
+                
+                    # Mark only the best matching actual variation as ai_recommended=True
+                    # Only mark actual variations (additional_premium > 0), not default values
+                    if matching_variations:
+                        best_variation = matching_variations[0]  # Already sorted, first one is best
+                        # Find and update the best variation in all_variations
+                        for i, var in enumerate(all_variations):
+                            if (var.plan_coverage_id == best_variation.plan_coverage_id and 
+                                var.benefit_id == best_variation.benefit_id):
+                                # Create updated variation with ai_recommended=True
+                                all_variations[i] = VariationBenefitResponse(
+                                    plan_coverage_id=var.plan_coverage_id,
                                 benefit_id=var.benefit_id,
                                 benefit_name=var.benefit_name,
                                 benefit_description=var.benefit_description,
@@ -1575,15 +2153,21 @@ async def get_plan_variations_by_benefit_pointers(
                             )
                             break
                 
-                # Use only actual variations (excluding default benefits)
-                all_variations = actual_variations
-            
             # Compare frontend payload value with benefit_descriptions from database
-            # Note: all_variations is now filtered to only include actual variations (additional_premium > 0)
-            # Use actual_variations (filtered to only include variations with additional_premium > 0)
+            # Note: all_variations now includes default plan values (additional_premium = 0 or null)
+            # Default values will be included but with ai_recommended=False
+            # Only actual variations (additional_premium > 0) can be marked as ai_recommended=True
             recommended_variation = None
             comparison_reason = ""
             meets_requirement = False
+            
+            # Check if TOB matches default plan value or is less than default
+            if tob_matches_default:
+                comparison_reason = "TOB value matches default plan value - no variation recommendation needed"
+                meets_requirement = True
+            elif tob_less_than_default:
+                comparison_reason = "TOB value is less than default plan value - default value already meets requirement"
+                meets_requirement = True
             
             # Extract numeric value from frontend payload (needed for both cases)
             frontend_numeric_value = _extract_numeric_value_from_benefit_pointer(benefit_value)
@@ -1603,9 +2187,11 @@ async def get_plan_variations_by_benefit_pointers(
                         break
             
             if all_variations:
-                # Use LLM for complex variations (has both percentage AND amount)
-                # Examples: "20% up to max of AED 50", "10% max. of AED 25"
-                if is_complex_variation:
+                # Use LLM for:
+                # 1. Complex variations (has both percentage AND amount)
+                # 2. Text-based variations (when tob_numeric_value is None)
+                # Examples: "20% up to max of AED 50", "Worldwide Excluding U.S.", "Premium Network"
+                if is_complex_variation or tob_numeric_value is None:
                     # Convert variations to dict format for LLM service
                     variations_dict = [
                         {
@@ -1640,6 +2226,10 @@ async def get_plan_variations_by_benefit_pointers(
                             for i, var in enumerate(all_variations):
                                 if (var.plan_coverage_id == best_match_plan_coverage_id and 
                                     var.benefit_id == best_match_benefit_id):
+                                    # Only mark as recommended if it's an actual variation (additional_premium > 0)
+                                    # Default values (additional_premium = 0) should not be marked as recommended
+                                    should_recommend = var.additional_premium is not None and var.additional_premium > 0.0
+                                    
                                     all_variations[i] = VariationBenefitResponse(
                                         plan_coverage_id=var.plan_coverage_id,
                                         benefit_id=var.benefit_id,
@@ -1651,41 +2241,166 @@ async def get_plan_variations_by_benefit_pointers(
                                         sequence=var.sequence,
                                         limit_value=var.limit_value,
                                         additional_premium=var.additional_premium,
-                                        ai_recommended=True
+                                        ai_recommended=should_recommend
                                     )
-                                    recommended_variation = all_variations[i]
+                                    if should_recommend:
+                                        recommended_variation = all_variations[i]
                                     break
                             
                             comparison_reason = llm_result.get("reasoning", "") or f"Found matching variation: {recommended_variation.benefit_name if recommended_variation else 'Unknown'}"
                             meets_requirement = llm_result.get("meets_requirement", True)
+                            
+                            # For text-based variations, skip the simple comparison path
+                            if tob_numeric_value is None:
+                                is_complex_variation = True  # Set to True to skip simple comparison
                         else:
                             # LLM didn't return a best_match, but should have per instructions
-                            # Fallback: Find next higher variation using simple comparison
-                            endpoint_logger.warning(f"LLM did not return best_match for {benefit_name}, using fallback to find next higher variation")
+                            # Fallback: Use percentage-based filtering and amount comparison
+                            endpoint_logger.warning(f"LLM did not return best_match for {benefit_name}, using fallback with percentage filtering")
                             
-                            # LLM should have returned a best_match per instructions, but didn't
-                            # Fallback: Use first variation (LLM should handle this, but just in case)
-                            if all_variations:
-                                recommended_variation = all_variations[0]
-                                all_variations[0] = VariationBenefitResponse(
-                                    plan_coverage_id=recommended_variation.plan_coverage_id,
-                                    benefit_id=recommended_variation.benefit_id,
-                                    benefit_name=recommended_variation.benefit_name,
-                                    benefit_description=recommended_variation.benefit_description,
-                                    category_name=recommended_variation.category_name,
-                                    is_covered=recommended_variation.is_covered,
-                                    note=recommended_variation.note,
-                                    sequence=recommended_variation.sequence,
-                                    limit_value=recommended_variation.limit_value,
-                                    additional_premium=recommended_variation.additional_premium,
-                                    ai_recommended=True
-                                )
-                                recommended_variation = all_variations[0]
-                                comparison_reason = llm_result.get("reasoning", "") or f"Selected variation: {recommended_variation.benefit_name}"
-                                meets_requirement = False
+                            # Fallback: Filter by percentage first, then compare amounts
+                            if tob_percentage_value is not None:
+                                # Filter variations by matching percentage
+                                # Skip default values (additional_premium = 0 or null) - only consider actual variations
+                                percentage_matching_variations = []
+                                for var in all_variations:
+                                    # Skip default values
+                                    if var.additional_premium is None or var.additional_premium == 0.0:
+                                        continue
+                                    desc = var.benefit_description or var.benefit_name or ""
+                                    var_pct_match = re.search(r'(\d+(?:\.\d+)?)\s*%', desc)
+                                    if var_pct_match:
+                                        var_percentage = float(var_pct_match.group(1))
+                                        if var_percentage == tob_percentage_value:
+                                            percentage_matching_variations.append(var)
+                                
+                                # If we have percentage-matched variations and TOB has an amount, compare amounts
+                                if percentage_matching_variations and tob_numeric_value is not None and tob_numeric_value > 0:
+                                    # Detect variation currency
+                                    var_currency = _detect_currency(percentage_matching_variations[0].benefit_description or percentage_matching_variations[0].benefit_name or "")
+                                    
+                                    # Convert TOB amount to variation currency if needed
+                                    tob_amount_converted = tob_numeric_value
+                                    if tob_currency and var_currency and tob_currency != var_currency:
+                                        tob_amount_converted = _convert_currency(tob_numeric_value, tob_currency, var_currency)
+                                    
+                                    # Compare amounts
+                                    exact_match = None
+                                    next_higher = None
+                                    
+                                    for var in percentage_matching_variations:
+                                        desc = var.benefit_description or var.benefit_name or ""
+                                        var_numeric_value = _extract_numeric_value(desc)
+                                        
+                                        if var_numeric_value is not None:
+                                            # Check for exact match (within small tolerance)
+                                            if abs(var_numeric_value - tob_amount_converted) < 0.01 and exact_match is None:
+                                                exact_match = var
+                                            # Find next higher (smallest variation >= converted TOB value)
+                                            if var_numeric_value >= tob_amount_converted and next_higher is None:
+                                                next_higher = var
+                                    
+                                    recommended_variation = exact_match or next_higher
+                                    if recommended_variation:
+                                        # Only mark as recommended if it's an actual variation (additional_premium > 0)
+                                        # Default values (additional_premium = 0) should not be marked as recommended
+                                        if recommended_variation.additional_premium is not None and recommended_variation.additional_premium > 0.0:
+                                            # Mark the recommended variation
+                                            for i, var in enumerate(all_variations):
+                                                if (var.plan_coverage_id == recommended_variation.plan_coverage_id and 
+                                                    var.benefit_id == recommended_variation.benefit_id):
+                                                    all_variations[i] = VariationBenefitResponse(
+                                                        plan_coverage_id=var.plan_coverage_id,
+                                                        benefit_id=var.benefit_id,
+                                                        benefit_name=var.benefit_name,
+                                                        benefit_description=var.benefit_description,
+                                                        category_name=var.category_name,
+                                                        is_covered=var.is_covered,
+                                                        note=var.note,
+                                                        sequence=var.sequence,
+                                                        limit_value=var.limit_value,
+                                                        additional_premium=var.additional_premium,
+                                                        ai_recommended=True
+                                                    )
+                                                    recommended_variation = all_variations[i]
+                                                    break
+                                        comparison_reason = llm_result.get("reasoning", "") or f"Found matching {tob_percentage_value}% variation with amount comparison"
+                                        meets_requirement = True
+                                    else:
+                                        comparison_reason = llm_result.get("reasoning", "") or f"Found {len(percentage_matching_variations)} {tob_percentage_value}% variation(s), but none match the amount requirement"
+                                        meets_requirement = False
+                                elif percentage_matching_variations:
+                                    # Pure percentage match (no amount to compare)
+                                    recommended_variation = percentage_matching_variations[0]
+                                    # Only mark as recommended if it's an actual variation (additional_premium > 0)
+                                    # Default values (additional_premium = 0) should not be marked as recommended
+                                    if recommended_variation.additional_premium is not None and recommended_variation.additional_premium > 0.0:
+                                        for i, var in enumerate(all_variations):
+                                            if (var.plan_coverage_id == recommended_variation.plan_coverage_id and 
+                                                var.benefit_id == recommended_variation.benefit_id):
+                                                all_variations[i] = VariationBenefitResponse(
+                                                    plan_coverage_id=var.plan_coverage_id,
+                                                    benefit_id=var.benefit_id,
+                                                    benefit_name=var.benefit_name,
+                                                    benefit_description=var.benefit_description,
+                                                    category_name=var.category_name,
+                                                    is_covered=var.is_covered,
+                                                    note=var.note,
+                                                    sequence=var.sequence,
+                                                    limit_value=var.limit_value,
+                                                    additional_premium=var.additional_premium,
+                                                    ai_recommended=True
+                                                )
+                                                recommended_variation = all_variations[i]
+                                                break
+                                    comparison_reason = llm_result.get("reasoning", "") or f"Found matching {tob_percentage_value}% variation"
+                                    meets_requirement = True
+                                else:
+                                    comparison_reason = llm_result.get("reasoning", "") or f"No variations found matching {tob_percentage_value}%"
+                                    meets_requirement = False
                             else:
-                                comparison_reason = llm_result.get("reasoning", "") or f"Found {len(all_variations)} variation(s) available, but none match the requirement"
-                                meets_requirement = False
+                                # No percentage detected in TOB
+                                # For text-based variations (tob_numeric_value is None), use text matching fallback
+                                if tob_numeric_value is None:
+                                    # Use text matching fallback for text-based variations
+                                    matching_variations_fallback = []
+                                    actual_variations = [v for v in all_variations if v.additional_premium is not None and v.additional_premium > 0.0]
+                                    for v in actual_variations:
+                                        var_desc = v.benefit_description or v.benefit_name or ""
+                                        if text_matches_variation(str(benefit_value), var_desc):
+                                            matching_variations_fallback.append(v)
+                                    
+                                    if matching_variations_fallback:
+                                        recommended_variation = matching_variations_fallback[0]
+                                        for i, var in enumerate(all_variations):
+                                            if (var.plan_coverage_id == recommended_variation.plan_coverage_id and 
+                                                var.benefit_id == recommended_variation.benefit_id):
+                                                all_variations[i] = VariationBenefitResponse(
+                                                    plan_coverage_id=var.plan_coverage_id,
+                                                    benefit_id=var.benefit_id,
+                                                    benefit_name=var.benefit_name,
+                                                    benefit_description=var.benefit_description,
+                                                    category_name=var.category_name,
+                                                    is_covered=var.is_covered,
+                                                    note=var.note,
+                                                    sequence=var.sequence,
+                                                    limit_value=var.limit_value,
+                                                    additional_premium=var.additional_premium,
+                                                    ai_recommended=True
+                                                )
+                                                recommended_variation = all_variations[i]
+                                                break
+                                        comparison_reason = f"Found matching variation using text matching: {recommended_variation.benefit_name if recommended_variation else 'Unknown'}"
+                                        meets_requirement = True
+                                        is_complex_variation = True  # Skip simple comparison
+                                    else:
+                                        comparison_reason = llm_result.get("reasoning", "") or f"Found {len(all_variations)} variation(s) available, but none match the requirement"
+                                        meets_requirement = False
+                                        is_complex_variation = True  # Skip simple comparison
+                                else:
+                                    # For numeric variations, fall through to simple comparison
+                                    is_complex_variation = False  # Fall through to simple comparison
+                                    # Don't set recommended_variation here, let simple comparison set it
                     
                     except Exception as e:
                         # Fallback to simple comparison if LLM fails
@@ -1695,87 +2410,164 @@ async def get_plan_variations_by_benefit_pointers(
                 # Use simple comparison for non-complex variations or if LLM failed
                 if not is_complex_variation:
                     # If percentage comparison, handle differently
-                    if is_percentage_comparison:
-                        # For percentage-based benefits, compare percentages
-                        recommended_variation = None
-                        exact_match = None
-                        next_higher = None
+                    if is_percentage_comparison or tob_percentage_value is not None:
+                        # For percentage-based benefits, first filter by matching percentage
+                        # Then compare amounts if applicable
+                        percentage_matching_variations = []
                         
-                        for var in all_variations:  # Use all_variations here since it's already filtered to actual_variations above
+                        for var in all_variations:
+                            # Skip default values (additional_premium = 0 or null) - only consider actual variations
+                            if var.additional_premium is None or var.additional_premium == 0.0:
+                                continue
+                            
                             # Extract percentage from benefit_description
                             desc = var.benefit_description or var.benefit_name or ""
                             var_pct_match = re.search(r'(\d+(?:\.\d+)?)\s*%', desc)
+                            
                             if var_pct_match:
                                 var_percentage = float(var_pct_match.group(1))
-                                # Check for exact match
-                                if var_percentage == tob_percentage and exact_match is None:
-                                    exact_match = var
-                                # Find next higher
-                                if var_percentage >= tob_percentage and next_higher is None:
-                                    next_higher = var
+                                # Filter variations that match the percentage
+                                target_percentage = tob_percentage_value if tob_percentage_value is not None else tob_percentage
+                                if var_percentage == target_percentage:
+                                    percentage_matching_variations.append(var)
                         
-                        recommended_variation = exact_match or next_higher
+                        # If we have percentage-matched variations and TOB has an amount, compare amounts
+                        if percentage_matching_variations and tob_numeric_value is not None and tob_numeric_value > 0:
+                            # Detect variation currency
+                            var_currency = _detect_currency(percentage_matching_variations[0].benefit_description or percentage_matching_variations[0].benefit_name or "")
+                            
+                            # Convert TOB amount to variation currency if needed
+                            tob_amount_converted = tob_numeric_value
+                            if tob_currency and var_currency and tob_currency != var_currency:
+                                tob_amount_converted = _convert_currency(tob_numeric_value, tob_currency, var_currency)
+                            
+                            # Compare amounts
+                            recommended_variation = None
+                            exact_match = None
+                            next_higher = None
+                            
+                            for var in percentage_matching_variations:
+                                desc = var.benefit_description or var.benefit_name or ""
+                                var_numeric_value = _extract_numeric_value(desc)
+                                
+                                if var_numeric_value is not None:
+                                    # Check for exact match (within small tolerance)
+                                    if abs(var_numeric_value - tob_amount_converted) < 0.01 and exact_match is None:
+                                        exact_match = var
+                                    # Find next higher (smallest variation >= converted TOB value)
+                                    # Since percentage_matching_variations maintains sort order, first match is smallest >= value
+                                    if var_numeric_value >= tob_amount_converted and next_higher is None:
+                                        next_higher = var
+                            
+                            recommended_variation = exact_match or next_higher
+                        else:
+                            # Pure percentage comparison (no amount)
+                            recommended_variation = None
+                            exact_match = None
+                            next_higher = None
+                            
+                            target_percentage = tob_percentage_value if tob_percentage_value is not None else tob_percentage
+                            for var in all_variations:
+                                # Skip default values (additional_premium = 0 or null) - only consider actual variations
+                                if var.additional_premium is None or var.additional_premium == 0.0:
+                                    continue
+                                
+                                desc = var.benefit_description or var.benefit_name or ""
+                                var_pct_match = re.search(r'(\d+(?:\.\d+)?)\s*%', desc)
+                                if var_pct_match:
+                                    var_percentage = float(var_pct_match.group(1))
+                                    # Check for exact match
+                                    if var_percentage == target_percentage and exact_match is None:
+                                        exact_match = var
+                                    # Find next higher
+                                    if var_percentage >= target_percentage and next_higher is None:
+                                        next_higher = var
+                            
+                            recommended_variation = exact_match or next_higher
                         
                         if recommended_variation:
-                            # Mark only the recommended variation
-                            for i, var in enumerate(all_variations):
-                                if (var.plan_coverage_id == recommended_variation.plan_coverage_id and 
-                                    var.benefit_id == recommended_variation.benefit_id):
-                                    all_variations[i] = VariationBenefitResponse(
-                                        plan_coverage_id=var.plan_coverage_id,
-                                        benefit_id=var.benefit_id,
-                                        benefit_name=var.benefit_name,
-                                        benefit_description=var.benefit_description,
-                                        category_name=var.category_name,
-                                        is_covered=var.is_covered,
-                                        note=var.note,
-                                        sequence=var.sequence,
-                                        limit_value=var.limit_value,
-                                        additional_premium=var.additional_premium,
-                                        ai_recommended=True
-                                    )
-                                    break
-                    else:
-                        # For currency/amount comparisons, compare with benefit_descriptions
-                        recommended_variation = None
+                            # Only mark as recommended if it's an actual variation (additional_premium > 0)
+                            # Default values (additional_premium = 0) should not be marked as recommended
+                            if recommended_variation.additional_premium is not None and recommended_variation.additional_premium > 0.0:
+                                # Mark only the recommended variation
+                                for i, var in enumerate(all_variations):
+                                    if (var.plan_coverage_id == recommended_variation.plan_coverage_id and 
+                                        var.benefit_id == recommended_variation.benefit_id):
+                                        all_variations[i] = VariationBenefitResponse(
+                                            plan_coverage_id=var.plan_coverage_id,
+                                            benefit_id=var.benefit_id,
+                                            benefit_name=var.benefit_name,
+                                            benefit_description=var.benefit_description,
+                                            category_name=var.category_name,
+                                            is_covered=var.is_covered,
+                                            note=var.note,
+                                            sequence=var.sequence,
+                                            limit_value=var.limit_value,
+                                            additional_premium=var.additional_premium,
+                                            ai_recommended=True
+                                        )
+                                        break
+                        else:
+                            # For currency/amount comparisons, compare with benefit_descriptions
+                            recommended_variation = None
                         exact_match = None
                         next_higher = None
                         
                         if frontend_numeric_value is not None and frontend_numeric_value > 0:
-                            for var in all_variations:  # Use all_variations here since it's already filtered to actual_variations above
+                            # Detect variation currency from first variation
+                            var_currency = None
+                            if all_variations:
+                                var_currency = _detect_currency(all_variations[0].benefit_description or all_variations[0].benefit_name or "")
+                            
+                            # Convert TOB amount to variation currency if needed
+                            tob_amount_converted = frontend_numeric_value
+                            if tob_currency and var_currency and tob_currency != var_currency:
+                                tob_amount_converted = _convert_currency(frontend_numeric_value, tob_currency, var_currency)
+                            
+                            # Only consider actual variations (additional_premium > 0) for recommendation
+                            # Default values (additional_premium = 0 or null) should not be recommended
+                            for var in all_variations:
+                                # Skip default values (additional_premium = 0 or null)
+                                if var.additional_premium is None or var.additional_premium == 0.0:
+                                    continue
+                                
                                 # Extract numeric value from benefit_description
                                 desc = var.benefit_description or var.benefit_name or ""
                                 var_numeric_value = _extract_numeric_value(desc)
                                 
                                 if var_numeric_value is not None:
                                     # Check for exact match (within small tolerance for floating point)
-                                    if abs(var_numeric_value - frontend_numeric_value) < 0.01 and exact_match is None:
+                                    if abs(var_numeric_value - tob_amount_converted) < 0.01 and exact_match is None:
                                         exact_match = var
-                                    # Find next higher
-                                    if var_numeric_value >= frontend_numeric_value and next_higher is None:
+                                    # Find next higher (smallest variation >= converted TOB value)
+                                    # Since all_variations is sorted ascending, first match is the smallest >= value
+                                    if var_numeric_value >= tob_amount_converted and next_higher is None:
                                         next_higher = var
                         
                         recommended_variation = exact_match or next_higher
                         
                         if recommended_variation:
-                            # Mark only the recommended variation
-                            for i, var in enumerate(all_variations):
-                                if (var.plan_coverage_id == recommended_variation.plan_coverage_id and 
-                                    var.benefit_id == recommended_variation.benefit_id):
-                                    all_variations[i] = VariationBenefitResponse(
-                                        plan_coverage_id=var.plan_coverage_id,
-                                        benefit_id=var.benefit_id,
-                                        benefit_name=var.benefit_name,
-                                        benefit_description=var.benefit_description,
-                                        category_name=var.category_name,
-                                        is_covered=var.is_covered,
-                                        note=var.note,
-                                        sequence=var.sequence,
-                                        limit_value=var.limit_value,
-                                        additional_premium=var.additional_premium,
-                                        ai_recommended=True
-                                    )
-                                    break
+                            # Only mark as recommended if it's an actual variation (additional_premium > 0)
+                            # Default values (additional_premium = 0) should not be marked as recommended
+                            if recommended_variation.additional_premium is not None and recommended_variation.additional_premium > 0.0:
+                                # Mark only the recommended variation
+                                for i, var in enumerate(all_variations):
+                                    if (var.plan_coverage_id == recommended_variation.plan_coverage_id and 
+                                        var.benefit_id == recommended_variation.benefit_id):
+                                        all_variations[i] = VariationBenefitResponse(
+                                            plan_coverage_id=var.plan_coverage_id,
+                                            benefit_id=var.benefit_id,
+                                            benefit_name=var.benefit_name,
+                                            benefit_description=var.benefit_description,
+                                            category_name=var.category_name,
+                                            is_covered=var.is_covered,
+                                            note=var.note,
+                                            sequence=var.sequence,
+                                            limit_value=var.limit_value,
+                                            additional_premium=var.additional_premium,
+                                            ai_recommended=True
+                                        )
+                                        break
                     
                     # Build comparison reason for simple comparison
                     if not recommended_variation:
@@ -1801,22 +2593,50 @@ async def get_plan_variations_by_benefit_pointers(
             # Format numeric value
             display_numeric_value = None
             if tob_numeric_value is not None:
-                if is_percentage_comparison:
-                    display_numeric_value = tob_percentage
-                else:
-                    display_numeric_value = tob_numeric_value
+                    if is_percentage_comparison:
+                        display_numeric_value = tob_percentage
+                    else:
+                        display_numeric_value = tob_numeric_value
+                
+            # Include only default value and recommended variation in response
+            # Logic:
+            # - If TOB matches default value: Only return default value with ai_recommended=False
+            # - If TOB doesn't match default value: Return default value (if exists) + recommended variation
+            matched_variations_list = []
             
-            # Always add result, even if no recommended variation found
-            matched_variations_list = [recommended_variation] if recommended_variation else []
-            results.append(
-                PlanVariationMatchResponse(
-                    plan_id=plan_id,
-                    filename=tob.filename,
-                    category=tob.category,
-                    variation_category_id=variation_category_id,
-                    variation_category_name=variation_category_name,
-                    tob_value=str(benefit_value),
-                    tob_numeric_value=display_numeric_value,
+            # Add default value if exists
+            default_variations = [
+                v for v in all_variations 
+                if (v.additional_premium is None or v.additional_premium == 0.0)
+            ]
+            if default_variations:
+                matched_variations_list.append(default_variations[0])  # Add first default value
+            
+            # Only add recommended variation if TOB does NOT match default value
+            if not tob_matches_default:
+                # Add recommended variation if exists
+                # Only add variations with additional_premium > 0 (actual variations, not defaults)
+                # Also ensure it's not a duplicate of the default value
+                recommended_variations = [
+                    v for v in all_variations 
+                    if v.ai_recommended == True 
+                    and (v.additional_premium is not None and v.additional_premium > 0.0)
+                    and not (default_variations and 
+                            v.plan_coverage_id == default_variations[0].plan_coverage_id and 
+                            v.benefit_id == default_variations[0].benefit_id)
+                ]
+                if recommended_variations:
+                    matched_variations_list.append(recommended_variations[0])  # Add recommended variation
+            
+                results.append(
+                    PlanVariationMatchResponse(
+                        plan_id=plan_id,
+                        filename=tob.filename,
+                        category=tob.category,
+                        variation_category_id=variation_category_id,
+                        variation_category_name=variation_category_name,
+                        tob_value=str(benefit_value),
+                        tob_numeric_value=display_numeric_value,
                     matched_variations=matched_variations_list,
                     meets_requirement=meets_requirement,
                     comparison_reason=comparison_reason
@@ -1862,10 +2682,17 @@ async def get_plan_variations_by_benefit_pointers(
                 if best_match:
                     best_match_key = (best_match.get("plan_coverage_id"), best_match.get("benefit_id"))
                 
-                # Only keep the recommended variation (ai_recommended=True)
+                # Find default value and recommended variation
+                default_variation = None
                 recommended_variation = None
-                matched_variations = []
                 
+                # First, find default value
+                for var in all_variations:
+                    if var.additional_premium is None or var.additional_premium == 0.0:
+                        default_variation = var
+                        break
+                
+                # Then, find recommended variation from LLM matches
                 for var in all_variations:
                     key = (var.plan_coverage_id, var.benefit_id)
                     matched_var = llm_matched_map.get(key)
@@ -1891,8 +2718,12 @@ async def get_plan_variations_by_benefit_pointers(
                 
                 # If no recommended variation found from LLM matches, use first matched variation
                 if not recommended_variation and llm_matched_map:
-                    # Fallback: use first matched variation
+                    # Fallback: use first matched variation (but only if it's an actual variation, not default)
                     for var in all_variations:
+                        # Skip default values
+                        if var.additional_premium is None or var.additional_premium == 0.0:
+                            continue
+                        
                         key = (var.plan_coverage_id, var.benefit_id)
                         if key in llm_matched_map:
                             recommended_variation = VariationBenefitResponse(
@@ -1910,9 +2741,19 @@ async def get_plan_variations_by_benefit_pointers(
                             )
                             break
                 
-                # Only include recommended variation in response
-                if recommended_variation:
-                    matched_variations = [recommended_variation]
+                # Include default value and recommended variation in response
+                # Logic:
+                # - If TOB matches default value: Only return default value with ai_recommended=False
+                # - If TOB doesn't match default value: Return default value (if exists) + recommended variation
+                matched_variations = []
+                
+                # Add default value if exists
+                if default_variation:
+                    matched_variations.append(default_variation)
+                
+                # Only add recommended variation if TOB does NOT match default value
+                if not tob_matches_default and recommended_variation:
+                    matched_variations.append(recommended_variation)
                 
                 meets_requirement = llm_result.get("meets_requirement", False)
                 comparison_reason = llm_result.get("reasoning", "") or "LLM comparison completed"

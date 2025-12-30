@@ -40,7 +40,8 @@ class TOBBenefitExtractionService:
         "Optical - Lenses",
         "Optical - Frames & Contact Lenses",
         "Optical - Co-Payment",
-        "Outpatient Physiotherapy"
+        "Outpatient Physiotherapy",
+        "Pre-existing and Chronic Conditions"
     ]
     
     def __init__(self):
@@ -87,7 +88,7 @@ class TOBBenefitExtractionService:
     
     def extract_text_from_pdf(self, file_path: str) -> str:
         """
-        Extract text from PDF file
+        Extract text from PDF file - automatically handles both text-based and image-based PDFs
         
         Args:
             file_path: Path to PDF file
@@ -95,6 +96,7 @@ class TOBBenefitExtractionService:
         Returns:
             Extracted text from all pages
         """
+        # Step 1: Try extracting text directly from PDF (for text-based PDFs)
         try:
             pdf_document = fitz.open(file_path)
             total_pages = len(pdf_document)
@@ -111,20 +113,331 @@ class TOBBenefitExtractionService:
             
             combined_text = "\n\n".join(full_text)
             
-            if not combined_text.strip():
-                raise ValueError("No text could be extracted from PDF. The PDF might be image-based.")
+            # If we got substantial text, return it (text-based PDF)
+            if combined_text.strip() and len(combined_text.strip()) > 100:
+                print(f"DEBUG: Successfully extracted {len(combined_text)} characters from text-based PDF")
+                return combined_text
             
-            return combined_text
+            # If no text or very little text, PDF is likely image-based
+            print(f"DEBUG: No text extracted from PDF (extracted {len(combined_text)} chars). PDF appears to be image-based. Using AWS Textract OCR...")
             
         except Exception as e:
-            raise ValueError(f"Failed to extract text from PDF: {str(e)}")
+            print(f"DEBUG: PyMuPDF text extraction failed: {str(e)}. PDF may be image-based. Trying AWS Textract OCR...")
+        
+        # Step 2: Use AWS Textract for image-based PDFs (OCR)
+        try:
+            from app.utils.aws_textract import TextractParser
+            import io
+            from PIL import Image
+            
+            textract_parser = TextractParser()
+            if not textract_parser.client:
+                raise ValueError("AWS Textract client not initialized. Check AWS credentials in environment variables.")
+            
+            print(f"DEBUG: Using AWS Textract to extract text from image-based PDF...")
+            
+            # Try analyze_document first (supports tables and forms)
+            textract_result = None
+            try:
+                textract_result = textract_parser.analyze_document(file_path)
+                print(f"DEBUG: AWS Textract analyze_document successful")
+            except Exception as analyze_error:
+                error_str = str(analyze_error)
+                print(f"DEBUG: AWS Textract analyze_document failed: {error_str}")
+                
+                # If analyze_document fails (unsupported format), try async API for multi-page PDFs
+                if "UnsupportedDocumentException" in error_str or "unsupported document format" in error_str.lower():
+                    print(f"DEBUG: PDF format not supported by analyze_document. Trying async StartDocumentTextDetection API for faster multi-page processing...")
+                    try:
+                        # Try async API first (much faster for multi-page PDFs - processes all pages in one job)
+                        textract_result = self._extract_text_using_async_api(file_path, textract_parser.client)
+                        print(f"DEBUG: Successfully used async API for faster extraction")
+                    except Exception as async_error:
+                        print(f"DEBUG: Async API failed: {str(async_error)}. Falling back to page-by-page image conversion...")
+                        # Fallback to image-based extraction (slower but more reliable)
+                        textract_result = self._extract_text_from_pdf_as_images(file_path, textract_parser.client)
+                else:
+                    # Re-raise other errors
+                    raise
+            
+            if not textract_result:
+                raise ValueError("Failed to extract text from PDF using AWS Textract")
+            
+            # Extract text from Textract result
+            extracted_text = textract_result.get("raw_text", "")
+            
+            if not extracted_text or not extracted_text.strip():
+                raise ValueError("AWS Textract extracted no text from PDF. The PDF may be corrupted or unreadable.")
+            
+            # Format text similar to PyMuPDF output (with page markers if available)
+            formatted_text = extracted_text
+            
+            # If tables were extracted, append them as structured text (helps with benefit extraction)
+            tables = textract_result.get("tables", [])
+            if tables:
+                print(f"DEBUG: Found {len(tables)} table(s) in PDF. Adding table data to extracted text...")
+                table_text = "\n\n--- TABLES EXTRACTED FROM PDF ---\n\n"
+                for i, table in enumerate(tables):
+                    table_text += f"--- Table {i + 1} ---\n"
+                    rows = table.get("rows", [])
+                    for row in rows:
+                        row_text = " | ".join([cell.get("text", "").strip() for cell in row if cell.get("text")])
+                        if row_text.strip():
+                            table_text += row_text + "\n"
+                    table_text += "\n"
+                formatted_text = formatted_text + "\n\n" + table_text
+            
+            # If forms were extracted, append them (key-value pairs)
+            forms = textract_result.get("forms", [])
+            if forms:
+                print(f"DEBUG: Found {len(forms)} form field(s) in PDF. Adding form data to extracted text...")
+                form_text = "\n\n--- FORM FIELDS EXTRACTED FROM PDF ---\n\n"
+                for form in forms:
+                    key = form.get("key", {}).get("text", "")
+                    value = form.get("value", {}).get("text", "")
+                    if key and value:
+                        form_text += f"{key}: {value}\n"
+                formatted_text = formatted_text + "\n\n" + form_text
+            
+            print(f"DEBUG: Successfully extracted {len(formatted_text)} characters from image-based PDF using AWS Textract OCR")
+            return formatted_text
+            
+        except ImportError:
+            raise ValueError(
+                "AWS Textract is required for image-based PDFs but could not be imported. "
+                "Please ensure boto3 is installed: pip install boto3"
+            )
+        except Exception as e:
+            error_msg = str(e)
+            if "AWS Textract client not initialized" in error_msg:
+                raise ValueError(
+                    "AWS Textract credentials not found. "
+                    "Please set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY in environment variables, "
+                    "or configure AWS credentials via AWS Secrets Manager."
+                )
+            raise ValueError(f"Failed to extract text from image-based PDF using AWS Textract: {error_msg}")
     
-    def extract_benefit_pointers(self, file_path: str) -> Dict[str, Any]:
+    def _extract_text_using_async_api(self, file_path: str, textract_client) -> Dict[str, Any]:
+        """
+        Use AWS Textract async StartDocumentTextDetection API for multi-page PDFs
+        This is much faster than converting pages to images - processes all pages in one job
+        
+        Args:
+            file_path: Path to PDF file
+            textract_client: AWS Textract client instance
+            
+        Returns:
+            Dictionary with raw_text extracted (similar to analyze_document format)
+        """
+        import time
+        
+        try:
+            # Read PDF file
+            with open(file_path, 'rb') as document:
+                file_bytes = document.read()
+            
+            # Check file size (async API supports up to 500MB)
+            file_size_mb = len(file_bytes) / (1024 * 1024)
+            if file_size_mb > 500:
+                raise ValueError(f"File size ({file_size_mb:.2f}MB) exceeds AWS Textract async limit of 500MB")
+            
+            print(f"DEBUG: Starting async Textract job for {file_size_mb:.2f}MB PDF...")
+            
+            # Start async text detection job
+            response = textract_client.start_document_text_detection(
+                Document={'Bytes': file_bytes}
+            )
+            
+            job_id = response['JobId']
+            print(f"DEBUG: Async job started with ID: {job_id}")
+            
+            # Poll for job completion
+            max_wait_time = 300  # 5 minutes max
+            poll_interval = 2  # Check every 2 seconds
+            start_time = time.time()
+            
+            while True:
+                if time.time() - start_time > max_wait_time:
+                    raise ValueError(f"Async job timed out after {max_wait_time} seconds")
+                
+                status_response = textract_client.get_document_text_detection(JobId=job_id)
+                status = status_response['JobStatus']
+                
+                if status == 'SUCCEEDED':
+                    print(f"DEBUG: Async job completed successfully")
+                    
+                    # Extract text from all pages
+                    all_text_blocks = []
+                    pages_processed = set()
+                    
+                    # Get first page results
+                    blocks = status_response.get('Blocks', [])
+                    for block in blocks:
+                        if block.get('BlockType') == 'LINE':
+                            text = block.get('Text', '').strip()
+                            if text:
+                                page_num = block.get('Page', 1)
+                                pages_processed.add(page_num)
+                                all_text_blocks.append((page_num, text))
+                    
+                    # Get remaining pages if any
+                    next_token = status_response.get('NextToken')
+                    while next_token:
+                        next_response = textract_client.get_document_text_detection(
+                            JobId=job_id,
+                            NextToken=next_token
+                        )
+                        blocks = next_response.get('Blocks', [])
+                        for block in blocks:
+                            if block.get('BlockType') == 'LINE':
+                                text = block.get('Text', '').strip()
+                                if text:
+                                    page_num = block.get('Page', 1)
+                                    pages_processed.add(page_num)
+                                    all_text_blocks.append((page_num, text))
+                        next_token = next_response.get('NextToken')
+                    
+                    # Group by page and format
+                    pages_dict = {}
+                    for page_num, text in all_text_blocks:
+                        if page_num not in pages_dict:
+                            pages_dict[page_num] = []
+                        pages_dict[page_num].append(text)
+                    
+                    # Format text with page markers
+                    formatted_pages = []
+                    for page_num in sorted(pages_dict.keys()):
+                        page_text = f"--- Page {page_num} ---\n" + "\n".join(pages_dict[page_num])
+                        formatted_pages.append(page_text)
+                    
+                    combined_text = "\n\n".join(formatted_pages)
+                    
+                    if not combined_text.strip():
+                        raise ValueError("No text could be extracted from PDF using async API")
+                    
+                    print(f"DEBUG: Successfully extracted {len(combined_text)} characters from {len(pages_processed)} page(s) using async API")
+                    
+                    return {
+                        "raw_text": combined_text,
+                        "tables": [],  # detect_document_text doesn't extract tables
+                        "forms": [],   # detect_document_text doesn't extract forms
+                        "queries": [],
+                        "blocks": []
+                    }
+                    
+                elif status == 'FAILED':
+                    error_message = status_response.get('StatusMessage', 'Unknown error')
+                    raise ValueError(f"Async job failed: {error_message}")
+                    
+                elif status in ['IN_PROGRESS', 'SUBMITTED']:
+                    time.sleep(poll_interval)
+                    continue
+                else:
+                    raise ValueError(f"Unexpected job status: {status}")
+                    
+        except Exception as e:
+            raise ValueError(f"Failed to extract text using async API: {str(e)}")
+    
+    def _extract_text_from_pdf_as_images(self, file_path: str, textract_client) -> Dict[str, Any]:
+        """
+        Convert PDF pages to images and extract text using Textract detect_document_text
+        This is a fallback when analyze_document fails due to unsupported PDF format
+        
+        Args:
+            file_path: Path to PDF file
+            textract_client: AWS Textract client instance
+            
+        Returns:
+            Dictionary with raw_text extracted from images (similar to analyze_document format)
+        """
+        try:
+            import fitz  # PyMuPDF
+            from PIL import Image
+            import io
+            import warnings
+            
+            # Suppress PIL decompression bomb warnings
+            warnings.filterwarnings('ignore', category=Image.DecompressionBombWarning)
+            
+            pdf_document = fitz.open(file_path)
+            total_pages = len(pdf_document)
+            
+            print(f"DEBUG: Converting {total_pages} PDF page(s) to images for OCR (using 200 DPI and parallel processing for speed)...")
+            
+            def process_page(page_num):
+                """Process a single page - can be run in parallel"""
+                try:
+                    page = pdf_document[page_num]
+                    
+                    # Use 200 DPI for faster conversion (still good quality for OCR)
+                    mat = fitz.Matrix(200/72, 200/72)
+                    pix = page.get_pixmap(matrix=mat)
+                    img_data = pix.tobytes("png")
+                    
+                    # Use Textract detect_document_text on the image
+                    response = textract_client.detect_document_text(
+                        Document={'Bytes': img_data}
+                    )
+                    
+                    # Extract text blocks
+                    blocks = response.get('Blocks', [])
+                    page_text_blocks = []
+                    
+                    for block in blocks:
+                        if block.get('BlockType') == 'LINE':
+                            text = block.get('Text', '').strip()
+                            if text:
+                                page_text_blocks.append(text)
+                    
+                    return page_num, page_text_blocks
+                except Exception as e:
+                    print(f"DEBUG: Error processing page {page_num + 1}: {str(e)}")
+                    return page_num, []
+            
+            # Process pages in parallel (up to 5 concurrent requests to avoid rate limits)
+            all_text_blocks = []
+            import concurrent.futures
+            
+            with concurrent.futures.ThreadPoolExecutor(max_workers=5) as executor:
+                futures = {executor.submit(process_page, page_num): page_num for page_num in range(total_pages)}
+                
+                for future in concurrent.futures.as_completed(futures):
+                    page_num, page_text_blocks = future.result()
+                    if page_text_blocks:
+                        page_text = f"--- Page {page_num + 1} ---\n" + "\n".join(page_text_blocks)
+                        all_text_blocks.append((page_num, page_text))
+                        print(f"DEBUG: Extracted {len(page_text_blocks)} text lines from page {page_num + 1} via OCR")
+            
+            pdf_document.close()
+            
+            # Sort by page number and combine
+            all_text_blocks.sort(key=lambda x: x[0])
+            combined_text = "\n\n".join([text for _, text in all_text_blocks])
+            
+            if not combined_text.strip():
+                raise ValueError("No text could be extracted from PDF pages using OCR")
+            
+            print(f"DEBUG: Successfully extracted {len(combined_text)} characters from {total_pages} page(s) using parallel image-based OCR")
+            
+            # Return in same format as analyze_document
+            return {
+                "raw_text": combined_text,
+                "tables": [],  # detect_document_text doesn't extract tables
+                "forms": [],   # detect_document_text doesn't extract forms
+                "queries": [],
+                "blocks": []
+            }
+            
+        except Exception as e:
+            raise ValueError(f"Failed to extract text from PDF pages as images: {str(e)}")
+    
+    def extract_benefit_pointers(self, file_path: str, insurer: Optional[str] = None) -> Dict[str, Any]:
         """
         Extract specific benefit pointers from TOB PDF using LLM
         
         Args:
             file_path: Path to TOB PDF file
+            insurer: Optional insurer name (e.g., "BUPA", "Bupa") - used to conditionally extract certain pointers
             
         Returns:
             Dictionary with extracted benefit pointers
@@ -136,7 +449,7 @@ class TOBBenefitExtractionService:
         text_sample = self._extract_benefits_section(pdf_text)
         
         # Use LLM to extract benefit pointers
-        llm_result = self._extract_with_llm(text_sample)
+        llm_result = self._extract_with_llm(text_sample, insurer=insurer)
         
         return llm_result
     
@@ -208,12 +521,13 @@ class TOBBenefitExtractionService:
         
         return beginning + "\n\n--- MIDDLE SECTION ---\n\n" + middle
     
-    def _extract_with_llm(self, text: str) -> Dict[str, Any]:
+    def _extract_with_llm(self, text: str, insurer: Optional[str] = None) -> Dict[str, Any]:
         """
         Use LLM to extract specific benefit pointers from TOB text
         
         Args:
             text: Extracted text from PDF
+            insurer: Optional insurer name (e.g., "BUPA", "Bupa") - used to conditionally extract certain pointers
             
         Returns:
             Dictionary with extracted benefit pointers
@@ -225,7 +539,7 @@ class TOBBenefitExtractionService:
             raise ValueError("LLM is not enabled. Set LLM_ENABLED=True in config.")
         
         # Build prompt for LLM
-        prompt = self._build_extraction_prompt(text)
+        prompt = self._build_extraction_prompt(text, insurer=insurer)
         
         try:
             if llm_provider == 'openai':
@@ -239,10 +553,18 @@ class TOBBenefitExtractionService:
         except Exception as e:
             raise ValueError(f"LLM extraction failed: {str(e)}")
     
-    def _build_extraction_prompt(self, text: str) -> str:
+    def _build_extraction_prompt(self, text: str, insurer: Optional[str] = None) -> str:
         """Build prompt for LLM to extract specific benefit pointers"""
         
-        pointers_list = "\n".join([f"{i+1}. {pointer}" for i, pointer in enumerate(self.BENEFIT_POINTERS)])
+        # Extract all benefit pointers (no filtering based on insurer)
+        pointers_to_extract = self.BENEFIT_POINTERS.copy()
+        
+        # "Pre-existing and Chronic Conditions" is only for Bupa
+        insurer_upper = insurer.upper() if insurer else ""
+        if insurer_upper != "BUPA":
+            pointers_to_extract = [p for p in pointers_to_extract if p != "Pre-existing and Chronic Conditions"]
+        
+        pointers_list = "\n".join([f"{i+1}. {pointer}" for i, pointer in enumerate(pointers_to_extract)])
         
         prompt = f"""You are an expert at extracting structured benefit information from health insurance Terms of Business (TOB) documents.
 
@@ -284,23 +606,73 @@ DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
    - Note: If different coverage for different services (e.g., "Elective: Worldwide Excluding USA & Canada, Emergency: Worldwide"), extract both
 
 4. DEDUCTIBLE / EXCESS ON CONSULTATION:
-   - Look for: "Deductible", "Excess", "Co-insurance", "Co-pay", "Out-of-pocket", "Deductible on Consultation", "Excess on Consultation", "Consultation Deductible", "Consultation Excess", "OPD Deductible", "Outpatient Deductible", "Consultation Deductible (For any services other than maternity & Dental)"
-   - Check: Consultation-specific deductibles, excess amounts, out-of-pocket limits
-   - Extract: The EXACT deductible/co-insurance amount or percentage with any maximums (e.g., "10% Coinsurance up to a maximum ceiling of AED 50")
+   - CRITICAL: This benefit pointer MUST be extracted from the "Out-patient treatment" section (or similar section title like "Outpatient treatment", "Out Patient Treatment", "Out-Patient Treatment"). This is the PRIMARY and PREFERRED source.
+   - STEP 1: Search for sections with titles like:
+     * "Out-patient treatment"
+     * "Outpatient treatment"
+     * "Out Patient Treatment"
+     * "Out-Patient Treatment"
+     * "Outpatient services"
+     * "Out-patient services"
+     * Any section that mentions outpatient treatment or outpatient services
+   - STEP 2: Within the Out-patient treatment section, look specifically for "Consultants' fees for consultations" (or similar phrases like "Consultant fees", "Consultation fees", "Consultants fees", "Consultant's fees", "Consultation charges")
+   - STEP 3: Extract ONLY the deductible/excess/co-insurance value associated with Consultants' fees for consultations:
+     * Extract ONLY: The deductible/excess amount or percentage with any maximums (e.g., "10% Coinsurance up to a maximum ceiling of AED 50", "20% co-insurance up to AED 50", "AED 50 deductible")
+     * DO NOT extract the section title or descriptive explanation text
+     * Focus on the specific value for Consultants' fees for consultations within the Out-patient treatment section
+   - STEP 4: ONLY if NO "Out-patient treatment" section exists or "Consultants' fees for consultations" is not found in that section, then fall back to searching for general consultation deductible terms: "Deductible", "Excess", "Co-insurance", "Co-pay", "Out-of-pocket", "Deductible on Consultation", "Excess on Consultation", "Consultation Deductible", "Consultation Excess", "OPD Deductible", "Outpatient Deductible", "Consultation Deductible (For any services other than maternity & Dental)"
+   - Extract: ONLY the deductible/excess/co-insurance value from Consultants' fees for consultations in the Out-patient treatment section (e.g., "10% Coinsurance up to a maximum ceiling of AED 50", "20% co-insurance up to AED 50"), OR if that section doesn't exist, extract the general consultation deductible/co-insurance amount or percentage with any maximums
 
 5. CO-PAYMENT ON OUT PATIENT:
-   - Look for: "Co-payment", "Co-pay", "Co-insurance", "Outpatient Co-pay", "OP Co-pay", "OPD Co-pay", "Outpatient Co-insurance", "Outpatient Cost Sharing", "OP Cost Share", "Outpatient Percentage", "OP Percentage", "Co-Payment on Out Patient", "Out-patient Co-Insurance / Deductibles"
-   - Check: Outpatient services, consultations, OPD services, clinic visits
-   - Extract: The EXACT co-payment percentage or amount with any conditions (e.g., "10% Coinsurance", "20% Co-Insurance (On top of applied deductible inside Network)")
+   - CRITICAL: This benefit pointer MUST be extracted from the "Pathology, X-rays, diagnostic tests and therapies" section (or similar section title). This is the PRIMARY and PREFERRED source.
+   - STEP 1: Search for sections with titles like:
+     * "Pathology, X-rays, diagnostic tests and therapies"
+     * "Pathology, X-rays and diagnostic tests"
+     * "Pathology, X-rays, diagnostic tests"
+     * Any section that mentions pathology, X-rays, radiology, or diagnostic tests together
+   - STEP 2: In the Pathology/X-rays/diagnostic tests section, extract ONLY the coverage status/value:
+     * Extract ONLY: "Paid in full", "Covered", "Nil", "NIL", or any co-payment percentage/amount (e.g., "10% Coinsurance", "20% Co-Insurance up to AED 50")
+     * DO NOT extract the section title or the descriptive explanation text
+     * The descriptive text (e.g., "We pay for: pathology, such as checking blood and urine samples...") is just explanation - ignore it
+   - STEP 3: ONLY if NO Pathology/X-rays/diagnostic tests section exists anywhere in the document, then fall back to searching for general outpatient co-payment terms: "Co-payment", "Co-pay", "Co-insurance", "Outpatient Co-pay", "OP Co-pay", "OPD Co-pay", "Outpatient Co-insurance", "Outpatient Cost Sharing", "OP Cost Share", "Outpatient Percentage", "OP Percentage", "Co-Payment on Out Patient", "Out-patient Co-Insurance / Deductibles"
+   - Extract: ONLY the coverage status/value from the Pathology/X-rays/diagnostic tests section (e.g., "Paid in full", "Covered", "Nil", "10% Coinsurance", "20% Co-Insurance up to AED 50"), OR if that section doesn't exist, extract the general outpatient co-payment percentage or amount with any conditions (e.g., "10% Coinsurance", "20% Co-Insurance (On top of applied deductible inside Network)")
 
 6. CO-PAYMENT ON PHARMACY:
-   - Look for: "Pharmacy Co-pay", "Drug Co-pay", "Medication Co-pay", "Pharmacy Co-insurance", "Prescription Co-pay", "Pharmaceutical Co-pay", "Medicine Co-pay", "Drug Co-insurance", "Pharmacy Cost Share", "Pharmaceuticals Co-Insurance", "Co-Payment on Pharmacy"
-   - Check: Pharmacy benefits, drug coverage, medication costs, prescription drugs
-   - Extract: The EXACT co-payment percentage or amount (e.g., "Nil Co-insurance", "20% Co-Insurance")
+   - CRITICAL: This benefit pointer MUST be extracted from the "Out-patient treatment" section (or similar section title like "Outpatient treatment", "Out Patient Treatment", "Out-Patient Treatment"). This is the PRIMARY and PREFERRED source.
+   - STEP 1: Search for sections with titles like:
+     * "Out-patient treatment"
+     * "Outpatient treatment"
+     * "Out Patient Treatment"
+     * "Out-Patient Treatment"
+     * "Outpatient services"
+     * "Out-patient services"
+     * Any section that mentions outpatient treatment or outpatient services
+   - STEP 2: Within the Out-patient treatment section, look specifically for pharmacy/pharmaceutical/medicine-related items (e.g., "Prescribed medicines", "Pharmacy", "Pharmaceuticals", "Prescription drugs", "Medicines", "Drugs")
+   - STEP 3: Extract the co-payment value associated with pharmacy/pharmaceutical/medicine items:
+     * If the value is "Paid in full" or "Covered" or "Nil" or "NIL" → Extract as "Nil" (meaning no co-payment)
+     * If there is a co-payment mentioned (e.g., "20% Co-insurance", "10% Co-pay"), extract the EXACT co-payment percentage or amount
+     * DO NOT extract the section title or descriptive explanation text
+     * Focus on the specific co-payment value for pharmacy/pharmaceutical/medicine items within the Out-patient treatment section
+   - STEP 4: ONLY if NO "Out-patient treatment" section exists or pharmacy/pharmaceutical/medicine co-payment is not found in that section, then fall back to searching for general pharmacy co-payment terms: "Pharmacy Co-pay", "Drug Co-pay", "Medication Co-pay", "Pharmacy Co-insurance", "Prescription Co-pay", "Pharmaceutical Co-pay", "Medicine Co-pay", "Drug Co-insurance", "Pharmacy Cost Share", "Pharmaceuticals Co-Insurance", "Co-Payment on Pharmacy"
+   - Extract: ONLY the co-payment value from pharmacy/pharmaceutical/medicine items in the Out-patient treatment section. If "Paid in full" or "Covered" or "Nil" → return "Nil". Otherwise, extract the EXACT co-payment percentage or amount (e.g., "20% Co-Insurance", "10% Co-pay"), OR if that section doesn't exist, extract the general pharmacy co-payment percentage or amount
 
 7. PHARMACEUTICALS/DRUGS SUBLIMIT:
-   - Look for: "Drug Sublimit", "Pharmaceutical Sublimit", "Medicine Limit", "Drug Limit", "Pharmacy Limit", "Prescription Limit", "Medication Sublimit", "Pharmaceutical Limit", "Drug Coverage Limit", "Medicine Coverage Limit"
-   - Check: Specific limits for drugs, medications, pharmaceuticals, prescriptions
+   - CRITICAL: This benefit pointer MUST be extracted from the "Out-patient treatment" section (or similar section title like "Outpatient treatment", "Out Patient Treatment", "Out-Patient Treatment"). This is the PRIMARY and PREFERRED source.
+   - STEP 1: Search for sections with titles like:
+     * "Out-patient treatment"
+     * "Outpatient treatment"
+     * "Out Patient Treatment"
+     * "Out-Patient Treatment"
+     * "Outpatient services"
+     * "Out-patient services"
+     * Any section that mentions outpatient treatment or outpatient services
+   - STEP 2: Within the Out-patient treatment section, look specifically for "Prescribed medicines" (or similar phrases like "Prescribed medications", "Prescription medicines", "Prescription medications", "Pharmaceuticals", "Drugs", "Medicines")
+   - STEP 3: Extract ONLY the sublimit/limit value associated with Prescribed medicines:
+     * Extract ONLY: The limit amount with currency (e.g., "AED 73,450", "AED 50,000 per year", "AED 100,000 membership year")
+     * DO NOT extract the section title or descriptive explanation text
+     * Focus on the specific limit/sublimit value for Prescribed medicines within the Out-patient treatment section
+   - STEP 4: ONLY if NO "Out-patient treatment" section exists or "Prescribed medicines" limit is not found in that section, then fall back to searching for general pharmaceutical sublimit terms: "Drug Sublimit", "Pharmaceutical Sublimit", "Medicine Limit", "Drug Limit", "Pharmacy Limit", "Prescription Limit", "Medication Sublimit", "Pharmaceutical Limit", "Drug Coverage Limit", "Medicine Coverage Limit"
+   - Extract: ONLY the sublimit/limit value from Prescribed medicines in the Out-patient treatment section (e.g., "AED 73,450", "AED 50,000 per year"), OR if that section doesn't exist, extract the general pharmaceutical/drug sublimit amount with currency
 
 8. HOSPITAL ACCOMMODATION:
    - Look for: "Hospital Accommodation", "Room Type", "Accommodation", "Room Category", "Hospital Room", "Inpatient Room", "Room Charges", "Accommodation Charges", "Room and Board", "Private Room", "Semi-Private Room", "Standard Room", "Suite", "Accommodation (Upgrading up on patient request or in case of nonavailability of covered Room Type is at the expenses of insured member)", "In-patient cash benefit if Free of Charge treatment is taken free of charge at a Govt. Facility in UAE"
@@ -323,10 +695,19 @@ DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
 12. DENTAL:
     - Look for: "Dental", "Dental Care", "Dental Services", "Dental Treatment", "Dental Benefits", "Oral Care", "Dental Coverage", "Dentistry", "Dental Procedures", "Dental Services Limit"
     - Check: General dental benefits, dental coverage limits, dental services included
+    - IMPORTANT: Extract BOTH the limit/coverage amount AND the coverage percentage if mentioned. For example:
+      * If TOB shows: "Maximum Annual limit of AED 3,500 Per Person" and "80% covered" → Extract as: "Maximum Annual limit of AED 3,500 Per Person, 80% covered"
+      * Include both the limit and the coverage percentage in this field
+      * The coverage percentage (e.g., "80% covered") indicates how much is covered by insurance
 
 13. DENTAL - CO-PAYMENT:
-    - Look for: "Dental Co-pay", "Dental Co-insurance", "Dental Cost Share", "Dental Co-payment", "Dental Cost Sharing"
+    - Look for: "Dental Co-pay", "Dental Co-insurance", "Dental Cost Share", "Dental Co-payment", "Dental Cost Sharing", or percentage coverage statements like "X% covered" (where X% covered means (100-X)% co-payment)
     - Check: Co-payment for dental services
+    - IMPORTANT: If the TOB says "X% covered" (e.g., "80% covered"), this means the user pays (100-X)% as co-payment. Extract the USER'S co-payment percentage, not the coverage percentage. For example:
+      * "80% covered" → Extract as "20%" or "20% co-payment" (user pays 20%)
+      * "100% covered" → Extract as "Nil" or "0%" (user pays nothing)
+      * "70% covered" → Extract as "30%" or "30% co-payment" (user pays 30%)
+    - If explicit co-payment is mentioned (e.g., "20% co-payment", "10% co-insurance"), extract that value directly
 
 14. DENTAL - MAJOR:
     - Look for: "Major Dental", "Major Dental Procedures", "Complex Dental", "Dental Surgery", "Major Dental Treatment", "Advanced Dental", "Dental Operations", "Major Dental Work"
@@ -335,10 +716,19 @@ DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
 15. ALTERNATIVE MEDICINE:
     - Look for: "Alternative Medicine", "Complementary Medicine", "Traditional Medicine", "Ayurveda", "Homeopathy", "Acupuncture", "Chiropractic", "Naturopathy", "Herbal Medicine", "Alternative Therapy", "Complementary Therapy", "Traditional Therapy"
     - Check: All forms of alternative/complementary medicine coverage
+    - IMPORTANT: Extract BOTH the limit/sublimit amount AND the coverage percentage if mentioned. Also include any inclusion details. For example:
+      * If TOB shows: "(including sessions/consultations up to AED 2,500 Per Person Per Policy Year)" and "100% covered" → Extract as: "Including sessions/consultations up to AED 2,500 Per Person Per Policy Year, 100% covered"
+      * Include the limit, any inclusion details (e.g., "including sessions/consultations"), and the coverage percentage in this field
+      * The coverage percentage (e.g., "100% covered") indicates how much is covered by insurance
 
 16. ALTERNATIVE MEDICINE - CO-PAYMENT:
-    - Look for: "Alternative Medicine Co-pay", "Complementary Medicine Co-pay", "Alternative Therapy Co-pay", "Traditional Medicine Co-pay"
+    - Look for: "Alternative Medicine Co-pay", "Complementary Medicine Co-pay", "Alternative Therapy Co-pay", "Traditional Medicine Co-pay", or percentage coverage statements like "X% covered" (where X% covered means (100-X)% co-payment)
     - Check: Co-payment for alternative medicine services
+    - IMPORTANT: If the TOB says "X% covered" (e.g., "100% covered"), this means the user pays (100-X)% as co-payment. Extract the USER'S co-payment percentage, not the coverage percentage. For example:
+      * "100% covered" → Extract as "Nil" or "0%" (user pays nothing)
+      * "80% covered" → Extract as "20%" or "20% co-payment" (user pays 20%)
+      * "70% covered" → Extract as "30%" or "30% co-payment" (user pays 30%)
+    - If explicit co-payment is mentioned (e.g., "20% co-payment", "10% co-insurance"), extract that value directly
 
 17. MATERNITY LIMIT:
     - Look for: "Maternity Limit", "Maternity Coverage", "Maternity Benefit", "Maternity Maximum", "Pregnancy Coverage", "Maternity Services Limit", "Maternity Care Limit", "Maternity Benefit Limit", "Prenatal Coverage", "Maternity Services", "Minimum Maternity Benefit"
@@ -356,17 +746,28 @@ DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
     - Extract: The EXACT co-payment percentage or amount (e.g., "10%", "20% Co-Insurance over and above standard deductibles")
 
 20. PSYCHIATRY:
-    - Look for: "Psychiatry", "Psychiatric Services", "Mental Health", "Mental Health Services", "Psychiatric Treatment", "Psychiatric Care", "Mental Health Care", "Psychiatric Consultation", "Mental Health Treatment", "Psychiatric Therapy", "Behavioral Health", "Psychiatric Treatment (Out-Patient)", "Psychiatric Treatment (In-Patient)", "Psychological Counselling"
+    - Look for: "Psychiatry", "Psychiatric Services", "Mental Health", "Mental Health Services", "Psychiatric Treatment", "Psychiatric Care", "Mental Health Care", "Psychiatric Consultation", "Mental Health Treatment", "Psychiatric Therapy", "Behavioral Health", "Psychiatric Treatment (Out-Patient)", "Psychiatric Treatment (In-Patient)", "Psychological Counselling", "Psychiatry and Mental Health"
     - Check: Psychiatry benefits, mental health coverage, psychiatric services limits
-    - Extract: The EXACT limits and coverage details (e.g., "Covered (upto max AED 5,000/-)", "20 days PMPY (following admission)")
+    - IMPORTANT: Extract BOTH the limit/maximum amount AND the coverage percentage if mentioned. Also include any inclusion details. For example:
+      * If TOB shows: "(Including Mental Health counselling)", "(Maximum Limit Per Person Per Year of AED 10,000)", and "100% covered" or "80% covered" → Extract as: "Including Mental Health counselling, Maximum Limit Per Person Per Year of AED 10,000, 100% covered" (or "80% covered" if that's what's shown)
+      * If multiple coverage percentages are shown (e.g., "100% covered" and "80% covered"), extract the primary one or the one that appears first/main
+      * Include the limit, any inclusion details (e.g., "Including Mental Health counselling"), and the coverage percentage in this field
+      * The coverage percentage (e.g., "100% covered", "80% covered") indicates how much is covered by insurance
 
 21. PSYCHIATRY - CO-PAYMENT:
-    - Look for: "Psychiatry Co-pay", "Mental Health Co-pay", "Psychiatric Co-pay", "Psychiatry Co-insurance", "Mental Health Co-insurance", "Psychiatric Cost Share"
+    - Look for: "Psychiatry Co-pay", "Mental Health Co-pay", "Psychiatric Co-pay", "Psychiatry Co-insurance", "Mental Health Co-insurance", "Psychiatric Cost Share", or percentage coverage statements like "X% covered" (where X% covered means (100-X)% co-payment)
     - Check: Co-payment for psychiatry/mental health services
+    - IMPORTANT: If the TOB says "X% covered" (e.g., "100% covered", "80% covered"), this means the user pays (100-X)% as co-payment. Extract the USER'S co-payment percentage, not the coverage percentage. For example:
+      * "100% covered" → Extract as "Nil" or "0%" (user pays nothing)
+      * "80% covered" → Extract as "20%" or "20% co-payment" (user pays 20%)
+      * "70% covered" → Extract as "30%" or "30% co-payment" (user pays 30%)
+    - If multiple coverage percentages are shown, use the primary one or the one that appears first/main to calculate co-payment
+    - If explicit co-payment is mentioned (e.g., "20% co-payment", "10% co-insurance"), extract that value directly
 
 22. OPTICAL:
     - Look for: "Optical", "Vision Care", "Eye Care", "Optical Services", "Vision Services", "Eye Services", "Optical Benefits", "Vision Benefits", "Eye Care Benefits", "Optical Coverage", "Vision Coverage"
     - Check: General optical/vision care benefits
+    - IMPORTANT: If Optical benefit is NOT found in the TOB document, return "Not Covered" (NOT null). Only return null if explicitly stated as "not covered" or "excluded" in the document.
 
 23. OPTICAL - LENSES:
     - Look for: "Lenses", "Eyeglass Lenses", "Prescription Lenses", "Optical Lenses", "Vision Lenses", "Corrective Lenses", "Lens Coverage", "Lens Benefits"
@@ -381,9 +782,29 @@ DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
     - Check: Co-payment for optical services
 
 26. OUTPATIENT PHYSIOTHERAPY:
-    - Look for: "Physiotherapy", "Physical Therapy", "Physiotherapy OP", "Outpatient Physiotherapy", "OP Physiotherapy", "Physical Therapy OP", "Outpatient Physical Therapy", "Physio OP", "Rehabilitation OP", "Physiotherapy Sessions", "Physical Therapy Sessions", "Outpatient Physiotherapy", "Physio, Chemo, and Radio Therapy"
-    - Check: Outpatient physiotherapy benefits, number of sessions, coverage limits
-    - Extract: The EXACT limit and coverage details (e.g., "Covered up to a maximum of 15 sessions per year", "Covered")
+   - Look for: "Physiotherapy", "Physical Therapy", "Physiotherapy OP", "Outpatient Physiotherapy", "OP Physiotherapy", "Physical Therapy OP", "Outpatient Physical Therapy", "Physio OP", "Rehabilitation OP", "Physiotherapy Sessions", "Physical Therapy Sessions", "Outpatient Physiotherapy", "Physio, Chemo, and Radio Therapy"
+   - Check: Outpatient physiotherapy benefits, number of sessions, coverage limits
+   - Extract: The EXACT limit and coverage details (e.g., "Covered up to a maximum of 15 sessions per year", "Covered")
+
+27. PRE-EXISTING AND CHRONIC CONDITIONS:
+   - Look for: "Pre-existing conditions", "Pre-existing", "Chronic conditions", "Chronic", "Pre-existing and Chronic Conditions", "Pre-existing condition", "Chronic condition", "Pre-existing medical condition", "Chronic medical condition", "Pre-existing illness", "Chronic illness", "Pre-existing disease", "Chronic disease"
+   - CRITICAL: This information can appear in MULTIPLE formats and locations. You MUST search thoroughly in ALL of the following:
+     * TABLES: Check all benefit tables, coverage tables, and summary tables - this may appear as a row or column in a table
+     * PARAGRAPHS: Search paragraphs below the main benefits table, in additional benefits sections, or in coverage descriptions
+     * EXCLUSIONS SECTION: Check "What is not covered", "Exclusions", "Limitations" sections - if pre-existing conditions are NOT excluded, that means they ARE covered
+     * ADDITIONAL BENEFITS: Look in "Additional benefits", "Additional coverage", "Special conditions" sections
+     * COVERAGE DETAILS: Check detailed coverage sections, policy terms, and benefit descriptions
+     * FOOTNOTES: Review footnotes and annotations that may reference pre-existing conditions
+   - IMPORTANT SEARCH STRATEGY:
+     * First, search in TABLES - many TOBs include this in the main benefits table
+     * Then search in PARAGRAPH format - some TOBs have this in paragraph sections (like BUPA)
+     * Also check EXCLUSIONS - if pre-existing conditions are NOT listed as excluded, extract that they ARE covered
+     * Look for both positive statements (e.g., "covered", "included") and negative statements (e.g., "not excluded", "no exclusions for")
+   - Extract: The EXACT description of coverage for pre-existing and chronic conditions, including any limits, conditions, or restrictions. Examples:
+     * If in table: Extract the exact text from the table cell
+     * If in paragraph: Extract the complete paragraph or relevant sentences
+     * If not excluded: Extract as "Covered" or "Fully Covered" if explicitly stated, or extract the exact wording
+     * Common formats: "Any treatment for a pre-existing condition... is covered", "Pre-existing conditions are covered as part of normal benefits", "Covered up to the benefit limit", etc.
 
 SEARCH STRATEGY:
 - Read through ALL sections: Benefits Summary, Detailed Benefits, Coverage Details, Exclusions, Limitations, etc.
@@ -420,11 +841,12 @@ Return your analysis in JSON format with the following structure:
     "maternity_co_pay_ip": "value or null",
     "psychiatry": "value or null",
     "psychiatry_co_payment": "value or null",
-    "optical": "value or null",
+    "optical": "value or \"Not Covered\" (use \"Not Covered\" if not found in TOB, not null)",
     "optical_lenses": "value or null",
     "optical_frames_contact_lenses": "value or null",
     "optical_co_payment": "value or null",
-    "outpatient_physiotherapy": "value or null"
+    "outpatient_physiotherapy": "value or null",
+    "pre_existing_and_chronic_conditions": "value or null"
 }}
 
 CRITICAL REMINDER:
@@ -497,9 +919,193 @@ EXAMPLES OF GOOD EXTRACTIONS:
         except Exception as e:
             raise ValueError(f"Anthropic API call failed: {str(e)}")
     
+    def _prioritize_currency_value(self, text: str) -> str:
+        """
+        Extract and prioritize currency values from text
+        Priority: AED > USD > Any other currency
+        Preserves ALL other text - only removes non-priority currency values and their amounts
+        
+        Args:
+            text: Text containing currency values (e.g., "20% Co-insurance up to USD 50 (AED 50) for consultations")
+            
+        Returns:
+            Text with non-priority currencies removed, preserving all other information
+        """
+        if not text or not isinstance(text, str):
+            return text
+        
+        # Currency codes in priority order
+        currency_priority = ['AED', 'USD']
+        
+        # Pattern to match currency codes and amounts
+        # Matches: "AED 3,672,500", "USD 1,000,000", "GBP 750,000", etc.
+        currency_pattern = r'\b([A-Z]{3})\s*([\d,]+(?:\.\d+)?)'
+        
+        # Find all currency matches with their positions
+        matches = []
+        for match in re.finditer(currency_pattern, text):
+            currency_code = match.group(1)
+            amount = match.group(2)
+            matches.append((currency_code, amount, match.start(), match.end()))
+        
+        if not matches:
+            # No currency found, return original text
+            return text
+        
+        # Find the highest priority currency
+        selected_currency = None
+        selected_index = len(currency_priority)  # Default to lowest priority
+        
+        for currency_code, amount, start_pos, end_pos in matches:
+            # Check if this currency is in our priority list
+            if currency_code in currency_priority:
+                priority_index = currency_priority.index(currency_code)
+                if priority_index < selected_index:
+                    selected_index = priority_index
+                    selected_currency = currency_code
+            elif selected_index == len(currency_priority):
+                # No priority currency found yet, use this one
+                selected_currency = currency_code
+        
+        if not selected_currency:
+            # No valid currency found, return original text
+            return text
+        
+        # Build result by removing non-priority currencies while preserving everything else
+        result_parts = []
+        last_end = 0
+        
+        for i, (currency_code, amount, start_pos, end_pos) in enumerate(matches):
+            # Add text before this currency match
+            if start_pos > last_end:
+                before_text = text[last_end:start_pos]
+                result_parts.append(before_text)
+            
+            # Only keep the selected priority currency
+            if currency_code == selected_currency:
+                result_parts.append(text[start_pos:end_pos])
+            # Skip non-priority currencies (don't add them to result)
+            
+            last_end = end_pos
+        
+        # Add remaining text after last currency
+        if last_end < len(text):
+            result_parts.append(text[last_end:])
+        
+        # Combine parts
+        result = ''.join(result_parts)
+        
+        # Clean up artifacts from removed currencies:
+        # Remove empty parentheses: "()" or "( )" or "(, )"
+        result = re.sub(r'\(\s*[,;:\s]*\)', '', result)
+        
+        # Remove commas/spaces that are now standalone after currency removal
+        # Pattern: ", " or ", " followed by nothing or punctuation
+        result = re.sub(r',\s*,', ',', result)  # ", ," -> ","
+        result = re.sub(r'\(\s*,', '(', result)  # "(, " -> "("
+        result = re.sub(r',\s*\)', ')', result)  # ", )" -> ")"
+        
+        # Remove commas that are now at start/end of text segments
+        # But be careful - don't remove commas that are part of normal text
+        # Only remove if they're clearly artifacts (e.g., ", " at start, or " ," before punctuation)
+        result = re.sub(r'^,\s+', '', result)  # Remove leading comma
+        result = re.sub(r',\s*$', '', result)  # Remove trailing comma
+        result = re.sub(r'\s+,\s*', ' ', result)  # Remove space-comma-space (artifact)
+        result = re.sub(r',\s+([,;:])', r'\1', result)  # Remove comma before punctuation
+        
+        # Clean up multiple spaces
+        result = re.sub(r'\s+', ' ', result)
+        
+        # Clean up punctuation spacing
+        result = re.sub(r'\s*:\s*', ': ', result)  # " : " -> ": "
+        result = re.sub(r'\s*;\s*', '; ', result)  # " ; " -> "; "
+        
+        # Final cleanup: remove any remaining standalone commas or spaces
+        result = re.sub(r'^\s*,\s*|\s*,\s*$', '', result)  # Remove leading/trailing comma+space
+        
+        return result.strip()
+    
+    def _simplify_pre_existing_conditions(self, text: Optional[str]) -> Optional[str]:
+        """
+        Simplify pre-existing and chronic conditions text to a short summary.
+        
+        Args:
+            text: Full text describing pre-existing conditions coverage
+            
+        Returns:
+            Simplified text: "Covered", "Fully Covered", "Not Covered", or original text if unclear
+        """
+        if not text or not isinstance(text, str):
+            return text
+        
+        text_lower = text.lower().strip()
+        
+        # Check for explicit exclusions
+        exclusion_keywords = [
+            "not covered",
+            "excluded",
+            "not included",
+            "not eligible",
+            "exclusion",
+            "does not cover",
+            "will not cover",
+            "no coverage",
+            "not eligible for coverage"
+        ]
+        
+        for keyword in exclusion_keywords:
+            if keyword in text_lower:
+                return "Not Covered"
+        
+        # Check for coverage indicators
+        coverage_keywords = [
+            "covered",
+            "included",
+            "eligible",
+            "part of normal benefits",
+            "same as any general condition",
+            "same as any general sickness",
+            "covered as part of",
+            "will be covered",
+            "is covered",
+            "are covered",
+            "subject to",
+            "up to the benefit limit",
+            "within the benefit limit"
+        ]
+        
+        # Check if text indicates coverage
+        has_coverage_indicator = any(keyword in text_lower for keyword in coverage_keywords)
+        
+        if has_coverage_indicator:
+            # Check for "fully covered" or similar phrases indicating full coverage
+            full_coverage_keywords = [
+                "fully covered",
+                "covered in full",
+                "paid in full",
+                "no restrictions",
+                "no limitations",
+                "same as any general",
+                "part of normal benefits",
+                "covered as part of normal benefits"
+            ]
+            
+            if any(keyword in text_lower for keyword in full_coverage_keywords):
+                return "Fully Covered"
+            else:
+                return "Covered"
+        
+        # If unclear, return original text (or default to "Covered" if text exists)
+        # Default to "Covered" if text exists but doesn't match exclusion patterns
+        if text.strip():
+            return "Covered"
+        
+        return text
+    
     def _convert_to_string(self, value: Any) -> Optional[str]:
         """
         Convert value to string format, handling dictionaries and lists
+        Also prioritizes currency values (AED > USD > Any other)
         
         Args:
             value: Value to convert
@@ -515,20 +1121,26 @@ EXAMPLES OF GOOD EXTRACTIONS:
             parts = []
             for k, v in value.items():
                 parts.append(f"{k}: {v}")
-            return "; ".join(parts)
+            result = "; ".join(parts)
+            # Apply currency prioritization
+            return self._prioritize_currency_value(result)
         
         if isinstance(value, list):
             # Convert list to comma-separated string
-            return ", ".join(str(item) for item in value)
+            result = ", ".join(str(item) for item in value)
+            # Apply currency prioritization
+            return self._prioritize_currency_value(result)
         
         if isinstance(value, (int, float)):
             return str(value)
         
         if isinstance(value, str):
-            return value
+            # Apply currency prioritization to string values
+            return self._prioritize_currency_value(value)
         
         # Fallback: convert to string
-        return str(value)
+        result = str(value)
+        return self._prioritize_currency_value(result)
     
     def _normalize_result(self, result: Dict[str, Any]) -> Dict[str, Any]:
         """
@@ -567,13 +1179,99 @@ EXAMPLES OF GOOD EXTRACTIONS:
             "optical_lenses": self._convert_to_string(result.get("optical_lenses")),
             "optical_frames_contact_lenses": self._convert_to_string(result.get("optical_frames_contact_lenses")),
             "optical_co_payment": self._convert_to_string(result.get("optical_co_payment")),
-            "outpatient_physiotherapy": self._convert_to_string(result.get("outpatient_physiotherapy"))
+            "outpatient_physiotherapy": self._convert_to_string(result.get("outpatient_physiotherapy")),
+            "pre_existing_and_chronic_conditions": self._convert_to_string(result.get("pre_existing_and_chronic_conditions"))
         }
         
-        # Convert empty strings to None
+        # Simplify pre-existing and chronic conditions text
+        if normalized.get("pre_existing_and_chronic_conditions"):
+            normalized["pre_existing_and_chronic_conditions"] = self._simplify_pre_existing_conditions(
+                normalized["pre_existing_and_chronic_conditions"]
+            )
+        
+        # Normalize Co-Payment on Pharmacy: "Paid in full", "Covered", "Nil", "NIL" should be converted to "Nil"
+        if normalized.get("co_payment_on_pharmacy"):
+            pharmacy_co_pay = normalized["co_payment_on_pharmacy"]
+            if isinstance(pharmacy_co_pay, str):
+                pharmacy_co_pay_lower = pharmacy_co_pay.lower().strip()
+                # If it says "Paid in full" or "Covered" or "Nil", it means no co-payment
+                if pharmacy_co_pay_lower in ["paid in full", "covered", "nil", "nil co-insurance", "nil co-pay", "nil co-payment", "no co-payment", "no co-pay"]:
+                    normalized["co_payment_on_pharmacy"] = "Nil"
+        
+        # Normalize Dental - Co-Payment: Convert "X% covered" to co-payment percentage (user's share)
+        if normalized.get("dental_co_payment"):
+            dental_co_pay = normalized["dental_co_payment"]
+            if isinstance(dental_co_pay, str):
+                dental_co_pay_lower = dental_co_pay.lower().strip()
+                
+                # Check if it's in "X% covered" format
+                covered_match = re.search(r'(\d+)%\s*covered', dental_co_pay_lower)
+                if covered_match:
+                    coverage_percent = int(covered_match.group(1))
+                    co_payment_percent = 100 - coverage_percent
+                    if co_payment_percent == 0:
+                        normalized["dental_co_payment"] = "Nil"
+                    else:
+                        normalized["dental_co_payment"] = f"{co_payment_percent}%"
+                # If it says "100% covered", "Paid in full", "Covered", "Nil", it means no co-payment
+                elif dental_co_pay_lower in ["100% covered", "paid in full", "covered", "nil", "nil co-insurance", "nil co-pay", "nil co-payment", "no co-payment", "no co-pay", "0%"]:
+                    normalized["dental_co_payment"] = "Nil"
+        
+        # Normalize Alternative Medicine - Co-Payment: Convert "X% covered" to co-payment percentage (user's share)
+        if normalized.get("alternative_medicine_co_payment"):
+            alt_med_co_pay = normalized["alternative_medicine_co_payment"]
+            if isinstance(alt_med_co_pay, str):
+                alt_med_co_pay_lower = alt_med_co_pay.lower().strip()
+                
+                # Check if it's in "X% covered" format
+                covered_match = re.search(r'(\d+)%\s*covered', alt_med_co_pay_lower)
+                if covered_match:
+                    coverage_percent = int(covered_match.group(1))
+                    co_payment_percent = 100 - coverage_percent
+                    if co_payment_percent == 0:
+                        normalized["alternative_medicine_co_payment"] = "Nil"
+                    else:
+                        normalized["alternative_medicine_co_payment"] = f"{co_payment_percent}%"
+                # If it says "100% covered", "Paid in full", "Covered", "Nil", it means no co-payment
+                elif alt_med_co_pay_lower in ["100% covered", "paid in full", "covered", "nil", "nil co-insurance", "nil co-pay", "nil co-payment", "no co-payment", "no co-pay", "0%"]:
+                    normalized["alternative_medicine_co_payment"] = "Nil"
+        
+        # Normalize Psychiatry - Co-Payment: Convert "X% covered" to co-payment percentage (user's share)
+        if normalized.get("psychiatry_co_payment"):
+            psychiatry_co_pay = normalized["psychiatry_co_payment"]
+            if isinstance(psychiatry_co_pay, str):
+                psychiatry_co_pay_lower = psychiatry_co_pay.lower().strip()
+                
+                # Check if it's in "X% covered" format
+                covered_match = re.search(r'(\d+)%\s*covered', psychiatry_co_pay_lower)
+                if covered_match:
+                    coverage_percent = int(covered_match.group(1))
+                    co_payment_percent = 100 - coverage_percent
+                    if co_payment_percent == 0:
+                        normalized["psychiatry_co_payment"] = "Nil"
+                    else:
+                        normalized["psychiatry_co_payment"] = f"{co_payment_percent}%"
+                # If it says "100% covered", "Paid in full", "Covered", "Nil", it means no co-payment
+                elif psychiatry_co_pay_lower in ["100% covered", "paid in full", "covered", "nil", "nil co-insurance", "nil co-pay", "nil co-payment", "no co-payment", "no co-pay", "0%"]:
+                    normalized["psychiatry_co_payment"] = "Nil"
+        
+        # Note: Dental field should contain both the limit and coverage percentage (e.g., "Maximum Annual limit of AED 3,500 Per Person, 80% covered")
+        # The Dental - Co-Payment field will contain the user's co-payment percentage (e.g., "20%")
+        # No cleanup needed - we want to keep the coverage percentage in the Dental field
+        
+        # Convert empty strings to None (except for "optical" which should be "Not Covered" when not found)
         for key, value in normalized.items():
             if value == "" or value == "null" or value == "N/A" or value == "n/a":
-                normalized[key] = None
+                if key == "optical":
+                    # For Optical, return "Not Covered" when not found instead of None
+                    normalized[key] = "Not Covered"
+                else:
+                    normalized[key] = None
+        
+        # Special handling for Optical: if it's None (from LLM returning null), set to "Not Covered"
+        # But preserve existing values if LLM found something (even if it's "Not Covered" or "not covered")
+        if normalized.get("optical") is None:
+            normalized["optical"] = "Not Covered"
         
         return normalized
 

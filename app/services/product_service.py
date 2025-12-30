@@ -52,6 +52,15 @@ class ProductService:
         ).first()
     
     @staticmethod
+    def get_product_by_folder_name_and_network(db: Session, folder_name: str, network_id: int) -> Optional[HealthInsuranceProduct]:
+        """Get product by FolderName and Network ID (case-insensitive folder name)"""
+        return db.query(HealthInsuranceProduct).filter(
+            HealthInsuranceProduct.FolderName.ilike(folder_name),
+            HealthInsuranceProduct.HealthInsurancePlanNetworkID == network_id,
+            HealthInsuranceProduct.IsArchived == False
+        ).first()
+    
+    @staticmethod
     def get_all_plans(
         db: Session,
         product_id: Optional[int] = None,
