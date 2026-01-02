@@ -3458,7 +3458,8 @@ async def _batch_get_plan_recommendations(
                 local_network=req['local_network'],
                 location=req['location'],
                 product_name=req['product_name'],
-                sql_server_db=sql_server_db
+                sql_server_db=sql_server_db,
+                tpa=req.get('tpa')  # Pass TPA if available
             )
         )
     
@@ -3483,6 +3484,8 @@ async def analyze_tob(
     file: Optional[UploadFile] = File(None, description="TOB PDF file - for multipart/form-data requests"),
     total_members: Optional[int] = Query(None, description="Total number of members. If total_members == 1, product will be set to 'Maxwell' and claim_handler to 'MEDNET'"),
     manual: Optional[bool] = Query(None, description="Manual mode: true to use defaults (maxmed, MEDNET) without TOB, false to upload TOB and process normally"),
+    category: Optional[str] = Form(None, description="Category (A, B, C, etc.) - for multipart/form-data requests"),
+    location: Optional[str] = Form(None, description="Location (e.g., Dubai, Abu Dhabi) - for multipart/form-data requests"),
     db: Session = Depends(get_db),
     sql_server_db: Session = Depends(get_sql_server_db)
 ):
@@ -3985,12 +3988,12 @@ async def analyze_tob(
                 target_group_category_label = PolicyHolderTypeService.CATEGORY_LABELS.get(target_group_category_id)
                 if target_group_category_label:
                     plan_recommendation = await _get_plan_recommendation_for_category(
-                        category="",
+                        category=category or "",
                         claim_handler_id=claim_handler_id,
                         product_id=product_id,
                         target_group_category=target_group_category_label,
                         local_network=default_local_network,  # Use Gold as default
-                        location=None,
+                        location=location,
                         product_name=product_name,
                         sql_server_db=sql_server_db
                     )
@@ -4015,7 +4018,7 @@ async def analyze_tob(
                 policy_holder_type_id=policy_holder_suggestion.get("policy_holder_type_id"),
                 policy_holder_type_confidence=policy_holder_suggestion.get("confidence"),
                 policy_holder_type_reason=policy_holder_suggestion.get("reason"),
-                category="",  # No category for multipart/form-data
+                category=category or "",  # Use form parameter if provided
                 filename=file.filename if file else "no_tob.pdf",
                 plan_recommendation=plan_recommendation,
                 tpa=None
@@ -4117,19 +4120,19 @@ async def analyze_tob(
                 company_name=product_result.company_name
             )
             
-            # Get plan recommendation (no location for multipart/form-data)
+            # Get plan recommendation
             plan_recommendation = None
             if product_id and claim_handler_id and policy_holder_suggestion.get("target_group_category") is not None:
                 target_group_category_id = policy_holder_suggestion.get("target_group_category")
                 target_group_category_label = PolicyHolderTypeService.CATEGORY_LABELS.get(target_group_category_id)
                 if target_group_category_label:
                     plan_recommendation = await _get_plan_recommendation_for_category(
-                        category="",
+                        category=category or "",
                         claim_handler_id=claim_handler_id,
                         product_id=product_id,
                         target_group_category=target_group_category_label,
                         local_network=network_result.local_network,
-                        location=None,  # No location for multipart/form-data
+                        location=location,  # Use form parameter if provided
                         product_name=product_name,
                         sql_server_db=sql_server_db,
                         tpa=network_result.tpa  # Pass TPA from network_result
@@ -4155,7 +4158,7 @@ async def analyze_tob(
                 policy_holder_type_id=policy_holder_suggestion.get("policy_holder_type_id"),
                 policy_holder_type_confidence=policy_holder_suggestion.get("confidence"),
                 policy_holder_type_reason=policy_holder_suggestion.get("reason"),
-                category="",  # No category for multipart/form-data
+                category=category or "",  # Use form parameter if provided
                 filename=file.filename if file else "unknown.pdf",
                 plan_recommendation=plan_recommendation,
                 tpa=network_result.tpa
@@ -4367,12 +4370,12 @@ async def analyze_tob(
                 if target_group_category_label:
                     print(f"DEBUG: Calling _get_plan_recommendation_for_category with local_network: '{network_result.local_network}'")
                     plan_recommendation = await _get_plan_recommendation_for_category(
-                        category="",
+                        category=category or "",
                         claim_handler_id=claim_handler_id,
                         product_id=product_id,
                         target_group_category=target_group_category_label,
                         local_network=network_result.local_network,
-                        location=None,  # No location for multipart/form-data
+                        location=location,  # Use form parameter if provided
                         product_name=product_name,
                         sql_server_db=sql_server_db,
                         tpa=network_result.tpa  # Pass TPA from network_result
@@ -4403,7 +4406,7 @@ async def analyze_tob(
                 policy_holder_type_id=policy_holder_suggestion.get("policy_holder_type_id"),
                 policy_holder_type_confidence=policy_holder_suggestion.get("confidence"),
                 policy_holder_type_reason=policy_holder_suggestion.get("reason"),
-                category="",  # No category for multipart/form-data
+                category=category or "",  # Use form parameter if provided
                 filename=file.filename if file else "unknown.pdf",
                 plan_recommendation=plan_recommendation,
                 tpa=network_result.tpa
