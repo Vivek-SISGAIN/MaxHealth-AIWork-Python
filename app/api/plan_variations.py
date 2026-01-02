@@ -1057,7 +1057,8 @@ async def get_plan_variations_by_benefit_pointers(
     import re
     
     def _detect_currency(text: Optional[str]) -> Optional[str]:
-        """Detect currency code (AED, USD, EUR, GBP) in text."""
+        """Detect currency code (AED, USD, EUR, GBP) in text.
+        When both USD and AED are present, prioritize USD (e.g., "USD 1,000 (AED 3,673)")."""
         if not text:
             return None
         
@@ -1065,50 +1066,77 @@ async def get_plan_variations_by_benefit_pointers(
             text = str(text)
         
         text_upper = text.upper()
+        
+        # Special handling: If both USD and AED are present, prioritize USD
+        # This handles cases like "USD 1,000 (AED 3,673)" where USD is the primary currency
+        has_usd = 'USD' in text_upper
+        has_aed = 'AED' in text_upper
+        
+        if has_usd and has_aed:
+            # Check if USD appears before AED (indicating USD is primary)
+            usd_pos = text_upper.find('USD')
+            aed_pos = text_upper.find('AED')
+            if usd_pos < aed_pos:
+                return 'USD'
+            # If AED appears first but USD is in parentheses, still prefer USD
+            # Pattern: "USD X (AED Y)" or similar
+            if re.search(r'USD\s*\d', text_upper) and re.search(r'\(.*AED.*\)', text_upper):
+                return 'USD'
+        
         # Check for currency codes in order of priority
-        currencies = ['AED', 'USD', 'EUR', 'GBP']
+        currencies = ['USD', 'AED', 'EUR', 'GBP']  # USD first when both present
         for currency in currencies:
             if currency in text_upper:
                 return currency
         return None
     
     def _convert_currency(amount: float, from_currency: str, to_currency: str) -> float:
-        """Convert currency amount from one currency to another."""
+        """Convert currency amount from one currency to another.
+        Rounds down (floors) the result to ignore cents/paisa for accurate matching."""
+        import math
+        
         if from_currency == to_currency:
             return amount
         
         # AED to USD conversion rate (approximately 3.6725 AED = 1 USD)
         AED_TO_USD_RATE = 3.6725
         
+        converted_amount = None
+        
         if from_currency == 'AED' and to_currency == 'USD':
-            return amount / AED_TO_USD_RATE
+            converted_amount = amount / AED_TO_USD_RATE
         elif from_currency == 'USD' and to_currency == 'AED':
-            return amount * AED_TO_USD_RATE
+            converted_amount = amount * AED_TO_USD_RATE
         elif from_currency == 'EUR' and to_currency == 'USD':
             # EUR to USD (approximately 1.08 EUR = 1 USD)
-            return amount / 1.08
+            converted_amount = amount / 1.08
         elif from_currency == 'USD' and to_currency == 'EUR':
-            return amount * 1.08
+            converted_amount = amount * 1.08
         elif from_currency == 'GBP' and to_currency == 'USD':
             # GBP to USD (approximately 1.27 GBP = 1 USD)
-            return amount / 1.27
+            converted_amount = amount / 1.27
         elif from_currency == 'USD' and to_currency == 'GBP':
-            return amount * 1.27
+            converted_amount = amount * 1.27
         elif from_currency == 'AED' and to_currency == 'EUR':
             # AED -> USD -> EUR
-            return (amount / AED_TO_USD_RATE) / 1.08
+            converted_amount = (amount / AED_TO_USD_RATE) / 1.08
         elif from_currency == 'EUR' and to_currency == 'AED':
             # EUR -> USD -> AED
-            return (amount * 1.08) * AED_TO_USD_RATE
+            converted_amount = (amount * 1.08) * AED_TO_USD_RATE
         elif from_currency == 'AED' and to_currency == 'GBP':
             # AED -> USD -> GBP
-            return (amount / AED_TO_USD_RATE) / 1.27
+            converted_amount = (amount / AED_TO_USD_RATE) / 1.27
         elif from_currency == 'GBP' and to_currency == 'AED':
             # GBP -> USD -> AED
-            return (amount * 1.27) * AED_TO_USD_RATE
+            converted_amount = (amount * 1.27) * AED_TO_USD_RATE
         
         # If conversion not supported, return original amount
-        return amount
+        if converted_amount is None:
+            return amount
+        
+        # Round down (floor) to ignore cents/paisa for accurate matching
+        # This ensures USD 1,000.14 becomes USD 1,000.0
+        return math.floor(converted_amount)
     
     def _extract_numeric_value(text: Optional[str]) -> Optional[float]:
         """Extract numeric value from text like 'AED 2,500,000' or 'AED 1 Million'."""
@@ -1143,11 +1171,47 @@ async def get_plan_variations_by_benefit_pointers(
             return base_value * 1_000
         return base_value
     
+    def _extract_all_currencies_from_benefit_pointer(benefit_value: Any) -> Dict[str, float]:
+        """
+        Extract all currency values from benefit pointer.
+        Returns a dictionary with currency codes as keys and amounts as values.
+        Example: {"USD": 1000.0, "AED": 3673.0}
+        Handles formats like "USD 1,000 (AED 3,673)" or "USD: 1000; AED: 3673"
+        """
+        currencies = {}
+        if not benefit_value:
+            return currencies
+        
+        if not isinstance(benefit_value, str):
+            benefit_value = str(benefit_value)
+        
+        # Pattern 1: Match currency codes with amounts (with or without commas)
+        # Handles: "USD 1,000", "AED 3,673", "USD: 1000", "USD 1,000 (AED 3,673)"
+        currency_patterns = [
+            r'\b(USD|AED|EUR|GBP)[:\s]*\(?\s*(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?)',  # With commas
+            r'\b(USD|AED|EUR|GBP)[:\s\(\)]+(\d{4,}(?:\.\d+)?)',  # Without commas (4+ digits)
+        ]
+        
+        for pattern in currency_patterns:
+            for match in re.finditer(pattern, benefit_value, re.IGNORECASE):
+                currency_code = match.group(1).upper()
+                amount_str = match.group(2).replace(',', '').replace(' ', '')
+                try:
+                    amount = float(amount_str)
+                    # Only add if we haven't seen this currency yet (avoid duplicates)
+                    if currency_code not in currencies:
+                        currencies[currency_code] = amount
+                except:
+                    continue
+        
+        return currencies
+    
     def _extract_numeric_value_from_benefit_pointer(benefit_value: Any) -> Optional[float]:
         """
         Extract numeric value from benefit pointer, preferring currency amounts over percentages.
         Handles multi-currency strings and complex formats.
         Robust extraction that handles commas, parentheses, and multiple numbers correctly.
+        When both USD and AED are present, extracts USD by default (can be overridden based on variation currency).
         """
         if not benefit_value:
             return None
@@ -1177,9 +1241,12 @@ async def get_plan_variations_by_benefit_pointers(
                     except:
                         pass
             
-            # Prefer AED, then USD, then first available
+            # Prefer USD when both USD and AED are present, otherwise prefer AED, then USD, then first available
             if currency_values:
-                if 'AED' in currency_values:
+                # If both USD and AED are present, prioritize USD (handles "USD 1,000 (AED 3,673)" format)
+                if 'USD' in currency_values and 'AED' in currency_values:
+                    return currency_values['USD']
+                elif 'AED' in currency_values:
                     return currency_values['AED']
                 elif 'USD' in currency_values:
                     return currency_values['USD']
@@ -1207,16 +1274,16 @@ async def get_plan_variations_by_benefit_pointers(
             return float(num_str.replace(',', '').replace(' ', ''))
         
         currency_with_commas_patterns = [
-            (r'AED[:\s]*\(?\s*(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?)', True),  # AED with commas - handles both formats
-            (r'USD[:\s]*\(?\s*(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?)', False),  # USD with commas
-            (r'EUR[:\s]*\(?\s*(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?)', False),  # EUR with commas
-            (r'GBP[:\s]*\(?\s*(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?)', False),  # GBP with commas
+            (r'USD[:\s]*\(?\s*(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?)', 'USD'),  # USD with commas - check first when both present
+            (r'AED[:\s]*\(?\s*(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?)', 'AED'),  # AED with commas - handles both formats
+            (r'EUR[:\s]*\(?\s*(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?)', 'EUR'),  # EUR with commas
+            (r'GBP[:\s]*\(?\s*(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?)', 'GBP'),  # GBP with commas
         ]
         
         # Collect all matches with commas
         # Important: We need to find the LONGEST match to avoid partial matches like "67,250" from "3,67,250"
         comma_matches = []
-        for pattern, is_preferred in currency_with_commas_patterns:
+        for pattern, currency_code in currency_with_commas_patterns:
             matches = list(re.finditer(pattern, benefit_value, re.IGNORECASE))
             if matches:
                 # Find the longest match (most complete number)
@@ -1225,13 +1292,22 @@ async def get_plan_variations_by_benefit_pointers(
                     num_str = longest_match.group(1)
                     # Try to parse (works for both Indian and Western formats since we remove all commas)
                     value = parse_indian_number(num_str)  # Same logic for both
-                    comma_matches.append({'value': value, 'is_preferred': is_preferred, 'full_match': longest_match.group(0)})
+                    comma_matches.append({'value': value, 'currency': currency_code, 'full_match': longest_match.group(0)})
                 except:
                     continue
         
-        # If we found matches with commas, prioritize AED and return largest
+        # If we found matches with commas, prioritize USD when both USD and AED are present
+        # This handles cases like "USD 1,000 (AED 3,673)" where USD is the primary currency
         if comma_matches:
-            aed_matches = [m for m in comma_matches if m['is_preferred']]
+            # Check if both USD and AED are present
+            usd_matches = [m for m in comma_matches if m.get('currency') == 'USD']
+            aed_matches = [m for m in comma_matches if m.get('currency') == 'AED']
+            
+            # If both USD and AED are present, prioritize USD
+            if usd_matches and aed_matches:
+                return max(m['value'] for m in usd_matches)
+            
+            # Otherwise, prioritize AED (default behavior)
             if aed_matches:
                 return max(m['value'] for m in aed_matches)
             return max(m['value'] for m in comma_matches)
@@ -1336,11 +1412,10 @@ async def get_plan_variations_by_benefit_pointers(
         "Pre-existing and Chronic Conditions": "Pre-existing and Chronic Conditions"
     }
     
-    # Initialize LLM comparison service with Gemini for this specific endpoint
-    # This endpoint uses Gemini to reduce OpenAI API calls and costs
+    # Initialize LLM comparison service with OpenAI (same as other APIs)
     endpoint_logger = logging.getLogger(__name__)
-    endpoint_logger.info("Using GEMINI for /plans/variations endpoint comparison")
-    llm_comparison_service = VariationLLMComparisonService(provider_override='gemini')
+    endpoint_logger.info("Using OpenAI for /plans/variations endpoint comparison")
+    llm_comparison_service = VariationLLMComparisonService(provider_override='openai')
     
     # Collect all tasks first for parallel processing
     llm_tasks = []
@@ -1383,11 +1458,14 @@ async def get_plan_variations_by_benefit_pointers(
             
             variation_category_id = category_row[0]
             
+            # Extract all currencies from TOB benefit (handles cases like "USD 1,000 (AED 3,673)")
+            tob_currencies = _extract_all_currencies_from_benefit_pointer(benefit_value)
+            
             # Extract numeric value from benefit pointer with improved logic
             # Prefer currency amounts (AED) over percentages
             tob_numeric_value = _extract_numeric_value_from_benefit_pointer(benefit_value)
             
-            # Detect currency in TOB benefit
+            # Detect currency in TOB benefit (for backward compatibility)
             tob_currency = _detect_currency(str(benefit_value))
             
             # Check if this is a percentage-based comparison
@@ -1446,14 +1524,31 @@ async def get_plan_variations_by_benefit_pointers(
                         variation_amount = _extract_numeric_value(variation_note)
                     
                     if variation_amount is not None:
-                        # Detect currencies and convert if needed
+                        # Detect variation currency
                         var_currency = _detect_currency(variation_desc or variation_note or "")
-                        tob_amount_converted = tob_numeric_value
-                        if tob_currency and var_currency and tob_currency != var_currency:
-                            tob_amount_converted = _convert_currency(tob_numeric_value, tob_currency, var_currency)
+                        
+                        # Smart currency matching: Use TOB currency that matches variation currency if available
+                        tob_amount_for_comparison = tob_numeric_value
+                        if var_currency and tob_currencies:
+                            # If TOB has the same currency as variation, use it directly
+                            if var_currency in tob_currencies:
+                                tob_amount_for_comparison = tob_currencies[var_currency]
+                            else:
+                                # TOB doesn't have variation currency, convert from available TOB currency
+                                # Use the primary TOB currency (USD if both present, otherwise AED)
+                                primary_tob_currency = tob_currency or (list(tob_currencies.keys())[0] if tob_currencies else None)
+                                if primary_tob_currency and primary_tob_currency in tob_currencies:
+                                    tob_amount_for_comparison = _convert_currency(
+                                        tob_currencies[primary_tob_currency], 
+                                        primary_tob_currency, 
+                                        var_currency
+                                    )
+                        elif tob_currency and var_currency and tob_currency != var_currency:
+                            # Fallback: convert if currencies don't match
+                            tob_amount_for_comparison = _convert_currency(tob_numeric_value, tob_currency, var_currency)
                         
                         # Variation meets requirement if its amount >= TOB amount (converted)
-                        return variation_amount >= tob_amount_converted
+                        return variation_amount >= tob_amount_for_comparison
                     return False
                 
                 # If we can't extract TOB numeric value, check coverage status
@@ -1679,9 +1774,23 @@ async def get_plan_variations_by_benefit_pointers(
                 
                 # Compare TOB with default
                 if tob_numeric_value is not None and default_numeric_value is not None:
-                    # Convert currencies if needed
+                    # Smart currency matching: Use TOB currency that matches default currency if available
                     tob_amount_converted = tob_numeric_value
-                    if tob_currency and default_currency and tob_currency != default_currency:
+                    if default_currency and tob_currencies:
+                        # If TOB has the same currency as default, use it directly
+                        if default_currency in tob_currencies:
+                            tob_amount_converted = tob_currencies[default_currency]
+                        else:
+                            # TOB doesn't have default currency, convert from available TOB currency
+                            primary_tob_currency = tob_currency or (list(tob_currencies.keys())[0] if tob_currencies else None)
+                            if primary_tob_currency and primary_tob_currency in tob_currencies:
+                                tob_amount_converted = _convert_currency(
+                                    tob_currencies[primary_tob_currency], 
+                                    primary_tob_currency, 
+                                    default_currency
+                                )
+                    elif tob_currency and default_currency and tob_currency != default_currency:
+                        # Fallback: convert if currencies don't match
                         tob_amount_converted = _convert_currency(tob_numeric_value, tob_currency, default_currency)
                     
                     # Check if TOB matches default (within small tolerance)
@@ -1739,9 +1848,23 @@ async def get_plan_variations_by_benefit_pointers(
                             var_numeric = _extract_numeric_value(desc)
                             if var_numeric is not None:
                                 var_curr = _detect_currency(desc)
-                                # Convert TOB to variation currency for comparison
+                                # Smart currency matching: Use TOB currency that matches variation currency if available
                                 tob_for_comparison = tob_numeric_value
-                                if tob_currency and var_curr and tob_currency != var_curr:
+                                if var_curr and tob_currencies:
+                                    # If TOB has the same currency as variation, use it directly
+                                    if var_curr in tob_currencies:
+                                        tob_for_comparison = tob_currencies[var_curr]
+                                    else:
+                                        # TOB doesn't have variation currency, convert from available TOB currency
+                                        primary_tob_currency = tob_currency or (list(tob_currencies.keys())[0] if tob_currencies else None)
+                                        if primary_tob_currency and primary_tob_currency in tob_currencies:
+                                            tob_for_comparison = _convert_currency(
+                                                tob_currencies[primary_tob_currency], 
+                                                primary_tob_currency, 
+                                                var_curr
+                                            )
+                                elif tob_currency and var_curr and tob_currency != var_curr:
+                                    # Fallback: convert if currencies don't match
                                     tob_for_comparison = _convert_currency(tob_numeric_value, tob_currency, var_curr)
                                 
                                 # Find all variations >= TOB value (including default if it's >= TOB)
@@ -2096,10 +2219,63 @@ async def get_plan_variations_by_benefit_pointers(
                     default_currency = _detect_currency(desc)
                 
                 # Compare TOB with default
-                if tob_numeric_value is not None and default_numeric_value is not None:
-                    # Convert currencies if needed
+                # For benefits with both percentage and amount (e.g., "20% up to AED 50"), compare both
+                if tob_percentage_value is not None:
+                    # Extract percentage from default variation
+                    default_pct_match = re.search(r'(\d+(?:\.\d+)?)\s*%', desc)
+                    if default_pct_match:
+                        default_percentage = float(default_pct_match.group(1))
+                        # Check if percentages match
+                        if abs(default_percentage - tob_percentage_value) < 0.01:
+                            # Percentages match, also check amounts if both have them
+                            if tob_numeric_value is not None and tob_numeric_value > 0 and default_numeric_value is not None:
+                                # Smart currency matching: Use TOB currency that matches default currency if available
+                                tob_amount_converted = tob_numeric_value
+                                if default_currency and tob_currencies:
+                                    # If TOB has the same currency as default, use it directly
+                                    if default_currency in tob_currencies:
+                                        tob_amount_converted = tob_currencies[default_currency]
+                                    else:
+                                        # TOB doesn't have default currency, convert from available TOB currency
+                                        primary_tob_currency = tob_currency or (list(tob_currencies.keys())[0] if tob_currencies else None)
+                                        if primary_tob_currency and primary_tob_currency in tob_currencies:
+                                            tob_amount_converted = _convert_currency(
+                                                tob_currencies[primary_tob_currency], 
+                                                primary_tob_currency, 
+                                                default_currency
+                                            )
+                                elif tob_currency and default_currency and tob_currency != default_currency:
+                                    # Fallback: convert if currencies don't match
+                                    tob_amount_converted = _convert_currency(tob_numeric_value, tob_currency, default_currency)
+                                
+                                # Check if amounts match (within small tolerance)
+                                if abs(default_numeric_value - tob_amount_converted) < 0.01:
+                                    tob_matches_default = True
+                            else:
+                                # Percentages match and no amount to compare, consider it a match
+                                tob_matches_default = True
+                    else:
+                        # TOB has percentage but default doesn't, they don't match
+                        tob_matches_default = False
+                elif tob_numeric_value is not None and default_numeric_value is not None:
+                    # Only numeric comparison (no percentage)
+                    # Smart currency matching: Use TOB currency that matches default currency if available
                     tob_amount_converted = tob_numeric_value
-                    if tob_currency and default_currency and tob_currency != default_currency:
+                    if default_currency and tob_currencies:
+                        # If TOB has the same currency as default, use it directly
+                        if default_currency in tob_currencies:
+                            tob_amount_converted = tob_currencies[default_currency]
+                        else:
+                            # TOB doesn't have default currency, convert from available TOB currency
+                            primary_tob_currency = tob_currency or (list(tob_currencies.keys())[0] if tob_currencies else None)
+                            if primary_tob_currency and primary_tob_currency in tob_currencies:
+                                tob_amount_converted = _convert_currency(
+                                    tob_currencies[primary_tob_currency], 
+                                    primary_tob_currency, 
+                                    default_currency
+                                )
+                    elif tob_currency and default_currency and tob_currency != default_currency:
+                        # Fallback: convert if currencies don't match
                         tob_amount_converted = _convert_currency(tob_numeric_value, tob_currency, default_currency)
                     
                     # Check if TOB matches default (within small tolerance)
@@ -2157,9 +2333,23 @@ async def get_plan_variations_by_benefit_pointers(
                             var_numeric = _extract_numeric_value(desc)
                             if var_numeric is not None:
                                 var_curr = _detect_currency(desc)
-                                # Convert TOB to variation currency for comparison
+                                # Smart currency matching: Use TOB currency that matches variation currency if available
                                 tob_for_comparison = tob_numeric_value
-                                if tob_currency and var_curr and tob_currency != var_curr:
+                                if var_curr and tob_currencies:
+                                    # If TOB has the same currency as variation, use it directly
+                                    if var_curr in tob_currencies:
+                                        tob_for_comparison = tob_currencies[var_curr]
+                                    else:
+                                        # TOB doesn't have variation currency, convert from available TOB currency
+                                        primary_tob_currency = tob_currency or (list(tob_currencies.keys())[0] if tob_currencies else None)
+                                        if primary_tob_currency and primary_tob_currency in tob_currencies:
+                                            tob_for_comparison = _convert_currency(
+                                                tob_currencies[primary_tob_currency], 
+                                                primary_tob_currency, 
+                                                var_curr
+                                            )
+                                elif tob_currency and var_curr and tob_currency != var_curr:
+                                    # Fallback: convert if currencies don't match
                                     tob_for_comparison = _convert_currency(tob_numeric_value, tob_currency, var_curr)
                                 
                                 # Find all variations >= TOB value (including default if it's >= TOB)
@@ -2739,6 +2929,10 @@ async def get_plan_variations_by_benefit_pointers(
                 if recommended_variations:
                     matched_variations_list.append(recommended_variations[0])  # Add recommended variation
             
+            # Always add result, whether TOB matches default or not
+            # If TOB matches default, matched_variations_list will only contain the default variation
+            # If TOB doesn't match default, matched_variations_list will contain default + recommended variation
+            if matched_variations_list:
                 results.append(
                     PlanVariationMatchResponse(
                         plan_id=plan_id,
@@ -2748,11 +2942,11 @@ async def get_plan_variations_by_benefit_pointers(
                         variation_category_name=variation_category_name,
                         tob_value=str(benefit_value),
                         tob_numeric_value=display_numeric_value,
-                    matched_variations=matched_variations_list,
-                    meets_requirement=meets_requirement,
-                    comparison_reason=comparison_reason
+                        matched_variations=matched_variations_list,
+                        meets_requirement=meets_requirement,
+                        comparison_reason=comparison_reason
+                    )
                 )
-            )
             continue  # Skip LLM processing
     
     # Execute all LLM calls in parallel using ThreadPoolExecutor

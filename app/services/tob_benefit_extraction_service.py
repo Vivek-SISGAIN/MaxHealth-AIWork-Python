@@ -644,34 +644,30 @@ DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
    - Extract: If coverage percentages are found for Physician Consultation, extract those EXACTLY as shown (e.g., "100% covered" or "Within Abu Dhabi - 100% covered, Outside Abu Dhabi - 80% covered"). Otherwise, extract the deductible/excess/co-insurance value from Consultants' fees for consultations (e.g., "10% Coinsurance up to a maximum ceiling of AED 50", "20% co-insurance up to AED 50")
 
 5. CO-PAYMENT ON OUT PATIENT:
-   - CRITICAL EXTRACTION PRIORITY: If you find "Diagnostics", "Laboratory", "X-Ray", "MRI", "CT-Scan", or similar test/lab-related sections with coverage percentages (e.g., "100% covered", "90% covered"), EXTRACT THE CALCULATED CO-PAYMENT PERCENTAGE (e.g., "Nil" for 100% covered, "10%" for 90% covered), NOT the descriptive text or provider-specific conditions. This is the HIGHEST PRIORITY.
-   - PRIMARY EXTRACTION METHOD (for special TOB formats - USE THIS FIRST):
+   - CRITICAL EXTRACTION PRIORITY: This is an EXCEPTIONAL pointer - you must extract the COVERAGE PERCENTAGE (e.g., "100% covered", "90% covered") from the Diagnostics/Laboratory section, NOT the co-insurance text or co-payment percentage. Extract the coverage percentage that appears in the same section as "Diagnostics" or "Laboratory".
+   - PRIMARY EXTRACTION METHOD (USE THIS FIRST):
      * STEP 1: Search for sections mentioning "Diagnostics", "Laboratory", "X-Ray", "MRI", "CT-Scan", "Ultra Sound", "Laboratory tests", "Diagnostic tests", "Specialized investigation", "Scan", "Endoscopies", or similar test/lab-related terms
-     * STEP 2: When you find "Diagnostics" or "Laboratory", look in the SAME ROW or SAME SECTION for coverage percentages. The coverage percentage might be:
+     * STEP 2: When you find "Diagnostics" or "Laboratory", look in the SAME SECTION or SAME ROW for the COVERAGE PERCENTAGE. The coverage percentage might appear as:
+       - "100% covered"
+       - "90% covered"
+       - "80% covered"
        - In the same line: "Diagnostics (X-Ray, MRI...) ... 100% covered"
        - In a separate column (right-aligned): "Diagnostics (X-Ray, MRI...)" | "100% covered" (common in tables)
        - In the same table row but different column: If "Diagnostics" is in column 1, check column 2, 3, or the last column for "100% covered"
-       - Look for these patterns:
-         * "100% covered"
-         * "90% covered"
-         * "80% covered"
        - IMPORTANT: In table structures, the coverage percentage is often in the RIGHTMOST column of the same row as "Diagnostics" or "Laboratory"
-     * STEP 3: If coverage percentage is found, CALCULATE and EXTRACT the co-payment percentage:
-       - Calculate: Co-payment = 100% - Coverage percentage
-       - Examples:
-         * "100% covered" → Extract as "Nil" (no co-payment)
-         * "90% covered" → Extract as "10%" (co-payment is 10%)
-         * "80% covered" → Extract as "20%" (co-payment is 20%)
-     * CRITICAL: EXTRACT ONLY THE CO-PAYMENT PERCENTAGE (e.g., "Nil", "10%", "20%") - DO NOT include:
-       - Descriptive text (e.g., "Diagnostics (X-Ray, MRI, CT-Scan, Ultra Sound, etc.), Laboratory")
-       - Provider-specific conditions (e.g., "10% coinsurance applicable in Cleveland Clinic Abu Dhabi (CCAD) and Nil for other providers")
-       - Additional explanatory text
-     * The coverage percentage (e.g., "100% covered") is the REAL VALUE - calculate the co-payment from it and extract only that
-   - FALLBACK METHOD (only if no coverage percentage is found):
+     * STEP 3: EXTRACT THE COVERAGE PERCENTAGE AS IT APPEARS:
+       - If the text says "100% covered" → Extract as "100% covered"
+       - If the text says "90% covered" → Extract as "90% covered"
+       - If the text says "80% covered" → Extract as "80% covered"
+       - If the text says "Paid in full" or "Covered" (without percentage) → Extract as "100% covered"
+       - If NO coverage percentage is found but "Nil" or "NIL" is explicitly stated → Extract as "Nil"
+     * CRITICAL: Extract the COVERAGE PERCENTAGE (e.g., "100% covered", "90% covered"), NOT the co-insurance text (e.g., "10% coinsurance applicable in Cleveland Clinic..."). The coverage percentage is the value for this exceptional pointer.
+   - FALLBACK METHOD (only if no coverage percentage is found in Diagnostics/Laboratory section):
      * Search for sections with titles like "Pathology, X-rays, diagnostic tests and therapies", "Pathology, X-rays and diagnostic tests", "Pathology, X-rays, diagnostic tests", or any section that mentions pathology, X-rays, radiology, or diagnostic tests together
-     * In the Pathology/X-rays/diagnostic tests section, extract ONLY the coverage status/value: "Paid in full", "Covered", "Nil", "NIL", or any co-payment percentage/amount (e.g., "10% Coinsurance", "20% Co-Insurance up to AED 50")
+     * In the Pathology/X-rays/diagnostic tests section, look for coverage percentages (e.g., "100% covered", "90% covered") or coverage status (e.g., "Paid in full" → "100% covered", "Covered" → "100% covered")
      * DO NOT extract the section title or the descriptive explanation text
-   - Extract: If coverage percentages are found for Diagnostics/Laboratory, calculate and extract ONLY the co-payment percentage (e.g., "Nil", "10%", "20%"). Otherwise, extract the coverage status/value from the Pathology/X-rays/diagnostic tests section (e.g., "Paid in full", "Covered", "Nil", "10% Coinsurance")
+     * Extract the coverage percentage as it appears (e.g., "100% covered", "90% covered")
+   - Extract: Extract the COVERAGE PERCENTAGE from the Diagnostics/Laboratory section (e.g., "100% covered", "90% covered", "80% covered"). If "Paid in full" or "Covered" is mentioned without percentage, extract as "100% covered". If no coverage percentage is found, extract from the Pathology/X-rays/diagnostic tests section.
 
 6. CO-PAYMENT ON PHARMACY:
    - CRITICAL: This benefit pointer MUST be extracted from the "Out-patient treatment" section (or similar section title like "Outpatient treatment", "Out Patient Treatment", "Out-Patient Treatment"). This is the PRIMARY and PREFERRED source.
@@ -1166,7 +1162,7 @@ EXAMPLES OF GOOD EXTRACTIONS:
     def _convert_to_string(self, value: Any) -> Optional[str]:
         """
         Convert value to string format, handling dictionaries and lists
-        Also prioritizes currency values (AED > USD > Any other)
+        Preserves all currencies as they appear in the PDF (no prioritization)
         
         Args:
             value: Value to convert
@@ -1183,25 +1179,25 @@ EXAMPLES OF GOOD EXTRACTIONS:
             for k, v in value.items():
                 parts.append(f"{k}: {v}")
             result = "; ".join(parts)
-            # Apply currency prioritization
-            return self._prioritize_currency_value(result)
+            # Return as-is, preserving all currencies
+            return result
         
         if isinstance(value, list):
             # Convert list to comma-separated string
             result = ", ".join(str(item) for item in value)
-            # Apply currency prioritization
-            return self._prioritize_currency_value(result)
+            # Return as-is, preserving all currencies
+            return result
         
         if isinstance(value, (int, float)):
             return str(value)
         
         if isinstance(value, str):
-            # Apply currency prioritization to string values
-            return self._prioritize_currency_value(value)
+            # Return as-is, preserving all currencies
+            return value
         
         # Fallback: convert to string
         result = str(value)
-        return self._prioritize_currency_value(result)
+        return result
     
     def _normalize_result(self, result: Dict[str, Any]) -> Dict[str, Any]:
         """
@@ -1277,23 +1273,6 @@ EXAMPLES OF GOOD EXTRACTIONS:
                     normalized["co_payment_on_pharmacy"] = calculated_co_pay
                     print(f"DEBUG: Replaced provider-specific Co-Payment on Pharmacy with calculated value from Pharmaceuticals: {coverage_pct}% covered → {calculated_co_pay} co-payment")
         
-        # POST-PROCESSING: Calculate Co-Payment on Out Patient from diagnostics coverage percentage
-        # If diagnostics/labs/tests have coverage percentage (e.g., "90% covered"), calculate co-payment as remaining percentage
-        # Check if co_payment_on_out_patient contains coverage percentage instead of co-payment
-        co_payment_out_patient = normalized.get("co_payment_on_out_patient")
-        if co_payment_out_patient and isinstance(co_payment_out_patient, str):
-            # Check if it contains coverage percentage (e.g., "100% covered", "90% covered")
-            coverage_match = re.search(r'(\d+)%\s*covered', co_payment_out_patient, re.IGNORECASE)
-            if coverage_match:
-                coverage_pct = int(coverage_match.group(1))
-                co_payment_pct = 100 - coverage_pct
-                if co_payment_pct == 0:
-                    calculated_co_pay = "Nil"
-                else:
-                    calculated_co_pay = f"{co_payment_pct}%"
-                normalized["co_payment_on_out_patient"] = calculated_co_pay
-                print(f"DEBUG: Calculated Co-Payment on Out Patient from coverage percentage: {coverage_pct}% covered → {calculated_co_pay} co-payment")
-        
         # POST-PROCESSING: Clean up Deductible/Excess on Consultation
         # If it contains deductible amounts or descriptive text instead of coverage percentages, try to detect and warn
         deductible_excess = normalized.get("deductible_excess_on_consultation")
@@ -1325,39 +1304,23 @@ EXAMPLES OF GOOD EXTRACTIONS:
                     print(f"WARNING: Deductible/Excess on Consultation contains deductible amount but no coverage percentage: {deductible_excess}")
                     print(f"WARNING: The LLM should have extracted a coverage percentage (e.g., '100% covered') from the 'Physician Consultation' section instead of the deductible amount. Please check the PDF to ensure the coverage percentage exists in the same row/section as 'Physician Consultation'.")
         
-        # POST-PROCESSING: Clean up Co-Payment on Out Patient
-        # Remove provider-specific conditions and descriptive text, keep only the co-payment percentage
+        # POST-PROCESSING: Co-Payment on Out Patient - This is an EXCEPTIONAL pointer
+        # We extract the COVERAGE PERCENTAGE (e.g., "100% covered", "90% covered") from Diagnostics/Laboratory section
+        # The LLM should have already extracted the coverage percentage based on the updated prompt
+        # Only normalize simple cases like "Paid in full" or "Covered" (without percentage) to "100% covered"
         co_payment_out_patient = normalized.get("co_payment_on_out_patient")
         if co_payment_out_patient and isinstance(co_payment_out_patient, str):
-            # Check if it contains provider-specific conditions (e.g., "10% coinsurance applicable in Cleveland Clinic...")
-            if "applicable in" in co_payment_out_patient.lower() or "for other providers" in co_payment_out_patient.lower():
-                # Try to extract just the percentage or "Nil"
-                # Look for patterns like "10% coinsurance" or "Nil"
-                percentage_match = re.search(r'(\d+)%', co_payment_out_patient)
-                nil_match = re.search(r'\bnil\b', co_payment_out_patient, re.IGNORECASE)
-                
-                if nil_match and not percentage_match:
-                    normalized["co_payment_on_out_patient"] = "Nil"
-                    print(f"DEBUG: Cleaned up Co-Payment on Out Patient: removed provider-specific conditions, extracted 'Nil'")
-                elif percentage_match:
-                    normalized["co_payment_on_out_patient"] = f"{percentage_match.group(1)}%"
-                    print(f"DEBUG: Cleaned up Co-Payment on Out Patient: removed provider-specific conditions, extracted '{normalized['co_payment_on_out_patient']}'")
-            
-            # Check if it contains descriptive text (e.g., "Diagnostics (X-Ray, MRI...), Laboratory")
-            if "diagnostics" in co_payment_out_patient.lower() and "laboratory" in co_payment_out_patient.lower():
-                # This is descriptive text, not the actual value - try to find coverage percentage
-                coverage_match = re.search(r'(\d+)%\s*covered', co_payment_out_patient, re.IGNORECASE)
-                if coverage_match:
-                    coverage_pct = int(coverage_match.group(1))
-                    co_payment_pct = 100 - coverage_pct
-                    if co_payment_pct == 0:
-                        normalized["co_payment_on_out_patient"] = "Nil"
-                    else:
-                        normalized["co_payment_on_out_patient"] = f"{co_payment_pct}%"
-                    print(f"DEBUG: Extracted co-payment from descriptive text in Co-Payment on Out Patient: {coverage_pct}% covered → {normalized['co_payment_on_out_patient']}")
-                else:
-                    # No coverage percentage found in descriptive text - this is wrong, log warning
-                    print(f"WARNING: Co-Payment on Out Patient contains descriptive text but no coverage percentage: {co_payment_out_patient}")
+            co_payment_lower = co_payment_out_patient.lower().strip()
+            # Normalize simple coverage statements without percentage to "100% covered"
+            if co_payment_lower in ["paid in full", "covered"]:
+                normalized["co_payment_on_out_patient"] = "100% covered"
+                print(f"DEBUG: Normalized Co-Payment on Out Patient: '{co_payment_out_patient}' → '100% covered'")
+            # If it contains co-insurance text instead of coverage percentage, try to find coverage percentage
+            elif "coinsurance" in co_payment_lower or "co-insurance" in co_payment_lower:
+                # This might be the co-insurance text, not the coverage percentage - log warning
+                print(f"WARNING: Co-Payment on Out Patient contains co-insurance text instead of coverage percentage: {co_payment_out_patient}")
+                print(f"WARNING: The LLM should extract the coverage percentage (e.g., '100% covered') from the Diagnostics/Laboratory section, not the co-insurance text.")
+            # Otherwise, keep the value as extracted (should be coverage percentage like "100% covered")
         
         # Normalize Co-Payment on Pharmacy: "Paid in full", "Covered", "Nil", "NIL" should be converted to "Nil"
         if normalized.get("co_payment_on_pharmacy"):
