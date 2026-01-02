@@ -671,6 +671,7 @@ class NetworkDetectionResponse(BaseModel):
     reason: str
     insurer: Optional[str] = None  # Insurer name (matched to database or "NOT AVAILABLE")
     insurer_id: Optional[int] = None  # Insurer ID from database (null if not matched)
+    tpa: Optional[str] = None  # TPA (Third Party Administrator) name if available in PDF
 
 
 class NetworkDetectionWrapperResponse(BaseModel):
@@ -698,6 +699,7 @@ class CombinedTOBAnalysisResponse(BaseModel):
     policy_holder_type_id: Optional[int] = None  # Policy holder type ID (same as target_group_category)
     policy_holder_type_confidence: Optional[str] = None  # Confidence level (high, medium, low)
     policy_holder_type_reason: Optional[str] = None  # Explanation for policy holder type suggestion
+    tpa: Optional[str] = None  # TPA (Third Party Administrator) name if available in PDF
 
 
 class CombinedTOBAnalysisWrapperResponse(BaseModel):
@@ -927,8 +929,8 @@ def _match_insurer_name(sql_server_db: Session, extracted_insurer_name: Optional
 
 def _extract_network_info_with_llm(text: str, allowed_networks: List[str], all_local_networks: List[str]) -> Optional[Dict[str, str]]:
     """
-    Use LLM to extract claim handler, local network, and insurer from PDF text
-    Returns dict with 'claim_handler', 'local_network', and 'insurer' keys, or None if LLM is not available
+    Use LLM to extract claim handler, local network, insurer, and TPA from PDF text
+    Returns dict with 'claim_handler', 'local_network', 'insurer', and 'tpa' keys, or None if LLM is not available
     """
     try:
         from app.config import settings
@@ -984,6 +986,13 @@ Extract the following information from the TOB text below:
    - **IMPORTANT**: Do NOT return null unless you are absolutely certain there is NO network tier information anywhere in the document.
    - Return the exact value as it appears in the document (case-sensitive, preserve spacing and punctuation)
 
+4. **TPA** (Third Party Administrator):
+   - Look for TPA name or company name that administers claims
+   - Common patterns: "TPA:", "Third Party Administrator:", "Administered by", "TPA Name:", "Claims Administrator:", "TPA Company:"
+   - Examples: "DubaiCare", "Aafiya TPA", "Mednet", "NAS", "Neuron", etc.
+   - Extract the EXACT TPA name as it appears in the document
+   - Return null only if you cannot find any TPA information
+
 **Allowed Claim Handlers for this product:** {', '.join(allowed_networks)}
 
 **Available Local Networks in database (for reference):** {', '.join(all_local_networks[:20])}...
@@ -1032,6 +1041,7 @@ Return a JSON object with this exact structure:
     "insurer": "Allianz" or "Bupa" or "ADNIC" or "Cigna" etc. or null,
     "claim_handler": "NAS" or "NEURON" or "MEDNET" or "MAXNET" or null,
     "local_network": "Cigna Open 3" or "Gold" or "GN" or "Silver" etc. or null,
+    "tpa": "DubaiCare" or "Aafiya TPA" or "Mednet" etc. or null,
     "confidence": "high" or "medium" or "low",
     "reason": "Brief explanation of how you found these values, including the exact text you extracted"
 }}
@@ -1056,6 +1066,11 @@ Be precise and extract exactly what you see in the document."""
         insurer = result.get('insurer')
         claim_handler = result.get('claim_handler')
         local_network = result.get('local_network')
+        tpa = result.get('tpa')
+        
+        # Normalize TPA (preserve original case but strip whitespace)
+        if tpa:
+            tpa = tpa.strip()
         
         # Validate claim handler is in allowed list
         if claim_handler:
@@ -1102,22 +1117,35 @@ Be precise and extract exactly what you see in the document."""
         # Always return result if claim_handler is found, even if local_network is null
         # This allows us to use LLM for claim_handler while falling back to regex for local_network
         if claim_handler:
-            print(f"DEBUG: LLM extraction result - claim_handler: {claim_handler}, local_network: {local_network}, confidence: {result.get('confidence')}, reason: {result.get('reason')}")
+            print(f"DEBUG: LLM extraction result - claim_handler: {claim_handler}, local_network: {local_network}, tpa: {tpa}, confidence: {result.get('confidence')}, reason: {result.get('reason')}")
             if not local_network:
                 print(f"DEBUG: LLM found claim_handler but local_network is null. Will fall back to regex extraction for local_network.")
             return {
                 'claim_handler': claim_handler,
                 'local_network': local_network,  # Can be None
+                'tpa': tpa,  # Can be None
                 'confidence': result.get('confidence', 'medium'),
                 'reason': result.get('reason', '')
             }
         
         # If only local_network found (no claim_handler), still return it
         if local_network:
-            print(f"DEBUG: LLM extraction result - claim_handler: {claim_handler}, local_network: {local_network}, confidence: {result.get('confidence')}, reason: {result.get('reason')}")
+            print(f"DEBUG: LLM extraction result - claim_handler: {claim_handler}, local_network: {local_network}, tpa: {tpa}, confidence: {result.get('confidence')}, reason: {result.get('reason')}")
             return {
                 'claim_handler': claim_handler,  # Can be None
                 'local_network': local_network,
+                'tpa': tpa,  # Can be None
+                'confidence': result.get('confidence', 'medium'),
+                'reason': result.get('reason', '')
+            }
+        
+        # If only TPA found, return it
+        if tpa:
+            print(f"DEBUG: LLM extraction result - tpa: {tpa}, confidence: {result.get('confidence')}, reason: {result.get('reason')}")
+            return {
+                'claim_handler': None,
+                'local_network': None,
+                'tpa': tpa,
                 'confidence': result.get('confidence', 'medium'),
                 'reason': result.get('reason', '')
             }
@@ -1497,14 +1525,70 @@ def _filter_external_api_items(
         if mapped_network_tier_names:
             matches_network = False
             network_name_lower = network_name.lower()
+            network_name_upper = network_name.upper()
+            
             for tier_name in mapped_network_tier_names:
                 if not tier_name:
                     continue
                 tier_name_lower = tier_name.lower()
-                if tier_name_lower in network_name_lower or network_name_lower in tier_name_lower:
-                    matches_network = True
-                    break
+                tier_name_upper = tier_name.upper()
+                
+                # PRIORITY 1: Check tier in parentheses first (most precise)
+                # Example: "NAS Restricted (RN) Network" -> extract "(RN)" and match exactly
+                import re
+                paren_match = re.search(r'\(([A-Z0-9+]+)\)', network_name_upper)
+                if paren_match:
+                    tier_in_parens = paren_match.group(1).strip()
+                    # Exact match in parentheses (prevents SRN matching RN)
+                    if tier_in_parens == tier_name_upper:
+                        matches_network = True
+                        print(f"DEBUG: Plan {item.get('id', 'N/A')} matched tier '{tier_name}' in networkName '{network_name}' (parentheses exact match: {tier_in_parens})")
+                        break
+                
+                # PRIORITY 2: Enhanced keyword matching (more precise than substring)
+                # For NAS network tiers:
+                tier_keywords = {
+                    "cn": ["comprehensive", "platinum"],
+                    "gn": ["general", "gold"],
+                    "rn": ["restricted", "bronze"],  # Note: "restricted" but NOT "super restricted"
+                    "srn": ["super restricted", "chrome"]
+                }
+                
+                tier_key = tier_name_lower.replace("+", "").strip()
+                if tier_key in tier_keywords:
+                    keywords = tier_keywords[tier_key]
+                    # For RN, make sure it's NOT "super restricted" (which is SRN)
+                    if tier_key == "rn":
+                        # Check for "restricted" but NOT "super restricted"
+                        if "restricted" in network_name_lower and "super restricted" not in network_name_lower:
+                            matches_network = True
+                            print(f"DEBUG: Plan {item.get('id', 'N/A')} matched tier '{tier_name}' in networkName '{network_name}' (keyword match: restricted but not super restricted)")
+                            break
+                        # Also check for "bronze"
+                        if "bronze" in network_name_lower:
+                            matches_network = True
+                            print(f"DEBUG: Plan {item.get('id', 'N/A')} matched tier '{tier_name}' in networkName '{network_name}' (keyword match: bronze)")
+                            break
+                    else:
+                        # For other tiers, use normal keyword matching
+                        if any(keyword in network_name_lower for keyword in keywords):
+                            matches_network = True
+                            print(f"DEBUG: Plan {item.get('id', 'N/A')} matched tier '{tier_name}' in networkName '{network_name}' (keyword match: {keywords})")
+                            break
+                
+                # PRIORITY 3: Direct substring match (least precise, but only if no parentheses match)
+                # Only use this if we haven't found a match yet and there's no parentheses
+                if not matches_network and not paren_match:
+                    # Use word boundaries to prevent SRN matching RN
+                    # Check if tier name appears as a whole word or in parentheses
+                    tier_pattern = r'\b' + re.escape(tier_name_upper) + r'\b'
+                    if re.search(tier_pattern, network_name_upper):
+                        matches_network = True
+                        print(f"DEBUG: Plan {item.get('id', 'N/A')} matched tier '{tier_name}' in networkName '{network_name}' (word boundary match)")
+                        break
+            
             if not matches_network:
+                print(f"DEBUG: Plan {item.get('id', 'N/A')} with networkName '{network_name}' did NOT match any tier in {mapped_network_tier_names}")
                 continue
         
         filtered_items.append(item)
@@ -1650,11 +1734,12 @@ async def _get_plan_recommendation_for_category(
     local_network: Optional[str],
     location: Optional[str],
     product_name: Optional[str],
-    sql_server_db: Session
+    sql_server_db: Session,
+    tpa: Optional[str] = None
 ) -> Optional[Dict[str, Any]]:
     """Get plan recommendation for a single category."""
     try:
-        print(f"DEBUG: _get_plan_recommendation_for_category called - category: '{category}', claim_handler_id: {claim_handler_id}, product_id: {product_id}, target_group_category: '{target_group_category}', local_network: '{local_network}'")
+        print(f"DEBUG: _get_plan_recommendation_for_category called - category: '{category}', claim_handler_id: {claim_handler_id}, product_id: {product_id}, target_group_category: '{target_group_category}', local_network: '{local_network}', tpa: '{tpa}'")
         
         # Validate and get claim handler name
         claim_handler_name = _network_id_to_name(claim_handler_id, sql_server_db)
@@ -1685,80 +1770,194 @@ async def _get_plan_recommendation_for_category(
             print(f"DEBUG: Response structure check - data: {external_response.get('data') if isinstance(external_response, dict) else 'N/A'}, items: {external_response.get('items') if isinstance(external_response, dict) else 'N/A'}")
             return None
         
-        # Derive tier filters
+        # CRITICAL: For MAXGLOBAL product, always force claim_handler to NEURON
+        if product_name and product_name.lower() == "maxglobal":
+            if claim_handler_name and claim_handler_name.upper() != "NEURON":
+                print(f"DEBUG: MAXGLOBAL product detected. Forcing claim_handler from '{claim_handler_name}' to 'NEURON'")
+                claim_handler_name = "NEURON"
+                # Also update claim_handler_id if needed
+                neuron_id = ProductService.get_network_id_by_name(sql_server_db, "NEURON")
+                if neuron_id:
+                    claim_handler_id = neuron_id
+        
+        # NEW LOGIC: Use TPA-based mapping if TPA is available
+        mapped_tier_names = []
+        mapped_tier_numbers = []
+        
+        # Initialize tier_mapping_service early to avoid scope issues
         tier_mapping_service = NetworkTierMappingService()
-        network_mapping_service = NetworkMappingService()
-        print(f"DEBUG: Getting plan recommendation - local_network: '{local_network}', claim_handler: '{claim_handler_name}', product: '{product_name}'")
         
-        filters = _derive_tier_filters(
-            local_network,
-            claim_handler_name,
-            tier_mapping_service,
-            product_name=product_name,
-            network_mapping_service=network_mapping_service
-        )
+        # CRITICAL: For MAXGLOBAL + NEURON, ONLY use SmartCare mappings (SmartCare 1/2/3)
+        # Do NOT use other local networks like Mednet/NAS/Neuron tiers
+        is_maxglobal_neuron = (product_name and product_name.lower() == "maxglobal" and 
+                               claim_handler_name and claim_handler_name.upper() == "NEURON")
         
-        mapped_tier_names = filters["names"]
-        mapped_tier_numbers = filters["numbers"]
-        print(f"DEBUG: Initial tier filters - names: {mapped_tier_names}, numbers: {mapped_tier_numbers}")
+        # Store original local_network for MAXGLOBAL + NEURON SmartCare detection
+        original_local_network_for_smartcare = local_network
         
-        # CRITICAL: Special mapping for MAXGLOBAL + NEURON with Cigna Open networks
-        # SmartCare 1 → Cigna Open 1 → Premium Plus (CN)
-        # SmartCare 2 → Cigna Open 2 → Premium (GN+)
-        # SmartCare 3 → Cigna Open 3 → Enhanced (RN)
-        if product_name and product_name.lower() == "maxglobal" and claim_handler_name and claim_handler_name.upper() == "NEURON" and local_network:
+        # Check if local_network is SmartCare for MAXGLOBAL + NEURON
+        is_smartcare_local_network = False
+        if is_maxglobal_neuron and local_network:
             local_network_upper = local_network.upper().strip()
-            maxhealth_network = tier_mapping_service.get_maxhealth_network("NEURON")
+            is_smartcare_local_network = any(keyword in local_network_upper for keyword in 
+                              ["SMARTCARE 1", "SMARTCARE 2", "SMARTCARE 3", 
+                               "SMART CARE 1", "SMART CARE 2", "SMART CARE 3",
+                               "CIGNA OPEN 1", "CIGNA OPEN 2", "CIGNA OPEN 3"])
             
-            # Map Cigna Open 1 → Premium Plus (CN)
-            if "CIGNA OPEN 1" in local_network_upper or local_network_upper == "CIGNA OPEN 1":
-                # Try different tier name variations for CN/Premium Plus
-                tier_name_candidates = ["Premium Plus", "CN", "Comprehensive"]
-                for tier_name in tier_name_candidates:
-                    tier_number = tier_mapping_service.get_tier_number_for_network(maxhealth_network, tier_name) if maxhealth_network else None
-                    if tier_number:
-                        mapped_tier_names = [tier_name]
-                        mapped_tier_numbers = [tier_number]
-                        print(f"DEBUG: MAXGLOBAL+NEURON mapping - Cigna Open 1 → {tier_name} (CN), tier_number: {tier_number}")
-                        break
-                else:
-                    # Fallback: use CN directly
-                    mapped_tier_names = ["CN"]
-                    print(f"DEBUG: MAXGLOBAL+NEURON mapping - Cigna Open 1 → CN (Premium Plus)")
-            
-            # Map Cigna Open 2 → Premium (GN+)
-            elif "CIGNA OPEN 2" in local_network_upper or local_network_upper == "CIGNA OPEN 2":
-                # Try different tier name variations for GN+/Premium
-                tier_name_candidates = ["Premium", "GN+", "General Plus", "GN"]
-                for tier_name in tier_name_candidates:
-                    tier_number = tier_mapping_service.get_tier_number_for_network(maxhealth_network, tier_name) if maxhealth_network else None
-                    if tier_number:
-                        mapped_tier_names = [tier_name]
-                        mapped_tier_numbers = [tier_number]
-                        print(f"DEBUG: MAXGLOBAL+NEURON mapping - Cigna Open 2 → {tier_name} (GN+), tier_number: {tier_number}")
-                        break
-                else:
-                    # Fallback: use GN+ directly
-                    mapped_tier_names = ["GN+"]
-                    print(f"DEBUG: MAXGLOBAL+NEURON mapping - Cigna Open 2 → GN+ (Premium)")
-            
-            # Map Cigna Open 3 → Enhanced (RN)
-            elif "CIGNA OPEN 3" in local_network_upper or local_network_upper == "CIGNA OPEN 3":
-                # Try different tier name variations for RN/Enhanced
-                tier_name_candidates = ["Enhanced", "RN", "Restricted"]
-                for tier_name in tier_name_candidates:
-                    tier_number = tier_mapping_service.get_tier_number_for_network(maxhealth_network, tier_name) if maxhealth_network else None
-                    if tier_number:
-                        mapped_tier_names = [tier_name]
-                        mapped_tier_numbers = [tier_number]
-                        print(f"DEBUG: MAXGLOBAL+NEURON mapping - Cigna Open 3 → {tier_name} (RN), tier_number: {tier_number}")
-                        break
-                else:
-                    # Fallback: use RN directly
-                    mapped_tier_names = ["RN"]
-                    print(f"DEBUG: MAXGLOBAL+NEURON mapping - Cigna Open 3 → RN (Enhanced)")
+            if not is_smartcare_local_network:
+                # For MAXGLOBAL + NEURON, reject non-SmartCare local networks for TPA/old logic
+                print(f"DEBUG: MAXGLOBAL + NEURON detected but local_network '{local_network}' is not SmartCare 1/2/3. Only SmartCare mappings allowed. Rejecting local_network for TPA/old logic.")
+                local_network = None  # Clear local_network to prevent fallback mapping
         
-        if not mapped_tier_names and local_network:
+        # NEW LOGIC: If TPA is not provided, use "(Other)" TPA based on claim handler
+        # This handles cases where TPA is not found in PDF but we have claim handler + local network
+        effective_tpa = tpa
+        effective_local_network = local_network
+        
+        if not effective_tpa and claim_handler_name and local_network:
+            # Map claim handler to corresponding "(Other)" TPA
+            claim_handler_upper = claim_handler_name.upper()
+            if claim_handler_upper == "NAS":
+                effective_tpa = "NAS  (Other)"  # Note: double space in JSON
+            elif claim_handler_upper == "MEDNET":
+                effective_tpa = "Mednet (Other)"
+            elif claim_handler_upper == "NEURON":
+                effective_tpa = "Neuron  (Other)"  # Note: double space in JSON
+            
+            # Extract tier from local network if it contains claim handler name
+            # Examples: "NAS RN" -> "RN", "NEURON CN" -> "CN", "MEDNET Gold" -> "Gold"
+            if effective_tpa:
+                local_network_upper = local_network.upper().strip()
+                claim_handler_upper_stripped = claim_handler_upper.strip()
+                
+                # Remove claim handler name from local network to get tier
+                if local_network_upper.startswith(claim_handler_upper_stripped):
+                    tier_part = local_network_upper.replace(claim_handler_upper_stripped, "").strip()
+                    if tier_part:
+                        effective_local_network = tier_part
+                        print(f"DEBUG: Extracted tier '{tier_part}' from local_network '{local_network}' for claim handler '{claim_handler_name}'")
+                
+                print(f"DEBUG: TPA is null, using '(Other)' TPA based on claim handler: '{effective_tpa}', effective_local_network: '{effective_local_network}'")
+        
+        if effective_tpa and effective_local_network and claim_handler_name:
+            from app.services.network_engine_service import NetworkEngineService
+            network_engine_service = NetworkEngineService()
+            mapped_tier = network_engine_service.get_mapped_tier(effective_tpa, effective_local_network, claim_handler_name)
+            
+            if mapped_tier:
+                # Use the mapped tier from network_engine.json
+                mapped_tier_names = [mapped_tier]
+                print(f"DEBUG: Using TPA-based mapping: TPA='{effective_tpa}', local_network='{effective_local_network}', claim_handler='{claim_handler_name}' -> mapped_tier='{mapped_tier}'")
+                
+                # Get tier number for the mapped tier
+                maxhealth_network = tier_mapping_service.get_maxhealth_network(claim_handler_name)
+                if maxhealth_network:
+                    tier_number = tier_mapping_service.get_tier_number_for_network(maxhealth_network, mapped_tier)
+                    if tier_number:
+                        mapped_tier_numbers = [tier_number]
+                        print(f"DEBUG: Mapped tier '{mapped_tier}' -> tier_number: {tier_number}")
+            else:
+                print(f"DEBUG: No TPA-based mapping found for TPA='{effective_tpa}', local_network='{effective_local_network}', claim_handler='{claim_handler_name}', falling back to old logic")
+        
+        # Fallback to old logic if TPA mapping didn't work
+        # BUT: For MAXGLOBAL + NEURON, skip old logic - only use SmartCare mappings
+        if not mapped_tier_names:
+            # For MAXGLOBAL + NEURON, skip old logic entirely - only SmartCare mappings allowed
+            if is_maxglobal_neuron:
+                if not is_smartcare_local_network:
+                    print(f"DEBUG: MAXGLOBAL + NEURON: Skipping old logic fallback - local_network is not SmartCare. Only SmartCare 1/2/3 mappings are allowed.")
+                    # mapped_tier_names will remain empty, will be handled by SmartCare-specific mapping below
+                else:
+                    print(f"DEBUG: MAXGLOBAL + NEURON: TPA mapping failed but local_network is SmartCare. Will use SmartCare-specific mapping below.")
+            else:
+                # For non-MAXGLOBAL products, use old logic
+                network_mapping_service = NetworkMappingService()
+                print(f"DEBUG: Getting plan recommendation - local_network: '{local_network}', claim_handler: '{claim_handler_name}', product: '{product_name}'")
+                
+                filters = _derive_tier_filters(
+                    local_network,
+                    claim_handler_name,
+                    tier_mapping_service,
+                    product_name=product_name,
+                    network_mapping_service=network_mapping_service
+                )
+                
+                mapped_tier_names = filters["names"]
+                mapped_tier_numbers = filters["numbers"]
+                print(f"DEBUG: Initial tier filters - names: {mapped_tier_names}, numbers: {mapped_tier_numbers}")
+        
+        # CRITICAL: Special mapping for MAXGLOBAL + NEURON with SmartCare networks
+        # SmartCare 1 → Premium Plus (CN)
+        # SmartCare 2 → Premium (GN+)
+        # SmartCare 3 → Enhanced (RN)
+        # ONLY SmartCare mappings are allowed for MAXGLOBAL + NEURON
+        # Use original_local_network_for_smartcare if local_network was cleared
+        smartcare_local_network = local_network if local_network else original_local_network_for_smartcare
+        print(f"DEBUG: MAXGLOBAL+NEURON SmartCare mapping check - is_maxglobal_neuron: {is_maxglobal_neuron}, smartcare_local_network: '{smartcare_local_network}', mapped_tier_names: {mapped_tier_names}")
+        if is_maxglobal_neuron and smartcare_local_network and not mapped_tier_names:
+            local_network_upper = smartcare_local_network.upper().strip()
+            print(f"DEBUG: Entering MAXGLOBAL+NEURON SmartCare mapping block with local_network_upper: '{local_network_upper}'")
+            maxhealth_network = tier_mapping_service.get_maxhealth_network("NEURON")
+            print(f"DEBUG: MAXGLOBAL+NEURON maxhealth_network: '{maxhealth_network}'")
+            
+            # Map SmartCare 1 → Premium Plus (CN)
+            if "SMARTCARE 1" in local_network_upper or local_network_upper == "SMARTCARE 1" or "SMART CARE 1" in local_network_upper:
+                mapped_tier_names = ["CN"]
+                if maxhealth_network:
+                    tier_number = tier_mapping_service.get_tier_number_for_network(maxhealth_network, "CN")
+                    if tier_number:
+                        mapped_tier_numbers = [tier_number]
+                print(f"DEBUG: MAXGLOBAL+NEURON mapping - SmartCare 1 → CN (Premium Plus), tier_number: {mapped_tier_numbers[0] if mapped_tier_numbers else 'N/A'}")
+            
+            # Map SmartCare 2 → Premium (GN+)
+            elif "SMARTCARE 2" in local_network_upper or local_network_upper == "SMARTCARE 2" or "SMART CARE 2" in local_network_upper:
+                mapped_tier_names = ["GN+"]
+                if maxhealth_network:
+                    tier_number = tier_mapping_service.get_tier_number_for_network(maxhealth_network, "GN+")
+                    if tier_number:
+                        mapped_tier_numbers = [tier_number]
+                print(f"DEBUG: MAXGLOBAL+NEURON mapping - SmartCare 2 → GN+ (Premium), tier_number: {mapped_tier_numbers[0] if mapped_tier_numbers else 'N/A'}")
+            
+            # Map SmartCare 3 → Enhanced (RN)
+            elif "SMARTCARE 3" in local_network_upper or local_network_upper == "SMARTCARE 3" or "SMART CARE 3" in local_network_upper:
+                mapped_tier_names = ["RN"]
+                if maxhealth_network:
+                    tier_number = tier_mapping_service.get_tier_number_for_network(maxhealth_network, "RN")
+                    if tier_number:
+                        mapped_tier_numbers = [tier_number]
+                print(f"DEBUG: MAXGLOBAL+NEURON mapping - SmartCare 3 → RN (Enhanced), tier_number: {mapped_tier_numbers[0] if mapped_tier_numbers else 'N/A'}")
+            
+            # Also handle Cigna Open networks (for backward compatibility)
+            # Match "CIGNA OPEN 1", "CIGNAOPEN 1", "CIGNA OPEN1", etc.
+            elif "CIGNA" in local_network_upper and "OPEN" in local_network_upper and ("1" in local_network_upper or "ONE" in local_network_upper):
+                mapped_tier_names = ["CN"]
+                if maxhealth_network:
+                    tier_number = tier_mapping_service.get_tier_number_for_network(maxhealth_network, "CN")
+                    if tier_number:
+                        mapped_tier_numbers = [tier_number]
+                print(f"DEBUG: MAXGLOBAL+NEURON mapping - Cigna Open 1 → CN (Premium Plus), tier_number: {mapped_tier_numbers[0] if mapped_tier_numbers else 'N/A'}")
+            
+            elif "CIGNA" in local_network_upper and "OPEN" in local_network_upper and ("2" in local_network_upper or "TWO" in local_network_upper):
+                mapped_tier_names = ["GN+"]
+                if maxhealth_network:
+                    tier_number = tier_mapping_service.get_tier_number_for_network(maxhealth_network, "GN+")
+                    if tier_number:
+                        mapped_tier_numbers = [tier_number]
+                print(f"DEBUG: MAXGLOBAL+NEURON mapping - Cigna Open 2 → GN+ (Premium), tier_number: {mapped_tier_numbers[0] if mapped_tier_numbers else 'N/A'}")
+            
+            elif "CIGNA" in local_network_upper and "OPEN" in local_network_upper and ("3" in local_network_upper or "THREE" in local_network_upper):
+                mapped_tier_names = ["RN"]
+                if maxhealth_network:
+                    tier_number = tier_mapping_service.get_tier_number_for_network(maxhealth_network, "RN")
+                    if tier_number:
+                        mapped_tier_numbers = [tier_number]
+                print(f"DEBUG: MAXGLOBAL+NEURON mapping - Cigna Open 3 → RN (Enhanced), tier_number: {mapped_tier_numbers[0] if mapped_tier_numbers else 'N/A'}")
+            else:
+                # For MAXGLOBAL + NEURON, if local_network is not SmartCare, reject it
+                print(f"DEBUG: MAXGLOBAL + NEURON: local_network '{smartcare_local_network}' (upper: '{local_network_upper}') is not SmartCare 1/2/3 or Cigna Open 1/2/3. No mapping will be applied. Only SmartCare mappings are allowed.")
+        
+        # Skip old logic for MAXGLOBAL + NEURON if no SmartCare mapping was found
+        if not mapped_tier_names and local_network and not is_maxglobal_neuron:
             mapped_tier_names = tier_mapping_service.find_matching_tier_names(
                 local_network, claim_handler_name
             )
@@ -1806,6 +2005,14 @@ async def _get_plan_recommendation_for_category(
         
         # Filter external API items
         print(f"DEBUG: Filtering {len(external_items)} external API items with tier names: {mapped_tier_names}, target_group_category: '{target_group_category}'")
+        print(f"DEBUG: Mapped tier names for filtering: {mapped_tier_names}")
+        print(f"DEBUG: Mapped tier numbers for filtering: {mapped_tier_numbers}")
+        
+        # Debug: Show sample networkNames from external API
+        if external_items:
+            sample_network_names = [item.get("networkName", "N/A") for item in external_items[:5]]
+            print(f"DEBUG: Sample networkNames from external API (first 5): {sample_network_names}")
+        
         filtered_items = _filter_external_api_items(
             items=external_items,
             target_group_category=target_group_category,
@@ -1815,6 +2022,11 @@ async def _get_plan_recommendation_for_category(
             product_id=product_id
         )
         print(f"DEBUG: After filtering with tier names: {len(filtered_items)} items matched")
+        
+        # Debug: Show networkNames of filtered items
+        if filtered_items:
+            filtered_network_names = [item.get("networkName", "N/A") for item in filtered_items[:5]]
+            print(f"DEBUG: networkNames of filtered items (first 5): {filtered_network_names}")
         
         if not filtered_items:
             # Try without network tier filter as fallback
@@ -2184,17 +2396,19 @@ async def _process_file_for_network_detection(
             except Exception as e:
                 print(f"DEBUG: Could not extract images from PDF for insurer detection: {e}")
         
-        # METHOD 2: Extract claim_handler, local_network, and insurer from PDF text using LLM
+        # METHOD 2: Extract claim_handler, local_network, insurer, and TPA from PDF text using LLM
         # Always run LLM extraction for claim_handler and local_network
         # For insurer: use logo result if found, otherwise use LLM result
         llm_result = None
         extracted_insurer_name = None
+        extracted_tpa = None
         try:
             # Run LLM extraction in thread pool to avoid blocking event loop
             llm_result = await asyncio.to_thread(_extract_network_info_with_llm, extracted_text, allowed_networks, all_local_networks)
             if llm_result:
                 extracted_insurer_name = llm_result.get('insurer')
-                if llm_result.get('claim_handler') or llm_result.get('local_network') or extracted_insurer_name:
+                extracted_tpa = llm_result.get('tpa')
+                if llm_result.get('claim_handler') or llm_result.get('local_network') or extracted_insurer_name or extracted_tpa:
                     print(f"DEBUG: Using LLM extraction results: {llm_result}")
         except Exception as e:
             print(f"DEBUG: LLM extraction not available or failed: {e}. Using regex-based extraction.")
@@ -2602,7 +2816,8 @@ async def _process_file_for_network_detection(
                 allowed_networks=allowed_networks,
                 reason=f"No text found in first 2 pages. Defaulting to {default_network} based on product '{product_normalized}'.",
                 insurer=matched_insurer,
-                insurer_id=matched_insurer_id
+                insurer_id=matched_insurer_id,
+                tpa=extracted_tpa
             )
         
         # Search for network names in extracted text
@@ -2626,7 +2841,8 @@ async def _process_file_for_network_detection(
                     allowed_networks=allowed_networks,
                     reason=(f"Network '{detected_network}' found in PDF via LLM." if source == "llm" else f"Network '{detected_network}' found in PDF") + f" and is allowed for product '{product_normalized}'." + (f" Local network '{local_network}' detected." if local_network else ""),
                     insurer=matched_insurer,
-                    insurer_id=matched_insurer_id
+                    insurer_id=matched_insurer_id,
+                    tpa=extracted_tpa
                 )
             else:
                 # Network found but not allowed for this product, default to MEDNET (if allowed, otherwise first allowed)
@@ -2639,7 +2855,8 @@ async def _process_file_for_network_detection(
                     allowed_networks=allowed_networks,
                     reason=f"Network '{detected_network}' found in PDF but is not allowed for product '{product_normalized}'. Defaulting to {default_network}." + (f" Local network '{local_network}' detected." if local_network else ""),
                     insurer=matched_insurer,
-                    insurer_id=matched_insurer_id
+                    insurer_id=matched_insurer_id,
+                    tpa=extracted_tpa
                 )
         else:
             # No network found in PDF, default to MEDNET (if allowed, otherwise first allowed network)
@@ -2652,7 +2869,8 @@ async def _process_file_for_network_detection(
                 allowed_networks=allowed_networks,
                 reason=(f"No network found in PDF via LLM or regex. Defaulting to {default_network} based on product '{product_normalized}'.") + (f" Local network '{local_network}' detected." if local_network else ""),
                 insurer=matched_insurer,
-                insurer_id=matched_insurer_id
+                insurer_id=matched_insurer_id,
+                tpa=extracted_tpa
             )
         
     except HTTPException:
@@ -2956,7 +3174,8 @@ async def _process_single_file(
             policy_holder_type_reason=policy_holder_suggestion.get("reason"),
             category=category,
             filename=filename,
-            plan_recommendation=None  # Will be filled in batch
+            plan_recommendation=None,  # Will be filled in batch
+            tpa=network_result.tpa
         )
     else:
         # PARALLEL: Run product recommendation first, then network detection in parallel with policy holder type
@@ -3199,7 +3418,8 @@ async def _process_single_file(
             policy_holder_type_reason=policy_holder_suggestion.get("reason"),
             category=category,
             filename=filename,
-            plan_recommendation=None  # Will be filled in batch
+            plan_recommendation=None,  # Will be filled in batch
+            tpa=network_result.tpa
         )
 
 
@@ -3317,6 +3537,7 @@ async def analyze_tob(
     - detected_type: Type detected (company/individual/unknown)
     - detected_from: "logo" if detected from logo, null if no logo detected
     - policy_holder_type: Policy holder type determined from number of members (when manual=true or when TOB is processed)
+    - tpa: TPA (Third Party Administrator) name if available in PDF (e.g., "DubaiCare", "Aafiya TPA", etc.) or null if not found
     """
     # Detect content type and handle JSON vs multipart/form-data
     content_type = request.headers.get("content-type", "").lower()
@@ -3491,7 +3712,8 @@ async def analyze_tob(
                     policy_holder_type_reason=policy_holder_suggestion.get("reason"),
                     category=category,
                     filename="no_tob.pdf",  # Ignore filename in manual mode
-                    plan_recommendation=plan_recommendation
+                    plan_recommendation=plan_recommendation,
+                    tpa=None
                 )
                 responses.append(category_response)
             
@@ -3649,7 +3871,8 @@ async def analyze_tob(
                     policy_holder_type_reason=None,
                     category=file_data.category,
                     filename=file_data.path,
-                    plan_recommendation=None
+                    plan_recommendation=None,
+                    tpa=None
                 ))
             else:
                 processed_results.append(result)
@@ -3670,7 +3893,8 @@ async def analyze_tob(
                         'target_group_category': target_group_category_label,
                         'local_network': result.local_network,
                         'location': file_data.location if file_data else None,
-                        'product_name': result.product
+                        'product_name': result.product,
+                        'tpa': result.tpa  # Add TPA from result
                     })
         
         # Step 4: Batch fetch plan recommendations in parallel
@@ -3793,7 +4017,8 @@ async def analyze_tob(
                 policy_holder_type_reason=policy_holder_suggestion.get("reason"),
                 category="",  # No category for multipart/form-data
                 filename=file.filename if file else "no_tob.pdf",
-                plan_recommendation=plan_recommendation
+                plan_recommendation=plan_recommendation,
+                tpa=None
             )
             
             return MultipleTOBAnalysisWrapperResponse(
@@ -3906,7 +4131,8 @@ async def analyze_tob(
                         local_network=network_result.local_network,
                         location=None,  # No location for multipart/form-data
                         product_name=product_name,
-                        sql_server_db=sql_server_db
+                        sql_server_db=sql_server_db,
+                        tpa=network_result.tpa  # Pass TPA from network_result
                     )
             
             # Combine results
@@ -3931,7 +4157,8 @@ async def analyze_tob(
                 policy_holder_type_reason=policy_holder_suggestion.get("reason"),
                 category="",  # No category for multipart/form-data
                 filename=file.filename if file else "unknown.pdf",
-                plan_recommendation=plan_recommendation
+                plan_recommendation=plan_recommendation,
+                tpa=network_result.tpa
             )
         else:
             # Existing flow for total_members > 1 or not provided
@@ -4147,7 +4374,8 @@ async def analyze_tob(
                         local_network=network_result.local_network,
                         location=None,  # No location for multipart/form-data
                         product_name=product_name,
-                        sql_server_db=sql_server_db
+                        sql_server_db=sql_server_db,
+                        tpa=network_result.tpa  # Pass TPA from network_result
                     )
                     print(f"DEBUG: plan_recommendation result: {plan_recommendation is not None}")
                 else:
@@ -4177,7 +4405,8 @@ async def analyze_tob(
                 policy_holder_type_reason=policy_holder_suggestion.get("reason"),
                 category="",  # No category for multipart/form-data
                 filename=file.filename if file else "unknown.pdf",
-                plan_recommendation=plan_recommendation
+                plan_recommendation=plan_recommendation,
+                tpa=network_result.tpa
             )
         
         return MultipleTOBAnalysisWrapperResponse(

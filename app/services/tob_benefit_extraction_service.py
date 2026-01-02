@@ -606,36 +606,72 @@ DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
    - Note: If different coverage for different services (e.g., "Elective: Worldwide Excluding USA & Canada, Emergency: Worldwide"), extract both
 
 4. DEDUCTIBLE / EXCESS ON CONSULTATION:
-   - CRITICAL: This benefit pointer MUST be extracted from the "Out-patient treatment" section (or similar section title like "Outpatient treatment", "Out Patient Treatment", "Out-Patient Treatment"). This is the PRIMARY and PREFERRED source.
-   - STEP 1: Search for sections with titles like:
-     * "Out-patient treatment"
-     * "Outpatient treatment"
-     * "Out Patient Treatment"
-     * "Out-Patient Treatment"
-     * "Outpatient services"
-     * "Out-patient services"
-     * Any section that mentions outpatient treatment or outpatient services
-   - STEP 2: Within the Out-patient treatment section, look specifically for "Consultants' fees for consultations" (or similar phrases like "Consultant fees", "Consultation fees", "Consultants fees", "Consultant's fees", "Consultation charges")
-   - STEP 3: Extract ONLY the deductible/excess/co-insurance value associated with Consultants' fees for consultations:
-     * Extract ONLY: The deductible/excess amount or percentage with any maximums (e.g., "10% Coinsurance up to a maximum ceiling of AED 50", "20% co-insurance up to AED 50", "AED 50 deductible")
+   - CRITICAL EXTRACTION PRIORITY: If you find "Physician Consultation" or similar consultation-related sections, you MUST look for coverage percentages (e.g., "100% covered") in the SAME ROW, SAME COLUMN, or SAME SECTION. EXTRACT THE COVERAGE PERCENTAGE, NOT the deductible amount or descriptive text. This is the HIGHEST PRIORITY.
+   - PRIMARY EXTRACTION METHOD (for special TOB formats - USE THIS FIRST):
+     * STEP 1: Search for "Physician Consultation" or similar consultation-related sections (e.g., "Consultation", "Physician Consultation", "Doctor Consultation", "Consultation Services")
+     * STEP 2: When you find "Physician Consultation", look in the SAME ROW or SAME SECTION for coverage percentages. The coverage percentage might be:
+       - In the same line: "Physician Consultation ... 100% covered"
+       - In a separate column (right-aligned): "Physician Consultation" | "100% covered" (common in tables)
+       - In the same table row but different column: If "Physician Consultation" is in column 1, check column 2, 3, or the last column for "100% covered"
+       - Below the title: "Physician Consultation\n100% covered"
+       - With location information: "Within Abu Dhabi - 100% covered, Outside Abu Dhabi - 80% covered"
+       - IMPORTANT: In table structures, the coverage percentage is often in the RIGHTMOST column of the same row as "Physician Consultation"
+     * STEP 3: Look specifically for these patterns:
+       - "100% covered"
+       - "Within Abu Dhabi Emirate - 100% covered"
+       - "Outside Abu Dhabi Emirate - 80% covered"
+       - "Within Abu Dhabi - 100% covered, Outside Abu Dhabi - 80% covered"
+       - "Within [Location] - X% covered"
+       - "Outside [Location] - Y% covered"
+     * STEP 4: If coverage percentage is found, EXTRACT IT DIRECTLY (e.g., "100% covered" or "Within Abu Dhabi - 100% covered, Outside Abu Dhabi - 80% covered")
+     * CRITICAL RULES:
+       - If you see BOTH deductible text (e.g., "Deductible of AED 50") AND coverage percentage (e.g., "100% covered") in the same section, EXTRACT ONLY THE COVERAGE PERCENTAGE
+       - DO NOT extract deductible amounts (e.g., "AED 50 deductible", "Deductible of AED 50")
+       - DO NOT extract descriptive text (e.g., "Deductible not applicable for follow up within 7 days")
+       - The coverage percentage (e.g., "100% covered") is the REAL VALUE for this pointer, not the deductible
+       - Even if deductible text appears first or is more prominent, the coverage percentage takes priority
+     * EXAMPLE: If you see:
+       "Physician Consultation
+        Deductible of AED 50 (Deductible not applicable for follow up within 7 days)
+        100% covered"
+       Extract: "100% covered" (NOT "Deductible of AED 50 (Deductible not applicable for follow up within 7 days)")
+     * If multiple locations are mentioned, extract all of them in the format shown above
+   - FALLBACK METHOD (only if NO coverage percentage is found anywhere near "Physician Consultation"):
+     * Search for sections with titles like "Out-patient treatment", "Outpatient treatment", "Out Patient Treatment", "Out-Patient Treatment", "Outpatient services", "Out-patient services"
+     * Within the Out-patient treatment section, look specifically for "Consultants' fees for consultations" (or similar phrases like "Consultant fees", "Consultation fees", "Consultants fees", "Consultant's fees", "Consultation charges")
+     * Extract ONLY the deductible/excess/co-insurance value associated with Consultants' fees for consultations (e.g., "10% Coinsurance up to a maximum ceiling of AED 50", "20% co-insurance up to AED 50", "AED 50 deductible")
      * DO NOT extract the section title or descriptive explanation text
-     * Focus on the specific value for Consultants' fees for consultations within the Out-patient treatment section
-   - STEP 4: ONLY if NO "Out-patient treatment" section exists or "Consultants' fees for consultations" is not found in that section, then fall back to searching for general consultation deductible terms: "Deductible", "Excess", "Co-insurance", "Co-pay", "Out-of-pocket", "Deductible on Consultation", "Excess on Consultation", "Consultation Deductible", "Consultation Excess", "OPD Deductible", "Outpatient Deductible", "Consultation Deductible (For any services other than maternity & Dental)"
-   - Extract: ONLY the deductible/excess/co-insurance value from Consultants' fees for consultations in the Out-patient treatment section (e.g., "10% Coinsurance up to a maximum ceiling of AED 50", "20% co-insurance up to AED 50"), OR if that section doesn't exist, extract the general consultation deductible/co-insurance amount or percentage with any maximums
+   - Extract: If coverage percentages are found for Physician Consultation, extract those EXACTLY as shown (e.g., "100% covered" or "Within Abu Dhabi - 100% covered, Outside Abu Dhabi - 80% covered"). Otherwise, extract the deductible/excess/co-insurance value from Consultants' fees for consultations (e.g., "10% Coinsurance up to a maximum ceiling of AED 50", "20% co-insurance up to AED 50")
 
 5. CO-PAYMENT ON OUT PATIENT:
-   - CRITICAL: This benefit pointer MUST be extracted from the "Pathology, X-rays, diagnostic tests and therapies" section (or similar section title). This is the PRIMARY and PREFERRED source.
-   - STEP 1: Search for sections with titles like:
-     * "Pathology, X-rays, diagnostic tests and therapies"
-     * "Pathology, X-rays and diagnostic tests"
-     * "Pathology, X-rays, diagnostic tests"
-     * Any section that mentions pathology, X-rays, radiology, or diagnostic tests together
-   - STEP 2: In the Pathology/X-rays/diagnostic tests section, extract ONLY the coverage status/value:
-     * Extract ONLY: "Paid in full", "Covered", "Nil", "NIL", or any co-payment percentage/amount (e.g., "10% Coinsurance", "20% Co-Insurance up to AED 50")
+   - CRITICAL EXTRACTION PRIORITY: If you find "Diagnostics", "Laboratory", "X-Ray", "MRI", "CT-Scan", or similar test/lab-related sections with coverage percentages (e.g., "100% covered", "90% covered"), EXTRACT THE CALCULATED CO-PAYMENT PERCENTAGE (e.g., "Nil" for 100% covered, "10%" for 90% covered), NOT the descriptive text or provider-specific conditions. This is the HIGHEST PRIORITY.
+   - PRIMARY EXTRACTION METHOD (for special TOB formats - USE THIS FIRST):
+     * STEP 1: Search for sections mentioning "Diagnostics", "Laboratory", "X-Ray", "MRI", "CT-Scan", "Ultra Sound", "Laboratory tests", "Diagnostic tests", "Specialized investigation", "Scan", "Endoscopies", or similar test/lab-related terms
+     * STEP 2: When you find "Diagnostics" or "Laboratory", look in the SAME ROW or SAME SECTION for coverage percentages. The coverage percentage might be:
+       - In the same line: "Diagnostics (X-Ray, MRI...) ... 100% covered"
+       - In a separate column (right-aligned): "Diagnostics (X-Ray, MRI...)" | "100% covered" (common in tables)
+       - In the same table row but different column: If "Diagnostics" is in column 1, check column 2, 3, or the last column for "100% covered"
+       - Look for these patterns:
+         * "100% covered"
+         * "90% covered"
+         * "80% covered"
+       - IMPORTANT: In table structures, the coverage percentage is often in the RIGHTMOST column of the same row as "Diagnostics" or "Laboratory"
+     * STEP 3: If coverage percentage is found, CALCULATE and EXTRACT the co-payment percentage:
+       - Calculate: Co-payment = 100% - Coverage percentage
+       - Examples:
+         * "100% covered" → Extract as "Nil" (no co-payment)
+         * "90% covered" → Extract as "10%" (co-payment is 10%)
+         * "80% covered" → Extract as "20%" (co-payment is 20%)
+     * CRITICAL: EXTRACT ONLY THE CO-PAYMENT PERCENTAGE (e.g., "Nil", "10%", "20%") - DO NOT include:
+       - Descriptive text (e.g., "Diagnostics (X-Ray, MRI, CT-Scan, Ultra Sound, etc.), Laboratory")
+       - Provider-specific conditions (e.g., "10% coinsurance applicable in Cleveland Clinic Abu Dhabi (CCAD) and Nil for other providers")
+       - Additional explanatory text
+     * The coverage percentage (e.g., "100% covered") is the REAL VALUE - calculate the co-payment from it and extract only that
+   - FALLBACK METHOD (only if no coverage percentage is found):
+     * Search for sections with titles like "Pathology, X-rays, diagnostic tests and therapies", "Pathology, X-rays and diagnostic tests", "Pathology, X-rays, diagnostic tests", or any section that mentions pathology, X-rays, radiology, or diagnostic tests together
+     * In the Pathology/X-rays/diagnostic tests section, extract ONLY the coverage status/value: "Paid in full", "Covered", "Nil", "NIL", or any co-payment percentage/amount (e.g., "10% Coinsurance", "20% Co-Insurance up to AED 50")
      * DO NOT extract the section title or the descriptive explanation text
-     * The descriptive text (e.g., "We pay for: pathology, such as checking blood and urine samples...") is just explanation - ignore it
-   - STEP 3: ONLY if NO Pathology/X-rays/diagnostic tests section exists anywhere in the document, then fall back to searching for general outpatient co-payment terms: "Co-payment", "Co-pay", "Co-insurance", "Outpatient Co-pay", "OP Co-pay", "OPD Co-pay", "Outpatient Co-insurance", "Outpatient Cost Sharing", "OP Cost Share", "Outpatient Percentage", "OP Percentage", "Co-Payment on Out Patient", "Out-patient Co-Insurance / Deductibles"
-   - Extract: ONLY the coverage status/value from the Pathology/X-rays/diagnostic tests section (e.g., "Paid in full", "Covered", "Nil", "10% Coinsurance", "20% Co-Insurance up to AED 50"), OR if that section doesn't exist, extract the general outpatient co-payment percentage or amount with any conditions (e.g., "10% Coinsurance", "20% Co-Insurance (On top of applied deductible inside Network)")
+   - Extract: If coverage percentages are found for Diagnostics/Laboratory, calculate and extract ONLY the co-payment percentage (e.g., "Nil", "10%", "20%"). Otherwise, extract the coverage status/value from the Pathology/X-rays/diagnostic tests section (e.g., "Paid in full", "Covered", "Nil", "10% Coinsurance")
 
 6. CO-PAYMENT ON PHARMACY:
    - CRITICAL: This benefit pointer MUST be extracted from the "Out-patient treatment" section (or similar section title like "Outpatient treatment", "Out Patient Treatment", "Out-Patient Treatment"). This is the PRIMARY and PREFERRED source.
@@ -654,7 +690,16 @@ DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
      * DO NOT extract the section title or descriptive explanation text
      * Focus on the specific co-payment value for pharmacy/pharmaceutical/medicine items within the Out-patient treatment section
    - STEP 4: ONLY if NO "Out-patient treatment" section exists or pharmacy/pharmaceutical/medicine co-payment is not found in that section, then fall back to searching for general pharmacy co-payment terms: "Pharmacy Co-pay", "Drug Co-pay", "Medication Co-pay", "Pharmacy Co-insurance", "Prescription Co-pay", "Pharmaceutical Co-pay", "Medicine Co-pay", "Drug Co-insurance", "Pharmacy Cost Share", "Pharmaceuticals Co-Insurance", "Co-Payment on Pharmacy"
-   - Extract: ONLY the co-payment value from pharmacy/pharmaceutical/medicine items in the Out-patient treatment section. If "Paid in full" or "Covered" or "Nil" → return "Nil". Otherwise, extract the EXACT co-payment percentage or amount (e.g., "20% Co-Insurance", "10% Co-pay"), OR if that section doesn't exist, extract the general pharmacy co-payment percentage or amount
+   - ALTERNATIVE EXTRACTION METHOD (for special TOB formats - PRIORITIZE THIS WHEN FOUND):
+     * IMPORTANT: If you found coverage percentage for "Pharmaceuticals/Drugs Sublimit" (e.g., "100% covered", "90% covered", "80% covered"), then:
+       * Calculate the CO-PAYMENT ON PHARMACY as the remaining percentage from 100%
+       * Examples:
+         - If Pharmaceuticals is "100% covered" → Co-Payment on Pharmacy = "Nil" (no co-payment)
+         - If Pharmaceuticals is "90% covered" → Co-Payment on Pharmacy = "10%" (co-payment is 10%)
+         - If Pharmaceuticals is "80% covered" → Co-Payment on Pharmacy = "20%" (co-payment is 20%)
+       * This is the remaining percentage that the patient pays
+       * EXTRACT ONLY THE CO-PAYMENT PERCENTAGE (e.g., "Nil", "10%", "20%") - do not include additional text
+   - Extract: ONLY the co-payment value from pharmacy/pharmaceutical/medicine items in the Out-patient treatment section. If "Paid in full" or "Covered" or "Nil" → return "Nil". Otherwise, extract the EXACT co-payment percentage or amount (e.g., "20% Co-Insurance", "10% Co-pay"), OR if that section doesn't exist, extract the general pharmacy co-payment percentage or amount, OR if you found Pharmaceuticals coverage percentage, calculate and extract the remaining percentage as co-payment (e.g., if Pharmaceuticals is "90% covered", extract "10%" or "10% co-payment")
 
 7. PHARMACEUTICALS/DRUGS SUBLIMIT:
    - CRITICAL: This benefit pointer MUST be extracted from the "Out-patient treatment" section (or similar section title like "Outpatient treatment", "Out Patient Treatment", "Out-Patient Treatment"). This is the PRIMARY and PREFERRED source.
@@ -672,7 +717,15 @@ DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
      * DO NOT extract the section title or descriptive explanation text
      * Focus on the specific limit/sublimit value for Prescribed medicines within the Out-patient treatment section
    - STEP 4: ONLY if NO "Out-patient treatment" section exists or "Prescribed medicines" limit is not found in that section, then fall back to searching for general pharmaceutical sublimit terms: "Drug Sublimit", "Pharmaceutical Sublimit", "Medicine Limit", "Drug Limit", "Pharmacy Limit", "Prescription Limit", "Medication Sublimit", "Pharmaceutical Limit", "Drug Coverage Limit", "Medicine Coverage Limit"
-   - Extract: ONLY the sublimit/limit value from Prescribed medicines in the Out-patient treatment section (e.g., "AED 73,450", "AED 50,000 per year"), OR if that section doesn't exist, extract the general pharmaceutical/drug sublimit amount with currency
+   - ALTERNATIVE EXTRACTION METHOD (for special TOB formats - PRIORITIZE THIS WHEN FOUND):
+     * IMPORTANT: If you find sections mentioning "Pharmaceuticals", "Long term medications", "Prescription drugs", "Medicines", "Pharmacy", "Drugs", or similar pharmaceutical-related terms with coverage percentages like:
+       - "100% covered"
+       - "90% covered"
+       - "80% covered"
+     * EXTRACT THE COVERAGE PERCENTAGE DIRECTLY (e.g., "100% covered", "90% covered")
+     * This is the PREFERRED format for this pointer when found - extract the exact coverage percentage
+     * DO NOT extract currency amounts if coverage percentages are found - prioritize the coverage percentage
+   - Extract: ONLY the sublimit/limit value from Prescribed medicines in the Out-patient treatment section (e.g., "AED 73,450", "AED 50,000 per year"), OR if that section doesn't exist, extract the general pharmaceutical/drug sublimit amount with currency, OR if you find coverage percentages for Pharmaceuticals, extract those EXACTLY as shown (e.g., "100% covered", "90% covered")
 
 8. HOSPITAL ACCOMMODATION:
    - Look for: "Hospital Accommodation", "Room Type", "Accommodation", "Room Category", "Hospital Room", "Inpatient Room", "Room Charges", "Accommodation Charges", "Room and Board", "Private Room", "Semi-Private Room", "Standard Room", "Suite", "Accommodation (Upgrading up on patient request or in case of nonavailability of covered Room Type is at the expenses of insured member)", "In-patient cash benefit if Free of Charge treatment is taken free of charge at a Govt. Facility in UAE"
@@ -1196,6 +1249,115 @@ EXAMPLES OF GOOD EXTRACTIONS:
             normalized["pre_existing_and_chronic_conditions"] = self._simplify_pre_existing_conditions(
                 normalized["pre_existing_and_chronic_conditions"]
             )
+        
+        # POST-PROCESSING: Calculate Co-Payment on Pharmacy from Pharmaceuticals coverage percentage
+        # If Pharmaceuticals has coverage percentage (e.g., "90% covered"), calculate co-payment as remaining percentage
+        pharmaceuticals = normalized.get("pharmaceuticals_drugs_sublimit")
+        if pharmaceuticals and isinstance(pharmaceuticals, str):
+            # Check if Pharmaceuticals contains coverage percentage
+            coverage_match = re.search(r'(\d+)%\s*covered', pharmaceuticals, re.IGNORECASE)
+            if coverage_match:
+                coverage_pct = int(coverage_match.group(1))
+                co_payment_pct = 100 - coverage_pct
+                if co_payment_pct == 0:
+                    calculated_co_pay = "Nil"
+                else:
+                    calculated_co_pay = f"{co_payment_pct}%"
+                
+                # Always calculate and set Co-Payment on Pharmacy from Pharmaceuticals coverage percentage
+                # This is a derived field based on Pharmaceuticals coverage
+                current_pharmacy_co_pay = normalized.get("co_payment_on_pharmacy")
+                # If not already set or if it's a provider-specific condition (e.g., "10% coinsurance applicable in Cleveland Clinic...")
+                # Replace it with the calculated value from Pharmaceuticals
+                if not current_pharmacy_co_pay or current_pharmacy_co_pay in [None, "null", "", "None"]:
+                    normalized["co_payment_on_pharmacy"] = calculated_co_pay
+                    print(f"DEBUG: Calculated Co-Payment on Pharmacy from Pharmaceuticals coverage: {coverage_pct}% covered → {calculated_co_pay} co-payment")
+                elif "coinsurance applicable" in current_pharmacy_co_pay.lower() or "for other providers" in current_pharmacy_co_pay.lower():
+                    # If it contains provider-specific conditions, replace with calculated value
+                    normalized["co_payment_on_pharmacy"] = calculated_co_pay
+                    print(f"DEBUG: Replaced provider-specific Co-Payment on Pharmacy with calculated value from Pharmaceuticals: {coverage_pct}% covered → {calculated_co_pay} co-payment")
+        
+        # POST-PROCESSING: Calculate Co-Payment on Out Patient from diagnostics coverage percentage
+        # If diagnostics/labs/tests have coverage percentage (e.g., "90% covered"), calculate co-payment as remaining percentage
+        # Check if co_payment_on_out_patient contains coverage percentage instead of co-payment
+        co_payment_out_patient = normalized.get("co_payment_on_out_patient")
+        if co_payment_out_patient and isinstance(co_payment_out_patient, str):
+            # Check if it contains coverage percentage (e.g., "100% covered", "90% covered")
+            coverage_match = re.search(r'(\d+)%\s*covered', co_payment_out_patient, re.IGNORECASE)
+            if coverage_match:
+                coverage_pct = int(coverage_match.group(1))
+                co_payment_pct = 100 - coverage_pct
+                if co_payment_pct == 0:
+                    calculated_co_pay = "Nil"
+                else:
+                    calculated_co_pay = f"{co_payment_pct}%"
+                normalized["co_payment_on_out_patient"] = calculated_co_pay
+                print(f"DEBUG: Calculated Co-Payment on Out Patient from coverage percentage: {coverage_pct}% covered → {calculated_co_pay} co-payment")
+        
+        # POST-PROCESSING: Clean up Deductible/Excess on Consultation
+        # If it contains deductible amounts or descriptive text instead of coverage percentages, try to detect and warn
+        deductible_excess = normalized.get("deductible_excess_on_consultation")
+        if deductible_excess and isinstance(deductible_excess, str):
+            # Check if it contains deductible amounts (e.g., "AED 50", "AED 50 deductible")
+            deductible_pattern = r'AED\s*\d+|deductible\s*of\s*AED\s*\d+'
+            if re.search(deductible_pattern, deductible_excess, re.IGNORECASE):
+                # Check if it also contains coverage percentage
+                coverage_match = re.search(r'(\d+)%\s*covered|within\s+.*?(\d+)%\s*covered|outside\s+.*?(\d+)%\s*covered', deductible_excess, re.IGNORECASE)
+                if coverage_match:
+                    # Extract only the coverage percentage part
+                    # Try to extract coverage percentages with locations
+                    location_coverage = re.findall(r'(within|outside)\s+([^-]+?)\s*-\s*(\d+)%\s*covered', deductible_excess, re.IGNORECASE)
+                    if location_coverage:
+                        # Reconstruct coverage percentage string with locations
+                        coverage_parts = []
+                        for loc_type, location, pct in location_coverage:
+                            coverage_parts.append(f"{loc_type.capitalize()} {location.strip()} - {pct}% covered")
+                        normalized["deductible_excess_on_consultation"] = ", ".join(coverage_parts)
+                        print(f"DEBUG: Extracted coverage percentage from Deductible/Excess on Consultation: {normalized['deductible_excess_on_consultation']}")
+                    else:
+                        # Extract simple coverage percentage
+                        simple_coverage = re.search(r'(\d+)%\s*covered', deductible_excess, re.IGNORECASE)
+                        if simple_coverage:
+                            normalized["deductible_excess_on_consultation"] = f"{simple_coverage.group(1)}% covered"
+                            print(f"DEBUG: Extracted coverage percentage from Deductible/Excess on Consultation: {normalized['deductible_excess_on_consultation']}")
+                else:
+                    # Contains deductible but no coverage percentage - this is wrong, log warning
+                    print(f"WARNING: Deductible/Excess on Consultation contains deductible amount but no coverage percentage: {deductible_excess}")
+                    print(f"WARNING: The LLM should have extracted a coverage percentage (e.g., '100% covered') from the 'Physician Consultation' section instead of the deductible amount. Please check the PDF to ensure the coverage percentage exists in the same row/section as 'Physician Consultation'.")
+        
+        # POST-PROCESSING: Clean up Co-Payment on Out Patient
+        # Remove provider-specific conditions and descriptive text, keep only the co-payment percentage
+        co_payment_out_patient = normalized.get("co_payment_on_out_patient")
+        if co_payment_out_patient and isinstance(co_payment_out_patient, str):
+            # Check if it contains provider-specific conditions (e.g., "10% coinsurance applicable in Cleveland Clinic...")
+            if "applicable in" in co_payment_out_patient.lower() or "for other providers" in co_payment_out_patient.lower():
+                # Try to extract just the percentage or "Nil"
+                # Look for patterns like "10% coinsurance" or "Nil"
+                percentage_match = re.search(r'(\d+)%', co_payment_out_patient)
+                nil_match = re.search(r'\bnil\b', co_payment_out_patient, re.IGNORECASE)
+                
+                if nil_match and not percentage_match:
+                    normalized["co_payment_on_out_patient"] = "Nil"
+                    print(f"DEBUG: Cleaned up Co-Payment on Out Patient: removed provider-specific conditions, extracted 'Nil'")
+                elif percentage_match:
+                    normalized["co_payment_on_out_patient"] = f"{percentage_match.group(1)}%"
+                    print(f"DEBUG: Cleaned up Co-Payment on Out Patient: removed provider-specific conditions, extracted '{normalized['co_payment_on_out_patient']}'")
+            
+            # Check if it contains descriptive text (e.g., "Diagnostics (X-Ray, MRI...), Laboratory")
+            if "diagnostics" in co_payment_out_patient.lower() and "laboratory" in co_payment_out_patient.lower():
+                # This is descriptive text, not the actual value - try to find coverage percentage
+                coverage_match = re.search(r'(\d+)%\s*covered', co_payment_out_patient, re.IGNORECASE)
+                if coverage_match:
+                    coverage_pct = int(coverage_match.group(1))
+                    co_payment_pct = 100 - coverage_pct
+                    if co_payment_pct == 0:
+                        normalized["co_payment_on_out_patient"] = "Nil"
+                    else:
+                        normalized["co_payment_on_out_patient"] = f"{co_payment_pct}%"
+                    print(f"DEBUG: Extracted co-payment from descriptive text in Co-Payment on Out Patient: {coverage_pct}% covered → {normalized['co_payment_on_out_patient']}")
+                else:
+                    # No coverage percentage found in descriptive text - this is wrong, log warning
+                    print(f"WARNING: Co-Payment on Out Patient contains descriptive text but no coverage percentage: {co_payment_out_patient}")
         
         # Normalize Co-Payment on Pharmacy: "Paid in full", "Covered", "Nil", "NIL" should be converted to "Nil"
         if normalized.get("co_payment_on_pharmacy"):
