@@ -1139,7 +1139,9 @@ async def get_plan_variations_by_benefit_pointers(
         return math.floor(converted_amount)
     
     def _extract_numeric_value(text: Optional[str]) -> Optional[float]:
-        """Extract numeric value from text like 'AED 2,500,000' or 'AED 1 Million'."""
+        """Extract numeric value from text like 'AED 2,500,000' or 'AED 1 Million'.
+        For text with both percentage and amount (e.g., '20% max. of AED 50'), extracts the amount, not the percentage.
+        """
         if not text:
             return None
         
@@ -1149,6 +1151,25 @@ async def get_plan_variations_by_benefit_pointers(
         if not isinstance(text, str):
             text = str(text)
         
+        # First, try to extract currency amount (prioritize amount over percentage)
+        # Pattern: "AED 50", "USD 100", "EUR 25", etc.
+        currency_amount_pattern = r'\b(AED|USD|EUR|GBP)[:\s]*\(?\s*(\d{1,3}(?:,\d{2,3})*(?:\.\d+)?)'
+        currency_match = re.search(currency_amount_pattern, text, re.IGNORECASE)
+        if currency_match:
+            amount_str = currency_match.group(2).replace(',', '').replace(' ', '')
+            try:
+                amount = float(amount_str)
+                # Check for million/thousand multipliers after the amount
+                text_after_amount = text[currency_match.end():].upper()
+                if "MILLION" in text_after_amount or re.search(r"\d+(?:\.\d+)?M\b", text_after_amount):
+                    return amount * 1_000_000
+                if "THOUSAND" in text_after_amount or re.search(r"\d+(?:\.\d+)?K\b", text_after_amount):
+                    return amount * 1_000
+                return amount
+            except ValueError:
+                pass
+        
+        # Fallback: extract first number (old behavior)
         normalized = text.upper()
         # Remove currency prefixes
         for prefix in ("AED", "USD", "EUR", "GBP"):
@@ -1313,7 +1334,36 @@ async def get_plan_variations_by_benefit_pointers(
             return max(m['value'] for m in comma_matches)
         
         # Step 2: Only if NO comma matches found, try patterns WITHOUT commas
-        # But use a more restrictive pattern to avoid matching partial numbers
+        # First try patterns that require word boundaries to avoid matching partial numbers
+        # Pattern: "AED 50", "up to AED 50", "max AED 50", etc.
+        currency_with_word_boundary_patterns = [
+            (r'\bAED[:\s]+(\d{1,}(?:\.\d+)?)\b', True),  # AED with any digits (word boundary prevents partial matches)
+            (r'\bUSD[:\s]+(\d{1,}(?:\.\d+)?)\b', False),
+            (r'\bEUR[:\s]+(\d{1,}(?:\.\d+)?)\b', False),
+            (r'\bGBP[:\s]+(\d{1,}(?:\.\d+)?)\b', False),
+        ]
+        
+        currency_value = None
+        for pattern, is_preferred in currency_with_word_boundary_patterns:
+            matches = re.finditer(pattern, benefit_value, re.IGNORECASE)
+            for match in matches:
+                try:
+                    value_str = match.group(1).replace(',', '').replace(' ', '')
+                    value = float(value_str)
+                    # For small amounts (like AED 50), prioritize them if they appear after percentage
+                    # This handles "20% up to AED 50" correctly
+                    if is_preferred:
+                        return value
+                    if currency_value is None:
+                        currency_value = value
+                except:
+                    continue
+        
+        # If we found a currency value (non-AED), return it
+        if currency_value is not None:
+            return currency_value
+        
+        # Step 3: Try patterns without word boundaries for edge cases (but be more careful)
         currency_without_commas_patterns = [
             (r'AED[:\s\(\)]+(\d{4,}(?:\.\d+)?)', True),  # AED with 4+ digits (avoids matching "2" from "2,500")
             (r'USD[:\s\(\)]+(\d{4,}(?:\.\d+)?)', False),
@@ -1321,7 +1371,6 @@ async def get_plan_variations_by_benefit_pointers(
             (r'GBP[:\s\(\)]+(\d{4,}(?:\.\d+)?)', False),
         ]
         
-        currency_value = None
         for pattern, is_preferred in currency_without_commas_patterns:
             matches = re.finditer(pattern, benefit_value, re.IGNORECASE)
             for match in matches:
@@ -1412,10 +1461,10 @@ async def get_plan_variations_by_benefit_pointers(
         "Pre-existing and Chronic Conditions": "Pre-existing and Chronic Conditions"
     }
     
-    # Initialize LLM comparison service with OpenAI (same as other APIs)
+    # Initialize LLM comparison service with Gemini (faster and more accurate for variations)
     endpoint_logger = logging.getLogger(__name__)
-    endpoint_logger.info("Using OpenAI for /plans/variations endpoint comparison")
-    llm_comparison_service = VariationLLMComparisonService(provider_override='openai')
+    endpoint_logger.info("Using Gemini for /plans/variations endpoint comparison")
+    llm_comparison_service = VariationLLMComparisonService(provider_override='gemini')
     
     # Collect all tasks first for parallel processing
     llm_tasks = []
@@ -1461,9 +1510,31 @@ async def get_plan_variations_by_benefit_pointers(
             # Extract all currencies from TOB benefit (handles cases like "USD 1,000 (AED 3,673)")
             tob_currencies = _extract_all_currencies_from_benefit_pointer(benefit_value)
             
+            # Extract percentage from TOB benefit if it exists (for complex variations like "20% up to AED 50")
+            # Extract this FIRST so we can use it to filter variations
+            tob_percentage_value = None
+            if '%' in str(benefit_value):
+                pct_match = re.search(r'(\d+(?:\.\d+)?)\s*%', str(benefit_value))
+                if pct_match:
+                    tob_percentage_value = float(pct_match.group(1))
+            
             # Extract numeric value from benefit pointer with improved logic
             # Prefer currency amounts (AED) over percentages
+            # For "20% up to AED 50", this should extract 50 (the amount), not 20 (the percentage)
             tob_numeric_value = _extract_numeric_value_from_benefit_pointer(benefit_value)
+            
+            # If we have both percentage and amount, ensure tob_numeric_value is the amount, not percentage
+            # If tob_numeric_value equals tob_percentage_value, it means we extracted the percentage instead of amount
+            if tob_percentage_value is not None and tob_numeric_value is not None:
+                if abs(tob_numeric_value - tob_percentage_value) < 0.01:
+                    # We extracted the percentage instead of amount, try to extract amount again
+                    # Look specifically for currency amount after the percentage
+                    amount_match = re.search(r'%\s*(?:up\s+to|max|maximum|limit)[:\s]*(?:AED|USD|EUR|GBP)[:\s]*(\d+(?:\.\d+)?)', str(benefit_value), re.IGNORECASE)
+                    if not amount_match:
+                        # Try simpler pattern: percentage followed by currency amount
+                        amount_match = re.search(r'%\s+.*?(?:AED|USD|EUR|GBP)[:\s]+(\d+(?:\.\d+)?)', str(benefit_value), re.IGNORECASE)
+                    if amount_match:
+                        tob_numeric_value = float(amount_match.group(1))
             
             # Detect currency in TOB benefit (for backward compatibility)
             tob_currency = _detect_currency(str(benefit_value))
@@ -1474,13 +1545,6 @@ async def get_plan_variations_by_benefit_pointers(
                 tob_percentage = abs(tob_numeric_value)  # Convert to positive percentage
             else:
                 tob_percentage = None
-            
-            # Extract percentage from TOB benefit if it exists (for complex variations like "20% up to AED 50")
-            tob_percentage_value = None
-            if '%' in str(benefit_value):
-                pct_match = re.search(r'(\d+(?:\.\d+)?)\s*%', str(benefit_value))
-                if pct_match:
-                    tob_percentage_value = float(pct_match.group(1))
             
             # Helper function to check if variation meets TOB requirement
             def variation_meets_requirement(variation_desc: str, variation_note: str = None) -> bool:

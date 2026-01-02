@@ -324,18 +324,35 @@ Variation {i + 1}:
         }
         
         # Generate content with structured output
-        generation_config = {
+        # Try with response_mime_type first (for newer Gemini SDK versions)
+        # If it fails, fall back to config without response_mime_type
+        generation_config_with_mime = {
             "temperature": 0.2,
             "max_output_tokens": 2000,
             "response_mime_type": "application/json",
             "response_schema": json_schema
         }
         
-        logger.debug(f"Gemini request: prompt length={len(prompt)} chars, max_output_tokens={generation_config['max_output_tokens']}")
-        response = model.generate_content(
-            prompt,
-            generation_config=generation_config
-        )
+        generation_config_without_mime = {
+            "temperature": 0.2,
+            "max_output_tokens": 2000,
+            "response_schema": json_schema
+        }
+        
+        logger.debug(f"Gemini request: prompt length={len(prompt)} chars")
+        try:
+            # Try with response_mime_type first
+            response = model.generate_content(
+                prompt,
+                generation_config=generation_config_with_mime
+            )
+        except Exception as e:
+            # Fallback if response_mime_type is not supported
+            logger.warning(f"response_mime_type not supported, using fallback config: {e}")
+            response = model.generate_content(
+                prompt,
+                generation_config=generation_config_without_mime
+            )
         
         logger.debug(f"Gemini response received: {len(response.text)} chars")
         # Parse JSON response
