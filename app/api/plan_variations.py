@@ -2149,6 +2149,59 @@ async def get_plan_variations_by_benefit_pointers(
                     x.additional_premium if x.additional_premium is not None else 0.0
                 ))
                 
+                # Check if TOB indicates full coverage (100% covered, fully covered, paid in full, etc.)
+                # If so, filter out all variations with co-payments and only keep Nil/default variations
+                tob_value_lower = str(benefit_value).lower() if benefit_value else ""
+                full_coverage_indicators = [
+                    "100% covered",
+                    "fully covered",
+                    "paid in full",
+                    "covered in full",
+                    "100% paid",
+                    "fully paid",
+                    "100%",
+                    "covered",
+                    "in full"
+                ]
+                
+                tob_indicates_full_coverage = any(indicator in tob_value_lower for indicator in full_coverage_indicators)
+                
+                # If TOB indicates full coverage, filter to only full coverage or Nil/default variations
+                if tob_indicates_full_coverage:
+                    # First, check if there's a variation that explicitly matches "fully covered" or "100% covered"
+                    full_coverage_variations = []
+                    for v in all_variations:
+                        desc_lower = (v.benefit_description or "").lower()
+                        name_lower = (v.benefit_name or "").lower()
+                        # Check if variation explicitly says fully covered
+                        if any(indicator in desc_lower or indicator in name_lower 
+                               for indicator in ["100% covered", "fully covered", "paid in full", "covered in full", "100% paid", "fully paid"]):
+                            full_coverage_variations.append(v)
+                    
+                    if full_coverage_variations:
+                        # If we found variations that explicitly match full coverage, use those
+                        all_variations = full_coverage_variations
+                    else:
+                        # If no explicit full coverage variation, check for "Nil" variation
+                        nil_variations = [
+                            v for v in all_variations
+                            if (v.benefit_description or "").lower().strip() == "nil" or
+                               (v.benefit_name or "").lower().strip() == "nil"
+                        ]
+                        
+                        # If Nil variation exists, only return that
+                        if nil_variations:
+                            all_variations = nil_variations
+                        else:
+                            # If no explicit Nil, filter to only default variations (additional_premium = 0 or null)
+                            all_variations = [
+                                v for v in all_variations
+                                if v.additional_premium is None or v.additional_premium == 0.0
+                            ]
+                            # If we have default variations, take the first one (should be Nil)
+                            if all_variations:
+                                all_variations = [all_variations[0]]
+                
                 # Helper function to check if text-based TOB matches default variation semantically
                 def text_matches_default(tob_text: str, default_text: str) -> bool:
                     """Check if TOB text semantically matches default variation text"""
@@ -2527,48 +2580,130 @@ async def get_plan_variations_by_benefit_pointers(
             comparison_reason = ""
             meets_requirement = False
             
-            # Check if TOB matches default plan value
-            if tob_matches_default:
+            # Check if TOB indicates full coverage - if so, only return default/Nil variation
+            tob_value_lower = str(benefit_value).lower() if benefit_value else ""
+            full_coverage_indicators = [
+                "100% covered",
+                "fully covered",
+                "paid in full",
+                "covered in full",
+                "100% paid",
+                "fully paid",
+                "100%",
+                "covered",
+                "in full"
+            ]
+            tob_indicates_full_coverage = any(indicator in tob_value_lower for indicator in full_coverage_indicators)
+            
+            # If TOB indicates full coverage, skip all recommendation logic and only return full coverage/Nil variation
+            if tob_indicates_full_coverage:
+                # First, try to find the best matching variation based on TOB text
+                # Priority: exact match > semantic match > any full coverage match > Nil
+                full_coverage_variation = None
+                exact_match = None
+                semantic_match = None
+                any_full_coverage_match = None
+                
+                # Normalize TOB text for matching
+                tob_normalized = tob_value_lower.strip()
+                
+                for var in all_variations:
+                    desc_lower = (var.benefit_description or "").lower().strip()
+                    name_lower = (var.benefit_name or "").lower().strip()
+                    var_text = desc_lower or name_lower
+                    
+                    # Priority 1: Exact match (TOB text exactly matches variation text)
+                    if tob_normalized == var_text:
+                        exact_match = var
+                        break
+                    
+                    # Priority 2: Semantic match (TOB says "fully covered" and variation says "fully covered" or vice versa)
+                    # Check if TOB and variation use semantically equivalent terms
+                    if not semantic_match:
+                        if ("fully covered" in tob_normalized and "fully covered" in var_text) or \
+                           ("100% covered" in tob_normalized and "100% covered" in var_text) or \
+                           ("paid in full" in tob_normalized and "paid in full" in var_text) or \
+                           ("100%" in tob_normalized and "100%" in var_text and "covered" in tob_normalized and "covered" in var_text):
+                            semantic_match = var
+                    
+                    # Priority 3: Any full coverage indicator match
+                    if not any_full_coverage_match:
+                        if any(indicator in desc_lower or indicator in name_lower 
+                               for indicator in ["100% covered", "fully covered", "paid in full", "covered in full", "100% paid", "fully paid"]):
+                            any_full_coverage_match = var
+                
+                # Use best match found (exact > semantic > any full coverage)
+                full_coverage_variation = exact_match or semantic_match or any_full_coverage_match
+                
+                # If no explicit full coverage variation, look for Nil or default variation
+                if not full_coverage_variation:
+                    for var in all_variations:
+                        desc_lower = (var.benefit_description or "").lower().strip()
+                        name_lower = (var.benefit_name or "").lower().strip()
+                        if desc_lower == "nil" or name_lower == "nil" or (var.additional_premium is None or var.additional_premium == 0.0):
+                            full_coverage_variation = var
+                            break
+                
+                if full_coverage_variation:
+                    # Mark only the full coverage/Nil/default variation
+                    for i, var in enumerate(all_variations):
+                        if (var.plan_coverage_id == full_coverage_variation.plan_coverage_id and 
+                            var.benefit_id == full_coverage_variation.benefit_id):
+                            all_variations[i] = VariationBenefitResponse(
+                                plan_coverage_id=var.plan_coverage_id,
+                                benefit_id=var.benefit_id,
+                                benefit_name=var.benefit_name,
+                                benefit_description=var.benefit_description,
+                                category_name=var.category_name,
+                                is_covered=var.is_covered,
+                                note=var.note,
+                                sequence=var.sequence,
+                                limit_value=var.limit_value,
+                                additional_premium=var.additional_premium,
+                                ai_recommended=False  # Default/Nil should not be marked as recommended
+                            )
+                            break
+                    
+                    # Filter to only show the full coverage/Nil/default variation
+                    all_variations = [v for v in all_variations if (v.plan_coverage_id == full_coverage_variation.plan_coverage_id and v.benefit_id == full_coverage_variation.benefit_id)]
+                    
+                    # Determine reason message based on what was found
+                    desc_lower = (full_coverage_variation.benefit_description or "").lower()
+                    name_lower = (full_coverage_variation.benefit_name or "").lower()
+                    if any(indicator in desc_lower or indicator in name_lower 
+                           for indicator in ["100% covered", "fully covered", "paid in full"]):
+                        comparison_reason = "TOB indicates full coverage - returning matching full coverage variation"
+                    else:
+                        comparison_reason = "TOB indicates full coverage (100% covered/fully covered/paid in full) - returning default Nil variation"
+                    meets_requirement = True
+                else:
+                    comparison_reason = "TOB indicates full coverage but no matching full coverage or Nil/default variation found"
+                    meets_requirement = False
+            # Check if TOB matches default plan value (only if full coverage was not detected)
+            elif not tob_indicates_full_coverage and tob_matches_default:
                 comparison_reason = "TOB value matches default plan value - returning default variation"
                 meets_requirement = True
             
-            # Extract numeric value from frontend payload (needed for both cases)
-            frontend_numeric_value = _extract_numeric_value_from_benefit_pointer(benefit_value)
+            # If full coverage was detected, skip all recommendation logic
+            if not (tob_indicates_full_coverage and meets_requirement):
+                # Extract numeric value from frontend payload (needed for both cases)
+                frontend_numeric_value = _extract_numeric_value_from_benefit_pointer(benefit_value)
+                
+                # Detect if this is a complex variation (has both percentage AND amount)
+                # Examples: "20% up to max of AED 50", "10% max. of AED 25"
+                tob_has_percentage = bool(re.search(r'\d+(?:\.\d+)?\s*%', str(benefit_value)))
+                tob_has_amount = bool(re.search(r'AED|USD|EUR|GBP|\d+.*(?:max|up to|limit)', str(benefit_value), re.IGNORECASE))
+                is_complex_variation = tob_has_percentage and tob_has_amount
             
-            # Detect if this is a complex variation (has both percentage AND amount)
-            # Examples: "20% up to max of AED 50", "10% max. of AED 25"
-            tob_has_percentage = bool(re.search(r'\d+(?:\.\d+)?\s*%', str(benefit_value)))
-            tob_has_amount = bool(re.search(r'AED|USD|EUR|GBP|\d+.*(?:max|up to|limit)', str(benefit_value), re.IGNORECASE))
-            is_complex_variation = tob_has_percentage and tob_has_amount
-            
-            # Also check if variations have both percentage and amount
-            if not is_complex_variation and all_variations:
-                for var in all_variations[:3]:  # Check first few variations
-                    desc = (var.benefit_description or var.benefit_name or "").lower()
-                    if '%' in desc and ('max' in desc or 'aed' in desc or 'usd' in desc):
-                        is_complex_variation = True
-                        break
-            
-            if all_variations:
-                # Use LLM for:
-                # 1. Complex variations (has both percentage AND amount)
-                # 2. Text-based variations (when tob_numeric_value is None)
-                # Examples: "20% up to max of AED 50", "Worldwide Excluding U.S.", "Premium Network"
-                if is_complex_variation or tob_numeric_value is None:
-                    # Convert variations to dict format for LLM service
-                    variations_dict = [
-                        {
-                            "benefit_name": v.benefit_name,
-                            "benefit_description": v.benefit_description,
-                            "note": v.note,
-                            "limit_value": v.limit_value,
-                            "additional_premium": v.additional_premium,
-                            "plan_coverage_id": v.plan_coverage_id,
-                            "benefit_id": v.benefit_id
-                        }
-                        for v in all_variations
-                    ]
-                    
+                # Also check if variations have both percentage and amount
+                if not is_complex_variation and all_variations:
+                    for var in all_variations[:3]:  # Check first few variations
+                        desc = (var.benefit_description or var.benefit_name or "").lower()
+                        if '%' in desc and ('max' in desc or 'aed' in desc or 'usd' in desc):
+                            is_complex_variation = True
+                            break
+                
+                if all_variations:
                     # Use LLM to compare benefit pointer with variations
                     try:
                         llm_result = llm_comparison_service.compare_benefit_with_variations(

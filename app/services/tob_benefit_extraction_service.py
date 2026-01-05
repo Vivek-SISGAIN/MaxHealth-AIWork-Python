@@ -338,7 +338,7 @@ class TOBBenefitExtractionService:
         except Exception as e:
             raise ValueError(f"Failed to extract text using async API: {str(e)}")
     
-    def _extract_text_from_pdf_as_images(self, file_path: str, textract_client) -> Dict[str, Any]:
+    def _extract_text_from_pdf_as_images(self, file_path: str, textract_client, max_pages: Optional[int] = None) -> Dict[str, Any]:
         """
         Convert PDF pages to images and extract text using Textract detect_document_text
         This is a fallback when analyze_document fails due to unsupported PDF format
@@ -346,6 +346,7 @@ class TOBBenefitExtractionService:
         Args:
             file_path: Path to PDF file
             textract_client: AWS Textract client instance
+            max_pages: Optional limit on number of pages to process (for performance). If None, processes all pages.
             
         Returns:
             Dictionary with raw_text extracted from images (similar to analyze_document format)
@@ -362,7 +363,9 @@ class TOBBenefitExtractionService:
             pdf_document = fitz.open(file_path)
             total_pages = len(pdf_document)
             
-            print(f"DEBUG: Converting {total_pages} PDF page(s) to images for OCR (using 200 DPI and parallel processing for speed)...")
+            # Limit pages to process if max_pages is specified
+            pages_to_process = min(max_pages, total_pages) if max_pages else total_pages
+            print(f"DEBUG: Converting first {pages_to_process} of {total_pages} PDF page(s) to images for OCR (using 200 DPI and parallel processing for speed)...")
             
             def process_page(page_num):
                 """Process a single page - can be run in parallel"""
@@ -399,7 +402,7 @@ class TOBBenefitExtractionService:
             import concurrent.futures
             
             with concurrent.futures.ThreadPoolExecutor(max_workers=5) as executor:
-                futures = {executor.submit(process_page, page_num): page_num for page_num in range(total_pages)}
+                futures = {executor.submit(process_page, page_num): page_num for page_num in range(pages_to_process)}
                 
                 for future in concurrent.futures.as_completed(futures):
                     page_num, page_text_blocks = future.result()
@@ -417,7 +420,7 @@ class TOBBenefitExtractionService:
             if not combined_text.strip():
                 raise ValueError("No text could be extracted from PDF pages using OCR")
             
-            print(f"DEBUG: Successfully extracted {len(combined_text)} characters from {total_pages} page(s) using parallel image-based OCR")
+            print(f"DEBUG: Successfully extracted {len(combined_text)} characters from {pages_to_process} page(s) using parallel image-based OCR")
             
             # Return in same format as analyze_document
             return {
