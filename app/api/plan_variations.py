@@ -1511,23 +1511,56 @@ async def get_plan_variations_by_benefit_pointers(
             # Extract all currencies from TOB benefit (handles cases like "USD 1,000 (AED 3,673)")
             tob_currencies = _extract_all_currencies_from_benefit_pointer(benefit_value)
             
-            # Extract percentage from TOB benefit if it exists (for complex variations like "20% up to AED 50")
-            # Extract this FIRST so we can use it to filter variations
+            # Special handling for "Deductible / Excess on Consultation"
+            # Parse patterns like:
+            # - "80% paid (20% co-insurance up to AED 50)" -> extract 20% and AED 50
+            # - "80% paid" -> extract 20% (100% - 80% = co-pay percentage)
+            # - "20% co-insurance up to AED 50" -> extract 20% and AED 50
             tob_percentage_value = None
-            if '%' in str(benefit_value):
-                pct_match = re.search(r'(\d+(?:\.\d+)?)\s*%', str(benefit_value))
-                if pct_match:
-                    tob_percentage_value = float(pct_match.group(1))
-                    print(f"DEBUG: Extracted percentage from TOB: {tob_percentage_value}% from '{benefit_value}'")
+            tob_numeric_value = None
+            
+            if variation_category_name == "Deductible / Excess on Consultation":
+                benefit_value_str = str(benefit_value).lower()
+                
+                # Pattern 1: "X% paid (Y% co-insurance up to CURRENCY AMOUNT)"
+                # Extract the co-insurance percentage and amount from parentheses
+                co_insurance_match = re.search(r'\((\d+(?:\.\d+)?)\s*%\s*(?:co-?insurance|co-?pay|co-?payment).*?(?:up\s+to|max|maximum)\s+(?:AED|USD|EUR|GBP)[:\s]*(\d+(?:\.\d+)?)', benefit_value_str, re.IGNORECASE)
+                if co_insurance_match:
+                    tob_percentage_value = float(co_insurance_match.group(1))
+                    tob_numeric_value = float(co_insurance_match.group(2))
+                    print(f"DEBUG: [Deductible] Extracted co-insurance: {tob_percentage_value}% up to {tob_numeric_value} from '{benefit_value}'")
                 else:
-                    print(f"DEBUG: Found '%' in TOB but couldn't extract percentage from '{benefit_value}'")
-            else:
-                print(f"DEBUG: No percentage found in TOB value: '{benefit_value}'")
+                    # Pattern 2: "X% paid" -> calculate co-pay as (100 - X)%
+                    paid_match = re.search(r'(\d+(?:\.\d+)?)\s*%\s*paid', benefit_value_str)
+                    if paid_match:
+                        paid_percentage = float(paid_match.group(1))
+                        tob_percentage_value = 100.0 - paid_percentage  # Co-pay percentage
+                        print(f"DEBUG: [Deductible] Extracted co-pay: {tob_percentage_value}% (from {paid_percentage}% paid) from '{benefit_value}'")
+                    else:
+                        # Pattern 3: "Y% co-insurance up to CURRENCY AMOUNT" (direct format)
+                        direct_match = re.search(r'(\d+(?:\.\d+)?)\s*%\s*(?:co-?insurance|co-?pay|co-?payment).*?(?:up\s+to|max|maximum)\s+(?:AED|USD|EUR|GBP)[:\s]*(\d+(?:\.\d+)?)', benefit_value_str, re.IGNORECASE)
+                        if direct_match:
+                            tob_percentage_value = float(direct_match.group(1))
+                            tob_numeric_value = float(direct_match.group(2))
+                            print(f"DEBUG: [Deductible] Extracted direct: {tob_percentage_value}% up to {tob_numeric_value} from '{benefit_value}'")
+            
+            # For other categories or if special handling didn't find a match, use standard extraction
+            if tob_percentage_value is None:
+                if '%' in str(benefit_value):
+                    pct_match = re.search(r'(\d+(?:\.\d+)?)\s*%', str(benefit_value))
+                    if pct_match:
+                        tob_percentage_value = float(pct_match.group(1))
+                        print(f"DEBUG: Extracted percentage from TOB: {tob_percentage_value}% from '{benefit_value}'")
+                    else:
+                        print(f"DEBUG: Found '%' in TOB but couldn't extract percentage from '{benefit_value}'")
+                else:
+                    print(f"DEBUG: No percentage found in TOB value: '{benefit_value}'")
             
             # Extract numeric value from benefit pointer with improved logic
             # Prefer currency amounts (AED) over percentages
             # For "20% up to AED 50", this should extract 50 (the amount), not 20 (the percentage)
-            tob_numeric_value = _extract_numeric_value_from_benefit_pointer(benefit_value)
+            if tob_numeric_value is None:
+                tob_numeric_value = _extract_numeric_value_from_benefit_pointer(benefit_value)
             
             # If we have both percentage and amount, ensure tob_numeric_value is the amount, not percentage
             # If tob_numeric_value equals tob_percentage_value, it means we extracted the percentage instead of amount
@@ -1565,20 +1598,49 @@ async def get_plan_variations_by_benefit_pointers(
                     var_pct_match = re.search(r'(\d+(?:\.\d+)?)\s*%', variation_desc or variation_note or "")
                     if var_pct_match:
                         var_percentage = float(var_pct_match.group(1))
-                        # Variation meets requirement if its percentage >= TOB percentage
                         target_percentage = tob_percentage_value if tob_percentage_value is not None else tob_percentage
-                        if var_percentage >= target_percentage:
-                            # If TOB has an amount, also check amount
-                            if tob_numeric_value is not None and tob_numeric_value > 0:
-                                var_amount = _extract_numeric_value(variation_desc or variation_note or "")
-                                if var_amount is not None:
-                                    # Detect currencies and convert
-                                    var_currency = _detect_currency(variation_desc or variation_note or "")
-                                    tob_amount_converted = tob_numeric_value
-                                    if tob_currency and var_currency and tob_currency != var_currency:
-                                        tob_amount_converted = _convert_currency(tob_numeric_value, tob_currency, var_currency)
-                                    return var_amount >= tob_amount_converted
-                            return True
+                        
+                        # For "Deductible / Excess on Consultation", require exact percentage match
+                        # For other categories, variation percentage should be >= TOB percentage
+                        if variation_category_name == "Deductible / Excess on Consultation":
+                            # Exact percentage match required for deductibles
+                            if abs(var_percentage - target_percentage) < 0.01:
+                                # If TOB has an amount, check that variation amount meets or exceeds requirement
+                                if tob_numeric_value is not None and tob_numeric_value > 0:
+                                    var_amount = _extract_numeric_value(variation_desc or variation_note or "")
+                                    if var_amount is not None:
+                                        # Detect currencies and convert
+                                        var_currency = _detect_currency(variation_desc or variation_note or "")
+                                        tob_currency = _detect_currency(str(benefit_value))
+                                        tob_amount_converted = tob_numeric_value
+                                        if tob_currency and var_currency and tob_currency != var_currency:
+                                            tob_amount_converted = _convert_currency(tob_numeric_value, tob_currency, var_currency)
+                                        # Variation meets requirement if its maximum amount >= TOB requirement
+                                        return var_amount >= tob_amount_converted
+                                    else:
+                                        # Variation has percentage but no amount - doesn't meet requirement if TOB has amount
+                                        return False
+                                else:
+                                    # TOB has no amount requirement, just percentage match
+                                    return True
+                            else:
+                                # Percentage doesn't match
+                                return False
+                        else:
+                            # For other categories, variation meets requirement if its percentage >= TOB percentage
+                            if var_percentage >= target_percentage:
+                                # If TOB has an amount, also check amount
+                                if tob_numeric_value is not None and tob_numeric_value > 0:
+                                    var_amount = _extract_numeric_value(variation_desc or variation_note or "")
+                                    if var_amount is not None:
+                                        # Detect currencies and convert
+                                        var_currency = _detect_currency(variation_desc or variation_note or "")
+                                        tob_currency = _detect_currency(str(benefit_value))
+                                        tob_amount_converted = tob_numeric_value
+                                        if tob_currency and var_currency and tob_currency != var_currency:
+                                            tob_amount_converted = _convert_currency(tob_numeric_value, tob_currency, var_currency)
+                                        return var_amount >= tob_amount_converted
+                                return True
                     # If variation says "covered" or "100% covered" without explicit percentage, it's 100%
                     if "covered" in var_desc_lower or "covered" in var_note_lower:
                         if "not covered" not in var_note_lower:
@@ -2155,6 +2217,14 @@ async def get_plan_variations_by_benefit_pointers(
                     x.additional_premium if x.additional_premium is not None else 0.0
                 ))
                 
+                # Extract numeric value from TOB first (needed for numeric matching before full coverage check)
+                tob_numeric_value_for_matching = _extract_numeric_value_from_benefit_pointer(benefit_value)
+                
+                # Initialize flags to track if numeric match was found (for use in later comparison logic)
+                numeric_match_found_early = False
+                comparison_reason_early = ""
+                meets_requirement_early = False
+                
                 # Check if TOB indicates full coverage (100% covered, fully covered, paid in full, etc.)
                 # If so, filter out all variations with co-payments and only keep Nil/default variations
                 tob_value_lower = str(benefit_value).lower() if benefit_value else ""
@@ -2172,7 +2242,53 @@ async def get_plan_variations_by_benefit_pointers(
                 
                 tob_indicates_full_coverage = any(indicator in tob_value_lower for indicator in full_coverage_indicators)
                 
-                # If TOB indicates full coverage, filter to only full coverage or Nil/default variations
+                # If TOB indicates full coverage AND has a numeric value (e.g., "paid in full up to 30 visits"),
+                # prioritize matching the numeric value over full coverage matching
+                numeric_match_found = False
+                numeric_match_variation = None
+                if tob_indicates_full_coverage and tob_numeric_value_for_matching is not None and tob_numeric_value_for_matching > 0:
+                    # TOB has both "paid in full" and a numeric value - try to match numeric value first
+                    # Look for variations that match the numeric value (e.g., "30 sessions" for "30 visits")
+                    print(f"DEBUG: Checking for numeric match. TOB numeric value: {tob_numeric_value_for_matching}, all_variations count: {len(all_variations)}")
+                    for var in all_variations:
+                        var_desc = var.benefit_description or var.benefit_name or ""
+                        var_numeric = _extract_numeric_value(var_desc)
+                        print(f"DEBUG: Variation '{var.benefit_name}' - '{var_desc}' -> extracted numeric: {var_numeric}")
+                        if var_numeric is not None and abs(var_numeric - tob_numeric_value_for_matching) < 0.01:
+                            # Found a variation that matches the numeric value
+                            print(f"DEBUG: Found numeric match! Variation: {var.benefit_name} ({var_desc}) matches TOB value {tob_numeric_value_for_matching}")
+                            numeric_match_found = True
+                            numeric_match_found_early = True
+                            numeric_match_variation = var
+                            # Mark this variation as recommended
+                            for i, v in enumerate(all_variations):
+                                if (v.plan_coverage_id == var.plan_coverage_id and 
+                                    v.benefit_id == var.benefit_id):
+                                    all_variations[i] = VariationBenefitResponse(
+                                        plan_coverage_id=v.plan_coverage_id,
+                                        benefit_id=v.benefit_id,
+                                        benefit_name=v.benefit_name,
+                                        benefit_description=v.benefit_description,
+                                        category_name=v.category_name,
+                                        is_covered=v.is_covered,
+                                        note=v.note,
+                                        sequence=v.sequence,
+                                        limit_value=v.limit_value,
+                                        additional_premium=v.additional_premium,
+                                        ai_recommended=(v.additional_premium is not None and v.additional_premium > 0.0)
+                                    )
+                                    break
+                            # Reset flag to skip full coverage filtering - let normal recommendation logic handle it
+                            tob_indicates_full_coverage = False
+                            # Set comparison reason and meets_requirement for early numeric match
+                            # These will be used later in the comparison logic
+                            comparison_reason_early = f"TOB indicates full coverage with {tob_numeric_value_for_matching:,.0f} limit - matched variation: {var.benefit_name}"
+                            meets_requirement_early = True
+                            break
+                    if not numeric_match_found:
+                        print(f"DEBUG: No numeric match found. Checked {len(all_variations)} variations.")
+                
+                # If TOB indicates full coverage (and no numeric match was found), filter to only full coverage or Nil/default variations
                 if tob_indicates_full_coverage:
                     # First, check if there's a variation that explicitly matches "fully covered" or "100% covered"
                     full_coverage_variations = []
@@ -2586,109 +2702,161 @@ async def get_plan_variations_by_benefit_pointers(
             comparison_reason = ""
             meets_requirement = False
             
-            # Check if TOB indicates full coverage - if so, only return default/Nil variation
-            tob_value_lower = str(benefit_value).lower() if benefit_value else ""
-            full_coverage_indicators = [
-                "100% covered",
-                "fully covered",
-                "paid in full",
-                "covered in full",
-                "100% paid",
-                "fully paid",
-                "100%",
-                "covered",
-                "in full"
-            ]
-            tob_indicates_full_coverage = any(indicator in tob_value_lower for indicator in full_coverage_indicators)
-            
-            # If TOB indicates full coverage, skip all recommendation logic and only return full coverage/Nil variation
-            if tob_indicates_full_coverage:
-                # First, try to find the best matching variation based on TOB text
-                # Priority: exact match > semantic match > any full coverage match > Nil
-                full_coverage_variation = None
-                exact_match = None
-                semantic_match = None
-                any_full_coverage_match = None
+            # Check if numeric match was already found in the earlier check (for other variation categories)
+            # If so, use those results and skip the duplicate check here
+            already_found_numeric_match = numeric_match_found_early if 'numeric_match_found_early' in locals() else False
+            if already_found_numeric_match:
+                # Use the comparison reason and meets_requirement from the early match
+                comparison_reason = comparison_reason_early if 'comparison_reason_early' in locals() else f"Matched variation with numeric value"
+                meets_requirement = meets_requirement_early if 'meets_requirement_early' in locals() else True
+                print(f"DEBUG: Using early numeric match results. comparison_reason: {comparison_reason}, meets_requirement: {meets_requirement}")
+                # Skip all the recommendation logic below since we already found a match
+                # Continue to the response building section
+            else:
+                # Initialize tob_matches_default for this code path (will be set later if needed)
+                tob_matches_default = False
                 
-                # Normalize TOB text for matching
-                tob_normalized = tob_value_lower.strip()
+                # Extract numeric value from TOB first (needed for both full coverage and numeric matching)
+                tob_numeric_value = _extract_numeric_value_from_benefit_pointer(benefit_value)
                 
-                for var in all_variations:
-                    desc_lower = (var.benefit_description or "").lower().strip()
-                    name_lower = (var.benefit_name or "").lower().strip()
-                    var_text = desc_lower or name_lower
+                # Check if TOB indicates full coverage - if so, only return default/Nil variation
+                tob_value_lower = str(benefit_value).lower() if benefit_value else ""
+                full_coverage_indicators = [
+                    "100% covered",
+                    "fully covered",
+                    "paid in full",
+                    "covered in full",
+                    "100% paid",
+                    "fully paid",
+                    "100%",
+                    "covered",
+                    "in full"
+                ]
+                tob_indicates_full_coverage = any(indicator in tob_value_lower for indicator in full_coverage_indicators)
+                
+                # If TOB indicates full coverage, check if it also has a numeric value (e.g., "paid in full up to 30 visits")
+                # In such cases, prioritize matching the numeric value over full coverage matching
+                if tob_indicates_full_coverage and tob_numeric_value is not None and tob_numeric_value > 0:
+                    # TOB has both "paid in full" and a numeric value - try to match numeric value first
+                    # Look for variations that match the numeric value (e.g., "30 sessions" for "30 visits")
+                    for var in all_variations:
+                        var_desc = var.benefit_description or var.benefit_name or ""
+                        var_numeric = _extract_numeric_value(var_desc)
+                        if var_numeric is not None and abs(var_numeric - tob_numeric_value) < 0.01:
+                            # Found a variation that matches the numeric value
+                            # Mark this variation as recommended
+                            for i, v in enumerate(all_variations):
+                                if (v.plan_coverage_id == var.plan_coverage_id and 
+                                    v.benefit_id == var.benefit_id):
+                                    all_variations[i] = VariationBenefitResponse(
+                                        plan_coverage_id=v.plan_coverage_id,
+                                        benefit_id=v.benefit_id,
+                                        benefit_name=v.benefit_name,
+                                        benefit_description=v.benefit_description,
+                                        category_name=v.category_name,
+                                        is_covered=v.is_covered,
+                                        note=v.note,
+                                        sequence=v.sequence,
+                                        limit_value=v.limit_value,
+                                        additional_premium=v.additional_premium,
+                                        ai_recommended=(v.additional_premium is not None and v.additional_premium > 0.0)
+                                    )
+                                    break
+                            comparison_reason = f"TOB indicates full coverage with {tob_numeric_value:,.0f} limit - matched variation: {var.benefit_name}"
+                            meets_requirement = True
+                            # Reset flag to allow normal recommendation logic to continue
+                            tob_indicates_full_coverage = False
+                            break
+                
+                # If TOB indicates full coverage (and no numeric match was found), skip all recommendation logic and only return full coverage/Nil variation
+                if tob_indicates_full_coverage:
+                    # First, try to find the best matching variation based on TOB text
+                    # Priority: exact match > semantic match > any full coverage match > Nil
+                    full_coverage_variation = None
+                    exact_match = None
+                    semantic_match = None
+                    any_full_coverage_match = None
                     
-                    # Priority 1: Exact match (TOB text exactly matches variation text)
-                    if tob_normalized == var_text:
-                        exact_match = var
-                        break
+                    # Normalize TOB text for matching
+                    tob_normalized = tob_value_lower.strip()
                     
-                    # Priority 2: Semantic match (TOB says "fully covered" and variation says "fully covered" or vice versa)
-                    # Check if TOB and variation use semantically equivalent terms
-                    if not semantic_match:
-                        if ("fully covered" in tob_normalized and "fully covered" in var_text) or \
-                           ("100% covered" in tob_normalized and "100% covered" in var_text) or \
-                           ("paid in full" in tob_normalized and "paid in full" in var_text) or \
-                           ("100%" in tob_normalized and "100%" in var_text and "covered" in tob_normalized and "covered" in var_text):
-                            semantic_match = var
-                    
-                    # Priority 3: Any full coverage indicator match
-                    if not any_full_coverage_match:
-                        if any(indicator in desc_lower or indicator in name_lower 
-                               for indicator in ["100% covered", "fully covered", "paid in full", "covered in full", "100% paid", "fully paid"]):
-                            any_full_coverage_match = var
-                
-                # Use best match found (exact > semantic > any full coverage)
-                full_coverage_variation = exact_match or semantic_match or any_full_coverage_match
-                
-                # If no explicit full coverage variation, look for Nil or default variation
-                if not full_coverage_variation:
                     for var in all_variations:
                         desc_lower = (var.benefit_description or "").lower().strip()
                         name_lower = (var.benefit_name or "").lower().strip()
-                        if desc_lower == "nil" or name_lower == "nil" or (var.additional_premium is None or var.additional_premium == 0.0):
-                            full_coverage_variation = var
+                        var_text = desc_lower or name_lower
+                        
+                        # Priority 1: Exact match (TOB text exactly matches variation text)
+                        if tob_normalized == var_text:
+                            exact_match = var
                             break
-                
-                if full_coverage_variation:
-                    # Mark only the full coverage/Nil/default variation
-                    for i, var in enumerate(all_variations):
-                        if (var.plan_coverage_id == full_coverage_variation.plan_coverage_id and 
-                            var.benefit_id == full_coverage_variation.benefit_id):
-                            all_variations[i] = VariationBenefitResponse(
-                                plan_coverage_id=var.plan_coverage_id,
-                                benefit_id=var.benefit_id,
-                                benefit_name=var.benefit_name,
-                                benefit_description=var.benefit_description,
-                                category_name=var.category_name,
-                                is_covered=var.is_covered,
-                                note=var.note,
-                                sequence=var.sequence,
-                                limit_value=var.limit_value,
-                                additional_premium=var.additional_premium,
-                                ai_recommended=False  # Default/Nil should not be marked as recommended
-                            )
-                            break
+                        
+                        # Priority 2: Semantic match (TOB says "fully covered" and variation says "fully covered" or vice versa)
+                        # Check if TOB and variation use semantically equivalent terms
+                        if not semantic_match:
+                            if ("fully covered" in tob_normalized and "fully covered" in var_text) or \
+                               ("100% covered" in tob_normalized and "100% covered" in var_text) or \
+                               ("paid in full" in tob_normalized and "paid in full" in var_text) or \
+                               ("100%" in tob_normalized and "100%" in var_text and "covered" in tob_normalized and "covered" in var_text):
+                                semantic_match = var
+                        
+                        # Priority 3: Any full coverage indicator match
+                        if not any_full_coverage_match:
+                            if any(indicator in desc_lower or indicator in name_lower 
+                                   for indicator in ["100% covered", "fully covered", "paid in full", "covered in full", "100% paid", "fully paid"]):
+                                any_full_coverage_match = var
                     
-                    # Filter to only show the full coverage/Nil/default variation
-                    all_variations = [v for v in all_variations if (v.plan_coverage_id == full_coverage_variation.plan_coverage_id and v.benefit_id == full_coverage_variation.benefit_id)]
+                    # Use best match found (exact > semantic > any full coverage)
+                    full_coverage_variation = exact_match or semantic_match or any_full_coverage_match
                     
-                    # Determine reason message based on what was found
-                    desc_lower = (full_coverage_variation.benefit_description or "").lower()
-                    name_lower = (full_coverage_variation.benefit_name or "").lower()
-                    if any(indicator in desc_lower or indicator in name_lower 
-                           for indicator in ["100% covered", "fully covered", "paid in full"]):
-                        comparison_reason = "TOB indicates full coverage - returning matching full coverage variation"
+                    # If no explicit full coverage variation, look for Nil or default variation
+                    if not full_coverage_variation:
+                        for var in all_variations:
+                            desc_lower = (var.benefit_description or "").lower().strip()
+                            name_lower = (var.benefit_name or "").lower().strip()
+                            if desc_lower == "nil" or name_lower == "nil" or (var.additional_premium is None or var.additional_premium == 0.0):
+                                full_coverage_variation = var
+                                break
+                    
+                    if full_coverage_variation:
+                        # Mark only the full coverage/Nil/default variation
+                        for i, var in enumerate(all_variations):
+                            if (var.plan_coverage_id == full_coverage_variation.plan_coverage_id and 
+                                var.benefit_id == full_coverage_variation.benefit_id):
+                                all_variations[i] = VariationBenefitResponse(
+                                    plan_coverage_id=var.plan_coverage_id,
+                                    benefit_id=var.benefit_id,
+                                    benefit_name=var.benefit_name,
+                                    benefit_description=var.benefit_description,
+                                    category_name=var.category_name,
+                                    is_covered=var.is_covered,
+                                    note=var.note,
+                                    sequence=var.sequence,
+                                    limit_value=var.limit_value,
+                                    additional_premium=var.additional_premium,
+                                    ai_recommended=False  # Default/Nil should not be marked as recommended
+                                )
+                                break
+                        
+                        # Filter to only show the full coverage/Nil/default variation
+                        all_variations = [v for v in all_variations if (v.plan_coverage_id == full_coverage_variation.plan_coverage_id and v.benefit_id == full_coverage_variation.benefit_id)]
+                        
+                        # Determine reason message based on what was found
+                        desc_lower = (full_coverage_variation.benefit_description or "").lower()
+                        name_lower = (full_coverage_variation.benefit_name or "").lower()
+                        if any(indicator in desc_lower or indicator in name_lower 
+                               for indicator in ["100% covered", "fully covered", "paid in full"]):
+                            comparison_reason = "TOB indicates full coverage - returning matching full coverage variation"
+                        else:
+                            comparison_reason = "TOB indicates full coverage (100% covered/fully covered/paid in full) - returning default Nil variation"
+                        meets_requirement = True
                     else:
-                        comparison_reason = "TOB indicates full coverage (100% covered/fully covered/paid in full) - returning default Nil variation"
+                        comparison_reason = "TOB indicates full coverage but no matching full coverage or Nil/default variation found"
+                        meets_requirement = False
+                
+                # Check if TOB matches default plan value (only if full coverage was not detected)
+                if not tob_indicates_full_coverage and tob_matches_default:
+                    comparison_reason = "TOB value matches default plan value - returning default variation"
                     meets_requirement = True
-                else:
-                    comparison_reason = "TOB indicates full coverage but no matching full coverage or Nil/default variation found"
-                    meets_requirement = False
-            # Check if TOB matches default plan value (only if full coverage was not detected)
-            elif not tob_indicates_full_coverage and tob_matches_default:
-                comparison_reason = "TOB value matches default plan value - returning default variation"
-                meets_requirement = True
             
             # If full coverage was detected, skip all recommendation logic
             if not (tob_indicates_full_coverage and meets_requirement):

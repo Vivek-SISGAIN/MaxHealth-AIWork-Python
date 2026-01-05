@@ -1596,7 +1596,8 @@ def _filter_external_api_items(
     location: Optional[str],
     mapped_network_tier_names: List[str],
     claim_handler_id: int,
-    product_id: int
+    product_id: int,
+    category: Optional[str] = None
 ) -> List[Dict[str, Any]]:
     """Filter external API items based on criteria."""
     if not items:
@@ -1605,10 +1606,24 @@ def _filter_external_api_items(
     today = date.today()
     filtered_items = []
     
+    # Map category (A, B, C, etc.) to planCategoryID (1, 2, 3, etc.)
+    plan_category_id = None
+    if category:
+        try:
+            # A=1, B=2, C=3, etc.
+            plan_category_id = ord(category.upper()) - ord('A') + 1
+        except (TypeError, AttributeError):
+            pass
+    
     for item in items:
+        item_id = item.get("id", "N/A")
         if item.get("isArchived", True):
+            if category:  # Only log if category filtering is active
+                print(f"DEBUG: Filtering out plan {item_id} - isArchived=True")
             continue
         if item.get("planAccessCategory") != "Public":
+            if category:
+                print(f"DEBUG: Filtering out plan {item_id} - planAccessCategory != 'Public'")
             continue
         
         effective_to_date_str = item.get("effectiveToDate")
@@ -1616,15 +1631,28 @@ def _filter_external_api_items(
             try:
                 effective_to_date = datetime.strptime(effective_to_date_str, "%d-%b-%Y").date()
                 if effective_to_date < today:
+                    if category:
+                        print(f"DEBUG: Filtering out plan {item_id} - expired (effectiveToDate: {effective_to_date_str})")
                     continue
             except (ValueError, TypeError):
                 continue
         
         if target_group_category and item.get("targetGroupCategory") != target_group_category:
+            if category:
+                print(f"DEBUG: Filtering out plan {item_id} - targetGroupCategory mismatch: '{item.get('targetGroupCategory')}' != '{target_group_category}'")
             continue
         
         if item.get("productID") != product_id or item.get("networkID") != claim_handler_id:
+            if category:
+                print(f"DEBUG: Filtering out plan {item_id} - productID/networkID mismatch: productID={item.get('productID')} (expected {product_id}), networkID={item.get('networkID')} (expected {claim_handler_id})")
             continue
+        
+        # Filter by planCategoryID if category is provided
+        if plan_category_id is not None:
+            item_plan_category_id = item.get("planCategoryID")
+            if item_plan_category_id is not None and item_plan_category_id != plan_category_id:
+                print(f"DEBUG: Filtering out plan {item_id} - planCategoryID {item_plan_category_id} != {plan_category_id} (category '{category}')")
+                continue
         
         category = item.get("category", "")
         if location:
@@ -2121,15 +2149,27 @@ async def _get_plan_recommendation_for_category(
                                         print(f"DEBUG: Mapped '{local_network}' -> tier name '{known_tier_name}' for {claim_handler_name} (fuzzy match)")
                                         break
         
+        # Calculate planCategoryID for category filtering
+        plan_category_id = None
+        if category:
+            try:
+                # A=1, B=2, C=3, etc.
+                plan_category_id = ord(category.upper()) - ord('A') + 1
+            except (TypeError, AttributeError):
+                pass
+        
         # Filter external API items
         print(f"DEBUG: Filtering {len(external_items)} external API items with tier names: {mapped_tier_names}, target_group_category: '{target_group_category}'")
         print(f"DEBUG: Mapped tier names for filtering: {mapped_tier_names}")
         print(f"DEBUG: Mapped tier numbers for filtering: {mapped_tier_numbers}")
         
-        # Debug: Show sample networkNames from external API
+        # Debug: Show sample networkNames and planCategoryIDs from external API
         if external_items:
             sample_network_names = [item.get("networkName", "N/A") for item in external_items[:5]]
+            sample_plan_category_ids = [item.get("planCategoryID", "N/A") for item in external_items[:5]]
             print(f"DEBUG: Sample networkNames from external API (first 5): {sample_network_names}")
+            print(f"DEBUG: Sample planCategoryIDs from external API (first 5): {sample_plan_category_ids}")
+            print(f"DEBUG: Looking for category '{category}' which maps to planCategoryID: {plan_category_id if plan_category_id else 'N/A'}")
         
         filtered_items = _filter_external_api_items(
             items=external_items,
@@ -2137,7 +2177,8 @@ async def _get_plan_recommendation_for_category(
             location=location,
             mapped_network_tier_names=mapped_tier_names,
             claim_handler_id=claim_handler_id,
-            product_id=product_id
+            product_id=product_id,
+            category=category
         )
         print(f"DEBUG: After filtering with tier names: {len(filtered_items)} items matched")
         
@@ -2155,12 +2196,33 @@ async def _get_plan_recommendation_for_category(
                 location=location,
                 mapped_network_tier_names=[],
                 claim_handler_id=claim_handler_id,
-                product_id=product_id
+                product_id=product_id,
+                category=category
             )
             print(f"DEBUG: After filtering without tier names: {len(filtered_items)} items matched")
         
+        # Track if we used category fallback
+        used_category_fallback = False
+        
+        # If still no items and category filter was applied, try without category filter as fallback
+        if not filtered_items and category and plan_category_id is not None:
+            print(f"DEBUG: No items matched with category '{category}' filter, trying without category filter as fallback...")
+            filtered_items = _filter_external_api_items(
+                items=external_items,
+                target_group_category=target_group_category,
+                location=location,
+                mapped_network_tier_names=mapped_tier_names,
+                claim_handler_id=claim_handler_id,
+                product_id=product_id,
+                category=None  # Remove category filter
+            )
+            print(f"DEBUG: After filtering without category filter: {len(filtered_items)} items matched")
+            if filtered_items:
+                used_category_fallback = True
+                print(f"DEBUG: Using fallback - no plans found for category '{category}', returning plans from other categories")
+        
         if not filtered_items:
-            print(f"DEBUG: No plans found matching criteria - target_group_category: '{target_group_category}', tier_names: {mapped_tier_names}, claim_handler_id: {claim_handler_id}, product_id: {product_id}")
+            print(f"DEBUG: No plans found matching criteria - target_group_category: '{target_group_category}', tier_names: {mapped_tier_names}, claim_handler_id: {claim_handler_id}, product_id: {product_id}, category: '{category}'")
             return None
         
         # Sort filtered items: prefer higher planCategoryID, then by name
@@ -2177,6 +2239,7 @@ async def _get_plan_recommendation_for_category(
         plan_id = best_item.get("id")
         plan_name = best_item.get("name", "Unknown Plan")
         network_name = best_item.get("networkName", "")
+        actual_plan_category_id = best_item.get("planCategoryID")
         
         # Get plan details from database if available
         starting_price = None
@@ -2197,12 +2260,19 @@ async def _get_plan_recommendation_for_category(
             except Exception as e:
                 print(f"Warning: Could not fetch plan details for plan ID {plan_id}: {str(e)}")
         
+        # Build recommendation reason
         recommendation_reason = (
             f"Matched target group category '{target_group_category}'"
             + (f" and local network '{local_network}'" if local_network else "")
             + (f" in {location}" if location else "")
-            + "."
         )
+        
+        # Add note if category fallback was used
+        if used_category_fallback and actual_plan_category_id:
+            actual_category = chr(ord('A') + actual_plan_category_id - 1) if actual_plan_category_id else "Unknown"
+            recommendation_reason += f". Note: No plans found for category '{category}', returning plan from category '{actual_category}' as fallback."
+        else:
+            recommendation_reason += "."
         
         return {
             "plan_id": plan_id or 0,
