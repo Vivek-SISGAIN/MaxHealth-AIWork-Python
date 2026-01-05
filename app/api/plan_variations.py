@@ -1152,7 +1152,7 @@ async def get_plan_variations_by_benefit_pointers(
             text = str(text)
         
         # First, try to extract currency amount (prioritize amount over percentage)
-        # Pattern: "AED 50", "USD 100", "EUR 25", etc.
+        # Pattern: "AED 50", "USD 100", "EUR 25", "max. AED 100", "20% Co-Payment max. AED 100", etc.
         currency_amount_pattern = r'\b(AED|USD|EUR|GBP)[:\s]*\(?\s*(\d{1,3}(?:,\d{2,3})*(?:\.\d+)?)'
         currency_match = re.search(currency_amount_pattern, text, re.IGNORECASE)
         if currency_match:
@@ -1207,10 +1207,11 @@ async def get_plan_variations_by_benefit_pointers(
             benefit_value = str(benefit_value)
         
         # Pattern 1: Match currency codes with amounts (with or without commas)
-        # Handles: "USD 1,000", "AED 3,673", "USD: 1000", "USD 1,000 (AED 3,673)"
+        # Handles: "USD 1,000", "AED 3,673", "USD: 1000", "USD 1,000 (AED 3,673)", "USD 14"
         currency_patterns = [
             r'\b(USD|AED|EUR|GBP)[:\s]*\(?\s*(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?)',  # With commas
             r'\b(USD|AED|EUR|GBP)[:\s\(\)]+(\d{4,}(?:\.\d+)?)',  # Without commas (4+ digits)
+            r'\b(USD|AED|EUR|GBP)[:\s]+(\d+(?:\.\d+)?)',  # Simple format: "USD 14", "AED 100"
         ]
         
         for pattern in currency_patterns:
@@ -1517,6 +1518,11 @@ async def get_plan_variations_by_benefit_pointers(
                 pct_match = re.search(r'(\d+(?:\.\d+)?)\s*%', str(benefit_value))
                 if pct_match:
                     tob_percentage_value = float(pct_match.group(1))
+                    print(f"DEBUG: Extracted percentage from TOB: {tob_percentage_value}% from '{benefit_value}'")
+                else:
+                    print(f"DEBUG: Found '%' in TOB but couldn't extract percentage from '{benefit_value}'")
+            else:
+                print(f"DEBUG: No percentage found in TOB value: '{benefit_value}'")
             
             # Extract numeric value from benefit pointer with improved logic
             # Prefer currency amounts (AED) over percentages
@@ -2704,7 +2710,45 @@ async def get_plan_variations_by_benefit_pointers(
                             break
                 
                 if all_variations:
-                    # Use LLM to compare benefit pointer with variations
+                    # CRITICAL: Filter variations by percentage FIRST if TOB has a percentage
+                    # This ensures LLM only considers variations that match the percentage
+                    variations_for_llm = all_variations
+                    if tob_percentage_value is not None:
+                        percentage_filtered_variations = []
+                        for v in all_variations:
+                            desc = v.benefit_description or v.benefit_name or ""
+                            var_pct_match = re.search(r'(\d+(?:\.\d+)?)\s*%', desc)
+                            if var_pct_match:
+                                var_percentage = float(var_pct_match.group(1))
+                                if var_percentage == tob_percentage_value:
+                                    percentage_filtered_variations.append(v)
+                            else:
+                                # Variation has no percentage - include it only if it's the default (Nil)
+                                if (v.additional_premium is None or v.additional_premium == 0.0) and \
+                                   (desc.lower().strip() == "nil" or "nil" in desc.lower()):
+                                    percentage_filtered_variations.append(v)
+                        
+                        if percentage_filtered_variations:
+                            variations_for_llm = percentage_filtered_variations
+                            print(f"DEBUG: Filtered variations by percentage {tob_percentage_value}%: {len(percentage_filtered_variations)} variations match (out of {len(all_variations)} total)")
+                        else:
+                            print(f"DEBUG: No variations match percentage {tob_percentage_value}%, using all variations for LLM")
+                    
+                    # Convert variations to dict format for LLM
+                    variations_dict = [
+                        {
+                            "benefit_name": v.benefit_name,
+                            "benefit_description": v.benefit_description,
+                            "note": v.note,
+                            "limit_value": v.limit_value,
+                            "additional_premium": v.additional_premium,
+                            "plan_coverage_id": v.plan_coverage_id,
+                            "benefit_id": v.benefit_id
+                        }
+                        for v in variations_for_llm
+                    ]
+                    
+                    # Use LLM to compare benefit pointer with variations (already filtered by percentage if applicable)
                     try:
                         llm_result = llm_comparison_service.compare_benefit_with_variations(
                             benefit_name=benefit_name,
@@ -2721,29 +2765,65 @@ async def get_plan_variations_by_benefit_pointers(
                             best_match_plan_coverage_id = best_match_dict.get("plan_coverage_id")
                             best_match_benefit_id = best_match_dict.get("benefit_id")
                             
-                            for i, var in enumerate(all_variations):
-                                if (var.plan_coverage_id == best_match_plan_coverage_id and 
-                                    var.benefit_id == best_match_benefit_id):
-                                    # Only mark as recommended if it's an actual variation (additional_premium > 0)
-                                    # Default values (additional_premium = 0) should not be marked as recommended
-                                    should_recommend = var.additional_premium is not None and var.additional_premium > 0.0
-                                    
-                                    all_variations[i] = VariationBenefitResponse(
-                                        plan_coverage_id=var.plan_coverage_id,
-                                        benefit_id=var.benefit_id,
-                                        benefit_name=var.benefit_name,
-                                        benefit_description=var.benefit_description,
-                                        category_name=var.category_name,
-                                        is_covered=var.is_covered,
-                                        note=var.note,
-                                        sequence=var.sequence,
-                                        limit_value=var.limit_value,
-                                        additional_premium=var.additional_premium,
-                                        ai_recommended=should_recommend
-                                    )
-                                    if should_recommend:
-                                        recommended_variation = all_variations[i]
-                                    break
+                            # CRITICAL: Verify the best_match is actually in the filtered variations_for_llm list
+                            # This ensures LLM can only recommend variations that match the percentage
+                            best_match_in_filtered_list = True
+                            if tob_percentage_value is not None:
+                                best_match_in_filtered_list = False
+                                for v in variations_for_llm:
+                                    if (v.plan_coverage_id == best_match_plan_coverage_id and 
+                                        v.benefit_id == best_match_benefit_id):
+                                        best_match_in_filtered_list = True
+                                        break
+                                if not best_match_in_filtered_list:
+                                    print(f"DEBUG: LLM recommended variation not in percentage-filtered list. Rejecting. TOB requires {tob_percentage_value}%")
+                                    best_match_dict = None  # Reject the LLM recommendation
+                            
+                            if best_match_dict:
+                                for i, var in enumerate(all_variations):
+                                    if (var.plan_coverage_id == best_match_plan_coverage_id and 
+                                        var.benefit_id == best_match_benefit_id):
+                                        # CRITICAL: Validate that the LLM-recommended variation matches the percentage
+                                        # This prevents LLM from recommending variations with wrong percentages
+                                        if tob_percentage_value is not None:
+                                            desc = var.benefit_description or var.benefit_name or ""
+                                            var_pct_match = re.search(r'(\d+(?:\.\d+)?)\s*%', desc)
+                                            if var_pct_match:
+                                                var_percentage = float(var_pct_match.group(1))
+                                                if var_percentage != tob_percentage_value:
+                                                    print(f"DEBUG: LLM recommended {var_percentage}% variation but TOB requires {tob_percentage_value}%. Rejecting LLM recommendation.")
+                                                    # Don't mark as recommended - let fallback logic handle it
+                                                    should_recommend = False
+                                                else:
+                                                    # Percentage matches - proceed with recommendation
+                                                    should_recommend = var.additional_premium is not None and var.additional_premium > 0.0
+                                            else:
+                                                # Variation has no percentage - only allow if it's Nil/default
+                                                if (var.additional_premium is None or var.additional_premium == 0.0) and \
+                                                   (desc.lower().strip() == "nil" or "nil" in desc.lower()):
+                                                    should_recommend = False  # Don't recommend default when percentage is required
+                                                else:
+                                                    should_recommend = False  # Reject variations without percentage when TOB has percentage
+                                        else:
+                                            # No percentage in TOB - proceed normally
+                                            should_recommend = var.additional_premium is not None and var.additional_premium > 0.0
+                                        
+                                        all_variations[i] = VariationBenefitResponse(
+                                            plan_coverage_id=var.plan_coverage_id,
+                                            benefit_id=var.benefit_id,
+                                            benefit_name=var.benefit_name,
+                                            benefit_description=var.benefit_description,
+                                            category_name=var.category_name,
+                                            is_covered=var.is_covered,
+                                            note=var.note,
+                                            sequence=var.sequence,
+                                            limit_value=var.limit_value,
+                                            additional_premium=var.additional_premium,
+                                            ai_recommended=should_recommend
+                                        )
+                                        if should_recommend:
+                                            recommended_variation = all_variations[i]
+                                        break
                             
                             comparison_reason = llm_result.get("reasoning", "") or f"Found matching variation: {recommended_variation.benefit_name if recommended_variation else 'Unknown'}"
                             meets_requirement = llm_result.get("meets_requirement", True)
@@ -2772,33 +2852,110 @@ async def get_plan_variations_by_benefit_pointers(
                                         if var_percentage == tob_percentage_value:
                                             percentage_matching_variations.append(var)
                                 
+                                print(f"DEBUG: [LLM FALLBACK] Found {len(percentage_matching_variations)} variations matching {tob_percentage_value}%")
+                                
                                 # If we have percentage-matched variations and TOB has an amount, compare amounts
                                 if percentage_matching_variations and tob_numeric_value is not None and tob_numeric_value > 0:
-                                    # Detect variation currency
-                                    var_currency = _detect_currency(percentage_matching_variations[0].benefit_description or percentage_matching_variations[0].benefit_name or "")
+                                    # Detect variation currency from variations WITH amounts (prioritize those)
+                                    var_currency = None
+                                    for var in percentage_matching_variations:
+                                        desc = var.benefit_description or var.benefit_name or ""
+                                        if _extract_numeric_value(desc) is not None:
+                                            var_currency = _detect_currency(desc)
+                                            if var_currency:
+                                                print(f"DEBUG: [LLM FALLBACK] Detected variation currency {var_currency} from variation with amount: {desc}")
+                                                break
+                                    
+                                    # Fallback: detect from first variation if no variation with amount found
+                                    if not var_currency:
+                                        var_currency = _detect_currency(percentage_matching_variations[0].benefit_description or percentage_matching_variations[0].benefit_name or "")
+                                        print(f"DEBUG: [LLM FALLBACK] Detected variation currency {var_currency} from first variation (fallback)")
                                     
                                     # Convert TOB amount to variation currency if needed
+                                    # Use smart currency matching: prefer TOB currency that matches variation currency
                                     tob_amount_converted = tob_numeric_value
-                                    if tob_currency and var_currency and tob_currency != var_currency:
+                                    
+                                    print(f"DEBUG: [LLM FALLBACK] TOB currencies dict: {tob_currencies}, TOB currency: {tob_currency}, Variation currency: {var_currency}, TOB numeric value: {tob_numeric_value}")
+                                    
+                                    if tob_currencies and var_currency:
+                                        # If TOB has the same currency as variation, use it directly
+                                        if var_currency in tob_currencies:
+                                            tob_amount_converted = tob_currencies[var_currency]
+                                            print(f"DEBUG: [LLM FALLBACK] Using {var_currency} currency from TOB: {tob_amount_converted}")
+                                        else:
+                                            # TOB doesn't have variation currency, convert from available TOB currency
+                                            primary_tob_currency = tob_currency or (list(tob_currencies.keys())[0] if tob_currencies else None)
+                                            if primary_tob_currency and primary_tob_currency in tob_currencies:
+                                                tob_amount_converted = _convert_currency(
+                                                    tob_currencies[primary_tob_currency], 
+                                                    primary_tob_currency, 
+                                                    var_currency
+                                                )
+                                                print(f"DEBUG: [LLM FALLBACK] Converted {tob_currencies[primary_tob_currency]} {primary_tob_currency} to {tob_amount_converted} {var_currency}")
+                                            elif primary_tob_currency:
+                                                # Fallback: convert using tob_numeric_value if tob_currencies doesn't have the currency
+                                                tob_amount_converted = _convert_currency(tob_numeric_value, primary_tob_currency, var_currency)
+                                                print(f"DEBUG: [LLM FALLBACK] Converted {tob_numeric_value} {primary_tob_currency} to {tob_amount_converted} {var_currency} (fallback)")
+                                    elif tob_currency and var_currency and tob_currency != var_currency:
+                                        # Fallback: convert if currencies don't match
                                         tob_amount_converted = _convert_currency(tob_numeric_value, tob_currency, var_currency)
+                                        print(f"DEBUG: [LLM FALLBACK] Converted {tob_numeric_value} {tob_currency} to {tob_amount_converted} {var_currency}")
                                     
-                                    # Compare amounts
-                                    exact_match = None
-                                    next_higher = None
+                                    # Sort percentage-matched variations by amount (ascending) for better matching
+                                    percentage_matching_variations_sorted = sorted(
+                                        percentage_matching_variations,
+                                        key=lambda v: _extract_numeric_value(v.benefit_description or v.benefit_name or "") or float('inf')
+                                    )
                                     
-                                    for var in percentage_matching_variations:
+                                    print(f"DEBUG: [LLM FALLBACK] Comparing TOB amount {tob_amount_converted} {var_currency} against {len(percentage_matching_variations_sorted)} percentage-matched variations")
+                                    
+                                    # Separate variations with amounts from those without amounts
+                                    variations_with_amounts = []
+                                    variations_without_amounts = []
+                                    
+                                    for var in percentage_matching_variations_sorted:
                                         desc = var.benefit_description or var.benefit_name or ""
                                         var_numeric_value = _extract_numeric_value(desc)
                                         
                                         if var_numeric_value is not None:
-                                            # Check for exact match (within small tolerance)
-                                            if abs(var_numeric_value - tob_amount_converted) < 0.01 and exact_match is None:
-                                                exact_match = var
-                                            # Find next higher (smallest variation >= converted TOB value)
-                                            if var_numeric_value >= tob_amount_converted and next_higher is None:
-                                                next_higher = var
+                                            variations_with_amounts.append((var, var_numeric_value))
+                                            print(f"DEBUG: [LLM FALLBACK] Variation with amount '{desc}' - amount: {var_numeric_value}")
+                                        else:
+                                            variations_without_amounts.append(var)
+                                            print(f"DEBUG: [LLM FALLBACK] Variation without amount limit '{desc}'")
                                     
+                                    # First, try to find a match among variations WITH amounts
+                                    exact_match = None
+                                    next_higher = None
+                                    
+                                    for var, var_numeric_value in variations_with_amounts:
+                                        # Check for exact match (within small tolerance)
+                                        if abs(var_numeric_value - tob_amount_converted) < 0.01 and exact_match is None:
+                                            exact_match = var
+                                            print(f"DEBUG: [LLM FALLBACK] Found exact match: {var.benefit_description or var.benefit_name}")
+                                        # Find next higher (smallest variation >= converted TOB value)
+                                        if var_numeric_value >= tob_amount_converted and next_higher is None:
+                                            next_higher = var
+                                            print(f"DEBUG: [LLM FALLBACK] Found next higher match: {var.benefit_description or var.benefit_name} ({var_numeric_value} >= {tob_amount_converted})")
+                                    
+                                    # Only use variations with amounts if we found a match
                                     recommended_variation = exact_match or next_higher
+                                    
+                                    # If no variation with amount meets requirement, fall back to variations without amounts
+                                    # But only if there are no variations with amounts at all
+                                    if not recommended_variation and not variations_with_amounts and variations_without_amounts:
+                                        # No variations have amounts, use first variation without amount as fallback
+                                        recommended_variation = variations_without_amounts[0]
+                                        print(f"DEBUG: [LLM FALLBACK] No variations with amounts found. Using fallback: {recommended_variation.benefit_description or recommended_variation.benefit_name}")
+                                    elif not recommended_variation and variations_with_amounts:
+                                        # We have variations with amounts but none meet requirement - don't recommend anything
+                                        print(f"DEBUG: [LLM FALLBACK] Variations with amounts exist but none meet requirement ({tob_amount_converted} {var_currency}). Not recommending.")
+                                        recommended_variation = None
+                                    
+                                    if recommended_variation:
+                                        print(f"DEBUG: [LLM FALLBACK] Recommended variation: {recommended_variation.benefit_name} - {recommended_variation.benefit_description}")
+                                    else:
+                                        print(f"DEBUG: [LLM FALLBACK] No variation found that meets amount requirement ({tob_amount_converted} {var_currency})")
                                     if recommended_variation:
                                         # Only mark as recommended if it's an actual variation (additional_premium > 0)
                                         # Default values (additional_premium = 0) should not be marked as recommended
@@ -2914,6 +3071,9 @@ async def get_plan_variations_by_benefit_pointers(
                         # For percentage-based benefits, first filter by matching percentage
                         # Then compare amounts if applicable
                         percentage_matching_variations = []
+                        target_percentage = tob_percentage_value if tob_percentage_value is not None else tob_percentage
+                        
+                        print(f"DEBUG: [SIMPLE COMPARISON] Filtering variations by percentage {target_percentage}%")
                         
                         for var in all_variations:
                             # Skip default values (additional_premium = 0 or null) - only consider actual variations
@@ -2926,69 +3086,157 @@ async def get_plan_variations_by_benefit_pointers(
                             
                             if var_pct_match:
                                 var_percentage = float(var_pct_match.group(1))
-                                # Filter variations that match the percentage
-                                target_percentage = tob_percentage_value if tob_percentage_value is not None else tob_percentage
+                                # Filter variations that match the percentage EXACTLY
                                 if var_percentage == target_percentage:
                                     percentage_matching_variations.append(var)
+                                    print(f"DEBUG: [SIMPLE COMPARISON] Added {var_percentage}% variation: {desc}")
+                                else:
+                                    print(f"DEBUG: [SIMPLE COMPARISON] Skipped {var_percentage}% variation (doesn't match {target_percentage}%): {desc}")
                         
+                        print(f"DEBUG: [SIMPLE COMPARISON] Found {len(percentage_matching_variations)} variations matching {target_percentage}%")
+                        
+                        # CRITICAL: Only proceed if we have percentage-matched variations
+                        # If no variations match the percentage, don't recommend anything
+                        if not percentage_matching_variations:
+                            print(f"DEBUG: No variations match percentage {tob_percentage_value}%. Cannot recommend any variation.")
+                            recommended_variation = None
+                            comparison_reason = f"No variations found matching {tob_percentage_value}% percentage requirement"
+                            meets_requirement = False
                         # If we have percentage-matched variations and TOB has an amount, compare amounts
-                        if percentage_matching_variations and tob_numeric_value is not None and tob_numeric_value > 0:
-                            # Detect variation currency
-                            var_currency = _detect_currency(percentage_matching_variations[0].benefit_description or percentage_matching_variations[0].benefit_name or "")
+                        elif percentage_matching_variations and tob_numeric_value is not None and tob_numeric_value > 0:
+                            print(f"DEBUG: Found {len(percentage_matching_variations)} variations matching {tob_percentage_value}%. Comparing amounts...")
+                            
+                            # Detect variation currency from variations WITH amounts (prioritize those)
+                            var_currency = None
+                            for var in percentage_matching_variations:
+                                desc = var.benefit_description or var.benefit_name or ""
+                                if _extract_numeric_value(desc) is not None:
+                                    var_currency = _detect_currency(desc)
+                                    if var_currency:
+                                        print(f"DEBUG: Detected variation currency {var_currency} from variation with amount: {desc}")
+                                        break
+                            
+                            # Fallback: detect from first variation if no variation with amount found
+                            if not var_currency:
+                                var_currency = _detect_currency(percentage_matching_variations[0].benefit_description or percentage_matching_variations[0].benefit_name or "")
+                                print(f"DEBUG: Detected variation currency {var_currency} from first variation (fallback)")
                             
                             # Convert TOB amount to variation currency if needed
+                            # Use smart currency matching: prefer TOB currency that matches variation currency
                             tob_amount_converted = tob_numeric_value
-                            if tob_currency and var_currency and tob_currency != var_currency:
-                                tob_amount_converted = _convert_currency(tob_numeric_value, tob_currency, var_currency)
                             
-                            # Compare amounts
+                            print(f"DEBUG: TOB currencies dict: {tob_currencies}, TOB currency: {tob_currency}, Variation currency: {var_currency}, TOB numeric value: {tob_numeric_value}")
+                            
+                            if tob_currencies and var_currency:
+                                # If TOB has the same currency as variation, use it directly
+                                if var_currency in tob_currencies:
+                                    tob_amount_converted = tob_currencies[var_currency]
+                                    print(f"DEBUG: Using {var_currency} currency from TOB: {tob_amount_converted}")
+                                else:
+                                    # TOB doesn't have variation currency, convert from available TOB currency
+                                    primary_tob_currency = tob_currency or (list(tob_currencies.keys())[0] if tob_currencies else None)
+                                    if primary_tob_currency and primary_tob_currency in tob_currencies:
+                                        tob_amount_converted = _convert_currency(
+                                            tob_currencies[primary_tob_currency], 
+                                            primary_tob_currency, 
+                                            var_currency
+                                        )
+                                        print(f"DEBUG: Converted {tob_currencies[primary_tob_currency]} {primary_tob_currency} to {tob_amount_converted} {var_currency}")
+                                    elif primary_tob_currency:
+                                        # Fallback: convert using tob_numeric_value if tob_currencies doesn't have the currency
+                                        tob_amount_converted = _convert_currency(tob_numeric_value, primary_tob_currency, var_currency)
+                                        print(f"DEBUG: Converted {tob_numeric_value} {primary_tob_currency} to {tob_amount_converted} {var_currency} (fallback)")
+                            elif tob_currency and var_currency and tob_currency != var_currency:
+                                # Fallback: convert if currencies don't match
+                                tob_amount_converted = _convert_currency(tob_numeric_value, tob_currency, var_currency)
+                                print(f"DEBUG: Converted {tob_numeric_value} {tob_currency} to {tob_amount_converted} {var_currency}")
+                            
+                            # Compare amounts - find the best match
                             recommended_variation = None
                             exact_match = None
                             next_higher = None
                             
-                            for var in percentage_matching_variations:
+                            # Sort percentage-matched variations by amount (ascending) for better matching
+                            percentage_matching_variations_sorted = sorted(
+                                percentage_matching_variations,
+                                key=lambda v: _extract_numeric_value(v.benefit_description or v.benefit_name or "") or float('inf')
+                            )
+                            
+                            print(f"DEBUG: Comparing TOB amount {tob_amount_converted} {var_currency} against {len(percentage_matching_variations_sorted)} percentage-matched variations")
+                            
+                            # Separate variations with amounts from those without amounts
+                            variations_with_amounts = []
+                            variations_without_amounts = []
+                            
+                            for var in percentage_matching_variations_sorted:
                                 desc = var.benefit_description or var.benefit_name or ""
                                 var_numeric_value = _extract_numeric_value(desc)
                                 
                                 if var_numeric_value is not None:
-                                    # Check for exact match (within small tolerance)
-                                    if abs(var_numeric_value - tob_amount_converted) < 0.01 and exact_match is None:
-                                        exact_match = var
-                                    # Find next higher (smallest variation >= converted TOB value)
-                                    # Since percentage_matching_variations maintains sort order, first match is smallest >= value
-                                    if var_numeric_value >= tob_amount_converted and next_higher is None:
-                                        next_higher = var
+                                    variations_with_amounts.append((var, var_numeric_value))
+                                    print(f"DEBUG: Variation with amount '{desc}' - amount: {var_numeric_value}")
+                                else:
+                                    variations_without_amounts.append(var)
+                                    print(f"DEBUG: Variation without amount limit '{desc}'")
                             
+                            # First, try to find a match among variations WITH amounts
+                            for var, var_numeric_value in variations_with_amounts:
+                                # Check for exact match (within small tolerance)
+                                if abs(var_numeric_value - tob_amount_converted) < 0.01 and exact_match is None:
+                                    exact_match = var
+                                    print(f"DEBUG: Found exact match: {var.benefit_description or var.benefit_name}")
+                                # Find next higher (smallest variation >= converted TOB value)
+                                if var_numeric_value >= tob_amount_converted and next_higher is None:
+                                    next_higher = var
+                                    print(f"DEBUG: Found next higher match: {var.benefit_description or var.benefit_name} ({var_numeric_value} >= {tob_amount_converted})")
+                            
+                            # Only use variations with amounts if we found a match
                             recommended_variation = exact_match or next_higher
-                        else:
-                            # Pure percentage comparison (no amount)
-                            recommended_variation = None
-                            exact_match = None
-                            next_higher = None
                             
-                            target_percentage = tob_percentage_value if tob_percentage_value is not None else tob_percentage
-                            for var in all_variations:
-                                # Skip default values (additional_premium = 0 or null) - only consider actual variations
-                                if var.additional_premium is None or var.additional_premium == 0.0:
-                                    continue
-                                
-                                desc = var.benefit_description or var.benefit_name or ""
+                            # If no variation with amount meets requirement, fall back to variations without amounts
+                            # But only if there are no variations with amounts at all
+                            if not recommended_variation and variations_without_amounts and not variations_with_amounts:
+                                # No variations have amounts, use first variation without amount as fallback
+                                recommended_variation = variations_without_amounts[0]
+                                print(f"DEBUG: No variations with amounts found. Using fallback: {recommended_variation.benefit_description or recommended_variation.benefit_name}")
+                            elif not recommended_variation and variations_with_amounts:
+                                # We have variations with amounts but none meet requirement - don't recommend anything
+                                print(f"DEBUG: Variations with amounts exist but none meet requirement ({tob_amount_converted} {var_currency}). Not recommending.")
+                                recommended_variation = None
+                            
+                            if recommended_variation:
+                                print(f"DEBUG: Recommended variation: {recommended_variation.benefit_name} - {recommended_variation.benefit_description}")
+                            else:
+                                print(f"DEBUG: No variation found that meets amount requirement ({tob_amount_converted} {var_currency})")
+                        else:
+                            # Pure percentage comparison (no amount) - ONLY use percentage_matching_variations
+                            # CRITICAL: Only recommend from percentage_matching_variations, never from all_variations
+                            if percentage_matching_variations:
+                                recommended_variation = percentage_matching_variations[0]  # Use first matching variation
+                                print(f"DEBUG: Pure percentage match - using first {tob_percentage_value}% variation: {recommended_variation.benefit_name}")
+                            else:
+                                # No variations match the percentage - don't recommend anything
+                                recommended_variation = None
+                                print(f"DEBUG: No variations match percentage {tob_percentage_value}% for pure percentage comparison")
+                                comparison_reason = f"No variations found matching {tob_percentage_value}% percentage requirement"
+                                meets_requirement = False
+                        
+                        if recommended_variation:
+                            # CRITICAL: Final validation - ensure recommended variation matches percentage if TOB has percentage
+                            if tob_percentage_value is not None:
+                                desc = recommended_variation.benefit_description or recommended_variation.benefit_name or ""
                                 var_pct_match = re.search(r'(\d+(?:\.\d+)?)\s*%', desc)
                                 if var_pct_match:
                                     var_percentage = float(var_pct_match.group(1))
-                                    # Check for exact match
-                                    if var_percentage == target_percentage and exact_match is None:
-                                        exact_match = var
-                                    # Find next higher
-                                    if var_percentage >= target_percentage and next_higher is None:
-                                        next_higher = var
+                                    if var_percentage != tob_percentage_value:
+                                        print(f"DEBUG: REJECTING recommended variation {var_percentage}% - doesn't match TOB {tob_percentage_value}%")
+                                        recommended_variation = None
+                                        comparison_reason = f"Recommended variation ({var_percentage}%) doesn't match TOB requirement ({tob_percentage_value}%)"
+                                        meets_requirement = False
                             
-                            recommended_variation = exact_match or next_higher
-                        
-                        if recommended_variation:
                             # Only mark as recommended if it's an actual variation (additional_premium > 0)
                             # Default values (additional_premium = 0) should not be marked as recommended
-                            if recommended_variation.additional_premium is not None and recommended_variation.additional_premium > 0.0:
+                            if recommended_variation and recommended_variation.additional_premium is not None and recommended_variation.additional_premium > 0.0:
                                 # Mark only the recommended variation
                                 for i, var in enumerate(all_variations):
                                     if (var.plan_coverage_id == recommended_variation.plan_coverage_id and 
@@ -3008,48 +3256,68 @@ async def get_plan_variations_by_benefit_pointers(
                                         )
                                         break
                         else:
-                            # For currency/amount comparisons, compare with benefit_descriptions
-                            recommended_variation = None
+                            # Pure percentage comparison (no amount) - already handled above
+                            pass  # recommended_variation already set above
+                    
+                    else:
+                        # For currency/amount comparisons WITHOUT percentage, compare with benefit_descriptions
+                        # This block only handles pure amount comparisons (no percentage in TOB)
+                        recommended_variation = None
                         exact_match = None
                         next_higher = None
                         
-                        if frontend_numeric_value is not None and frontend_numeric_value > 0:
-                            # Detect variation currency from first variation
-                            var_currency = None
-                            if all_variations:
-                                var_currency = _detect_currency(all_variations[0].benefit_description or all_variations[0].benefit_name or "")
-                            
-                            # Convert TOB amount to variation currency if needed
-                            tob_amount_converted = frontend_numeric_value
-                            if tob_currency and var_currency and tob_currency != var_currency:
-                                tob_amount_converted = _convert_currency(frontend_numeric_value, tob_currency, var_currency)
-                            
-                            # Only consider actual variations (additional_premium > 0) for recommendation
-                            # Default values (additional_premium = 0 or null) should not be recommended
-                            for var in all_variations:
-                                # Skip default values (additional_premium = 0 or null)
-                                if var.additional_premium is None or var.additional_premium == 0.0:
-                                    continue
+                        # Only proceed if there's NO percentage in TOB
+                        if tob_percentage_value is None and not is_percentage_comparison:
+                            if tob_numeric_value is not None and tob_numeric_value > 0:
+                                # Detect variation currency from first variation
+                                var_currency = None
+                                if all_variations:
+                                    var_currency = _detect_currency(all_variations[0].benefit_description or all_variations[0].benefit_name or "")
                                 
-                                # Extract numeric value from benefit_description
-                                desc = var.benefit_description or var.benefit_name or ""
-                                var_numeric_value = _extract_numeric_value(desc)
+                                # Convert TOB amount to variation currency if needed
+                                tob_amount_converted = tob_numeric_value
+                                if tob_currency and var_currency and tob_currency != var_currency:
+                                    tob_amount_converted = _convert_currency(tob_numeric_value, tob_currency, var_currency)
                                 
-                                if var_numeric_value is not None:
-                                    # Check for exact match (within small tolerance for floating point)
-                                    if abs(var_numeric_value - tob_amount_converted) < 0.01 and exact_match is None:
-                                        exact_match = var
-                                    # Find next higher (smallest variation >= converted TOB value)
-                                    # Since all_variations is sorted ascending, first match is the smallest >= value
-                                    if var_numeric_value >= tob_amount_converted and next_higher is None:
-                                        next_higher = var
-                        
-                        recommended_variation = exact_match or next_higher
+                                # Only consider actual variations (additional_premium > 0) for recommendation
+                                # Default values (additional_premium = 0 or null) should not be recommended
+                                for var in all_variations:
+                                    # Skip default values (additional_premium = 0 or null)
+                                    if var.additional_premium is None or var.additional_premium == 0.0:
+                                        continue
+                                    
+                                    # Extract numeric value from benefit_description
+                                    desc = var.benefit_description or var.benefit_name or ""
+                                    var_numeric_value = _extract_numeric_value(desc)
+                                    
+                                    if var_numeric_value is not None:
+                                        # Check for exact match (within small tolerance for floating point)
+                                        if abs(var_numeric_value - tob_amount_converted) < 0.01 and exact_match is None:
+                                            exact_match = var
+                                        # Find next higher (smallest variation >= converted TOB value)
+                                        # Since all_variations is sorted ascending, first match is the smallest >= value
+                                        if var_numeric_value >= tob_amount_converted and next_higher is None:
+                                            next_higher = var
+                            
+                            recommended_variation = exact_match or next_higher
                         
                         if recommended_variation:
+                            # CRITICAL: Final validation - ensure recommended variation matches percentage if TOB has percentage
+                            if tob_percentage_value is not None:
+                                desc = recommended_variation.benefit_description or recommended_variation.benefit_name or ""
+                                var_pct_match = re.search(r'(\d+(?:\.\d+)?)\s*%', desc)
+                                if var_pct_match:
+                                    var_percentage = float(var_pct_match.group(1))
+                                    if var_percentage != tob_percentage_value:
+                                        print(f"DEBUG: [FINAL VALIDATION] REJECTING recommended variation {var_percentage}% - doesn't match TOB {tob_percentage_value}%")
+                                        recommended_variation = None
+                                        comparison_reason = f"Recommended variation ({var_percentage}%) doesn't match TOB requirement ({tob_percentage_value}%)"
+                                        meets_requirement = False
+                            
                             # Only mark as recommended if it's an actual variation (additional_premium > 0)
                             # Default values (additional_premium = 0) should not be marked as recommended
-                            if recommended_variation.additional_premium is not None and recommended_variation.additional_premium > 0.0:
+                            if recommended_variation and recommended_variation.additional_premium is not None and recommended_variation.additional_premium > 0.0:
+                                print(f"DEBUG: [FINAL VALIDATION] Approving recommended variation: {recommended_variation.benefit_name} - {recommended_variation.benefit_description}")
                                 # Mark only the recommended variation
                                 for i, var in enumerate(all_variations):
                                     if (var.plan_coverage_id == recommended_variation.plan_coverage_id and 
@@ -3117,14 +3385,29 @@ async def get_plan_variations_by_benefit_pointers(
                 # Add recommended variation if exists
                 # Only add variations with additional_premium > 0 (actual variations, not defaults)
                 # Also ensure it's not a duplicate of the default value
-                recommended_variations = [
-                    v for v in all_variations 
-                    if v.ai_recommended == True 
-                    and (v.additional_premium is not None and v.additional_premium > 0.0)
-                    and not (default_variations and 
-                            v.plan_coverage_id == default_variations[0].plan_coverage_id and 
-                            v.benefit_id == default_variations[0].benefit_id)
-                ]
+                # CRITICAL: Filter by percentage if TOB has percentage requirement
+                recommended_variations = []
+                for v in all_variations:
+                    if v.ai_recommended == True and (v.additional_premium is not None and v.additional_premium > 0.0):
+                        # Skip if it's a duplicate of default value
+                        if default_variations and v.plan_coverage_id == default_variations[0].plan_coverage_id and v.benefit_id == default_variations[0].benefit_id:
+                            continue
+                        
+                        # CRITICAL: If TOB has percentage, only include variations that match the percentage
+                        if tob_percentage_value is not None:
+                            desc = v.benefit_description or v.benefit_name or ""
+                            var_pct_match = re.search(r'(\d+(?:\.\d+)?)\s*%', desc)
+                            if var_pct_match:
+                                var_percentage = float(var_pct_match.group(1))
+                                if var_percentage != tob_percentage_value:
+                                    print(f"DEBUG: [FINAL FILTER] Excluding {var_percentage}% variation from response - doesn't match TOB {tob_percentage_value}%: {desc}")
+                                    continue  # Skip this variation - doesn't match percentage
+                            else:
+                                # Variation has no percentage but TOB requires percentage - skip it
+                                print(f"DEBUG: [FINAL FILTER] Excluding variation without percentage from response - TOB requires {tob_percentage_value}%: {desc}")
+                                continue
+                        
+                        recommended_variations.append(v)
                 if recommended_variations:
                     matched_variations_list.append(recommended_variations[0])  # Add recommended variation
             
