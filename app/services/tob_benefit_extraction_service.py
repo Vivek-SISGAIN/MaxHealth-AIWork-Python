@@ -451,8 +451,15 @@ class TOBBenefitExtractionService:
         # Smart text extraction: prioritize benefits section
         text_sample = self._extract_benefits_section(pdf_text)
         
+        # Detect CIGNA Flex format
+        is_cigna_flex = self._detect_cigna_flex_format(pdf_text)
+        
         # Use LLM to extract benefit pointers
         llm_result = self._extract_with_llm(text_sample, insurer=insurer)
+        
+        # Apply CIGNA Flex-specific corrections if detected
+        if is_cigna_flex:
+            llm_result = self._apply_cigna_flex_corrections(llm_result)
         
         return llm_result
     
@@ -865,6 +872,63 @@ DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
      * If in paragraph: Extract the complete paragraph or relevant sentences
      * If not excluded: Extract as "Covered" or "Fully Covered" if explicitly stated, or extract the exact wording
      * Common formats: "Any treatment for a pre-existing condition... is covered", "Pre-existing conditions are covered as part of normal benefits", "Covered up to the benefit limit", etc.
+
+SPECIAL EXTRACTION RULES FOR CIGNA FLEX PDF FORMAT:
+
+CRITICAL: These rules take PRIORITY over general extraction guidelines when extracting from CIGNA Flex PDF format. Check for CIGNA Flex format patterns FIRST before applying general rules:
+
+1. DEDUCTIBLE / EXCESS ON CONSULTATION (CIGNA Flex specific):
+   - Look in the "Out-patient" section for "Out-patient consultations Covered, Co-pay: NIL"
+   - When you find this pattern, extract ONLY "Covered" (not "Co-pay: NIL" or the full text)
+   - The value should be: "Covered"
+
+2. CO-PAYMENT ON OUT PATIENT (CIGNA Flex specific):
+   - PRIORITY CHECK: First, check if this is CIGNA Flex format by looking for "X-rays, laboratory tests and pathology Covered, Co-pay: NIL" in the "Out-patient" section
+   - If this pattern is found, extract ONLY "Covered" (not "100% covered", not "Co-pay: NIL", not the full text)
+   - CRITICAL: For CIGNA Flex format, when you find "X-rays, laboratory tests and pathology Covered, Co-pay: NIL", this OVERRIDES the general rule to extract "100% covered"
+   - The value should be: "Covered"
+   - Only if this CIGNA Flex pattern is NOT found, then apply the general extraction guidelines
+
+3. CO-PAYMENT ON PHARMACY (CIGNA Flex specific):
+   - When the benefit pointer name already contains "Co-Payment" (e.g., "Co-Payment on Pharmacy"), and you find "Co-pay: NIL" in the text:
+   - Extract ONLY "NIL" (remove the "Co-pay:" prefix)
+   - The value should be: "NIL" (NOT "Co-pay: NIL")
+
+4. PHARMACEUTICALS/DRUGS SUBLIMIT (CIGNA Flex specific):
+   - Look in the "Out-patient" section for "Prescribed medicines, drugs and dressings Covered, Co-pay: NIL"
+   - When you find this pattern, extract ONLY "Covered" (not "Co-pay: NIL" or the full text)
+   - The value should be: "Covered"
+
+5. HEALTH CHECK (CIGNA Flex specific):
+   - Look in the "Wellbeing benefits" section (or similar section title)
+   - Search for "Routine adult physical examinations" or similar text
+   - Extract the amount and period: "US$ 450 per year of insurance" (or similar format with currency and period)
+   - DO NOT include "Co-pay: NIL" in this field - that belongs in "Health Check - Co-Payment"
+   - The value should be: "US$ 450 per year of insurance" (or the exact amount and period found)
+
+6. HEALTH CHECK - CO-PAYMENT (CIGNA Flex specific):
+   - In the same "Wellbeing benefits" section where you found "Routine adult physical examinations US$ 450 per year of insurance Co-pay: NIL"
+   - Extract ONLY "NIL" from "Co-pay: NIL"
+   - The value should be: "NIL"
+
+7. PSYCHIATRY (CIGNA Flex specific):
+   - Look in the "Out-patient healthcare benefits" section for "Psychiatric care"
+   - CRITICAL: Search for the PRIMARY psychiatric care benefit amount, which should be "US $ 5,000 per year of insurance"
+   - If you find multiple psychiatry-related amounts (e.g., "$ 1,000 Max 30 days" and "US $ 5,000 per year"), prioritize the larger annual amount "US $ 5,000 per year of insurance"
+   - Extract the amount and period: "US $ 5,000 per year of insurance" (or similar format with currency and period)
+   - DO NOT include "Co-pay: NIL" in this field - that belongs in "Psychiatry - Co-Payment"
+   - DO NOT extract session-based limits (e.g., "$ 1,000 Max 30 days") - extract the annual limit instead
+   - The value should be: "US $ 5,000 per year of insurance" (or the exact annual amount and period found)
+
+8. PSYCHIATRY - CO-PAYMENT (CIGNA Flex specific):
+   - In the same "Out-patient healthcare benefits" section where you found "Psychiatric care US $ 5,000 per year of insurance Co-pay: NIL"
+   - Extract ONLY "NIL" from "Co-pay: NIL"
+   - The value should be: "NIL"
+
+9. PRE-EXISTING AND CHRONIC CONDITIONS (CIGNA Flex specific):
+   - If you cannot find explicit information about pre-existing and chronic conditions coverage in the document:
+   - Return null (do not extract "Covered" unless explicitly stated)
+   - Only extract if there is clear mention in the document
 
 SEARCH STRATEGY:
 - Read through ALL sections: Benefits Summary, Detailed Benefits, Coverage Details, Exclusions, Limitations, etc.
@@ -1440,4 +1504,85 @@ EXAMPLES OF GOOD EXTRACTIONS:
             normalized["optical"] = "Not Covered"
         
         return normalized
+    
+    def _detect_cigna_flex_format(self, pdf_text: str) -> bool:
+        """
+        Detect if PDF is in CIGNA Flex format by checking for specific patterns
+        
+        Args:
+            pdf_text: Extracted text from PDF
+            
+        Returns:
+            True if CIGNA Flex format is detected, False otherwise
+        """
+        if not pdf_text:
+            return False
+        
+        pdf_text_lower = pdf_text.lower()
+        
+        # Check for CIGNA Flex specific patterns
+        cigna_flex_indicators = [
+            "cigna flex",
+            "x-rays, laboratory tests and pathology covered, co-pay: nil",
+            "out-patient consultations covered, co-pay: nil",
+            "prescribed medicines, drugs and dressings covered, co-pay: nil",
+            "routine adult physical examinations",
+            "wellbeing benefits",
+            "psychiatric care",
+            "out-patient healthcare benefits"
+        ]
+        
+        # Count how many indicators are found
+        found_indicators = sum(1 for indicator in cigna_flex_indicators if indicator in pdf_text_lower)
+        
+        # If at least 3 indicators are found, consider it CIGNA Flex format
+        return found_indicators >= 3
+    
+    def _apply_cigna_flex_corrections(self, normalized_result: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Apply CIGNA Flex-specific corrections to normalized results
+        
+        Args:
+            normalized_result: Already normalized result dictionary
+            
+        Returns:
+            Corrected result dictionary
+        """
+        # 1. Co-Payment on Out Patient: Change "100% covered" to "Covered"
+        if normalized_result.get("co_payment_on_out_patient"):
+            co_pay_out = normalized_result["co_payment_on_out_patient"]
+            if isinstance(co_pay_out, str):
+                co_pay_lower = co_pay_out.lower().strip()
+                # Check if it matches "100% covered" pattern
+                if re.match(r'100\s*%\s*covered', co_pay_lower) or co_pay_lower == "100% covered":
+                    normalized_result["co_payment_on_out_patient"] = "Covered"
+                    print(f"DEBUG: [CIGNA Flex] Corrected Co-Payment on Out Patient: '{co_pay_out}' → 'Covered'")
+        
+        # 2. Co-Payment on Pharmacy: Ensure "NIL" (capitalized) instead of "Nil"
+        if normalized_result.get("co_payment_on_pharmacy"):
+            co_pay_pharmacy = normalized_result["co_payment_on_pharmacy"]
+            if isinstance(co_pay_pharmacy, str):
+                co_pay_pharmacy_lower = co_pay_pharmacy.lower().strip()
+                if co_pay_pharmacy_lower in ["nil", "nil co-pay", "nil co-payment", "co-pay: nil"]:
+                    # Remove "Co-pay:" prefix if present
+                    if co_pay_pharmacy_lower.startswith("co-pay:"):
+                        normalized_result["co_payment_on_pharmacy"] = "NIL"
+                    elif co_pay_pharmacy_lower == "nil":
+                        normalized_result["co_payment_on_pharmacy"] = "NIL"
+                    print(f"DEBUG: [CIGNA Flex] Corrected Co-Payment on Pharmacy: '{co_pay_pharmacy}' → 'NIL'")
+        
+        # 3. Psychiatry - Co-Payment: Ensure "NIL" (capitalized) instead of "Nil"
+        if normalized_result.get("psychiatry_co_payment"):
+            psychiatry_co_pay = normalized_result["psychiatry_co_payment"]
+            if isinstance(psychiatry_co_pay, str):
+                psychiatry_co_pay_lower = psychiatry_co_pay.lower().strip()
+                if psychiatry_co_pay_lower in ["nil", "nil co-pay", "nil co-payment", "co-pay: nil"]:
+                    # Remove "Co-pay:" prefix if present
+                    if psychiatry_co_pay_lower.startswith("co-pay:"):
+                        normalized_result["psychiatry_co_payment"] = "NIL"
+                    elif psychiatry_co_pay_lower == "nil":
+                        normalized_result["psychiatry_co_payment"] = "NIL"
+                    print(f"DEBUG: [CIGNA Flex] Corrected Psychiatry - Co-Payment: '{psychiatry_co_pay}' → 'NIL'")
+        
+        return normalized_result
 

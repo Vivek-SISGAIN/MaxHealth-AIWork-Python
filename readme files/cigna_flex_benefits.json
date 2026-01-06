@@ -1,0 +1,38 @@
+{
+  "current_tobs": [
+    {
+      "filename": "CIGNA Flex.pdf",
+      "category": "A",
+      "benefit_pointers": {
+        "Annual Limit": "$ 1,500,000 per year of insurance",
+        "Network": "Comprehensive",
+        "Area of Coverage": "Worldwide excluding USA",
+        "Deductible / Excess on Consultation": "Covered",
+        "Co-Payment on Out Patient": "Covered",
+        "Co-Payment on Pharmacy": "NIL",
+        "Pharmaceuticals/Drugs Sublimit": "Covered",
+        "Hospital Accommodation": "Accommodation on a private room basis for in-patient treatment",
+        "Hospital Charges": "Covered",
+        "Health Check": "US$ 450 per year of insurance",
+        "Health Check - Co-Payment": "NIL",
+        "Dental": "Annual maximum US $ 750 per year of insurance",
+        "Dental - Co-Payment": "Nil",
+        "Dental - Major": "NIL Co-Pay for major restorative treatment including dentures, crowns, bridges",
+        "Alternative Medicine": "Covered",
+        "Alternative Medicine - Co-Payment": "Nil",
+        "Maternity Limit": "Routine in-patient US $ 3,000",
+        "Maternity Co-Pay OP": null,
+        "Maternity Co-Pay IP": null,
+        "Psychiatry": "US $ 5,000 per year of insurance",
+        "Psychiatry - Co-Payment": "NIL",
+        "Optical": "Covered",
+        "Optical - Lenses": "US$ 200 per year of insurance",
+        "Optical - Frames & Contact Lenses": "US$ 200 per year of insurance",
+        "Optical - Co-Payment": "NIL",
+        "Outpatient Physiotherapy": "Covered",
+        "Pre-existing and Chronic Conditions": "Covered"
+      }
+    }
+  ],
+  "other_tobs": []
+}
