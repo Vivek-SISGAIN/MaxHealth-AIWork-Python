@@ -2,7 +2,7 @@
 TOB Benefit Extraction Service
 Extracts specific benefit pointers from TOB PDFs using LLM
 """
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Tuple
 import json
 import re
 import fitz  # PyMuPDF
@@ -434,13 +434,14 @@ class TOBBenefitExtractionService:
         except Exception as e:
             raise ValueError(f"Failed to extract text from PDF pages as images: {str(e)}")
     
-    def extract_benefit_pointers(self, file_path: str, insurer: Optional[str] = None) -> Dict[str, Any]:
+    def extract_benefit_pointers(self, file_path: str, insurer: Optional[str] = None, category: Optional[str] = None) -> Dict[str, Any]:
         """
         Extract specific benefit pointers from TOB PDF using LLM
         
         Args:
             file_path: Path to TOB PDF file
             insurer: Optional insurer name (e.g., "BUPA", "Bupa") - used to conditionally extract certain pointers
+            category: Optional category (A, B, C, etc.) - used for CIGNA SC to map CAT 1/2/3 to categories
             
         Returns:
             Dictionary with extracted benefit pointers
@@ -448,18 +449,99 @@ class TOBBenefitExtractionService:
         # Extract text from PDF
         pdf_text = self.extract_text_from_pdf(file_path)
         
-        # Smart text extraction: prioritize benefits section
-        text_sample = self._extract_benefits_section(pdf_text)
+        # Detect CIGNA SmartCare (SC) format
+        is_cigna_sc = self._detect_cigna_sc_format(pdf_text, file_path)
+        
+        # For CIGNA SC, extract category-specific section first, then detect plan from that section
+        cigna_sc_plan = None
+        mapped_network = None
+        if is_cigna_sc:
+            # Extract category-specific section (CAT 1 -> A, CAT 2 -> B, CAT 3 -> C) first
+            if category:
+                # Map category to CAT label for plan detection
+                cat_mapping = {"A": "CAT 1", "B": "CAT 2", "C": "CAT 3"}
+                cat_label = cat_mapping.get(category.upper().strip(), "")
+                
+                text_sample = self._extract_cigna_sc_category_section(pdf_text, category)
+                if not text_sample:
+                    # Fallback to general benefits section if category section not found
+                    text_sample = self._extract_benefits_section(pdf_text)
+                    is_cigna_sc = False  # Reset flag if section not found
+                else:
+                    # Detect plan from the category-specific section
+                    # First, try to detect from the CAT section part only (not the beginning)
+                    # Extract just the CAT section part from text_sample
+                    cat_section_marker = f"{cat_label} SECTION (START)"
+                    if cat_section_marker in text_sample:
+                        # Split at the CAT section marker and use only the CAT section part
+                        cat_section_only = text_sample.split(cat_section_marker, 1)
+                        if len(cat_section_only) > 1:
+                            cat_section_text = cat_section_only[1]
+                            # Detect plan from CAT section only (this is the most accurate)
+                            cigna_sc_plan = self._detect_cigna_sc_plan(cat_section_text)
+                            if cigna_sc_plan:
+                                print(f"DEBUG: [CIGNA SC] Detected plan from {cat_label} section only: '{cigna_sc_plan}'")
+                    
+                    # If not found in CAT section, try full text_sample
+                    if not cigna_sc_plan:
+                        cigna_sc_plan = self._detect_cigna_sc_plan(text_sample)
+                    
+                    # If still not found, try full PDF as fallback
+                    if not cigna_sc_plan:
+                        cigna_sc_plan = self._detect_cigna_sc_plan(pdf_text)
+                    
+                    if cigna_sc_plan:
+                        # Map plan to network
+                        mapped_network = self._map_cigna_sc_plan_to_network(cigna_sc_plan)
+                        print(f"DEBUG: [CIGNA SC] Detected plan from category {category} ({cat_label}) section: '{cigna_sc_plan}' → Mapped network: '{mapped_network}'")
+            else:
+                # No category provided, detect plan from full PDF
+                cigna_sc_plan = self._detect_cigna_sc_plan(pdf_text)
+                if cigna_sc_plan:
+                    mapped_network = self._map_cigna_sc_plan_to_network(cigna_sc_plan)
+                    print(f"DEBUG: [CIGNA SC] Detected plan: '{cigna_sc_plan}' → Mapped network: '{mapped_network}'")
+                text_sample = self._extract_benefits_section(pdf_text)
+        else:
+            # Smart text extraction: prioritize benefits section
+            text_sample = self._extract_benefits_section(pdf_text)
+        
+        # Detect general CIGNA format (for network co-insurance extraction)
+        is_cigna = self._detect_cigna_format(pdf_text, file_path)
+        cigna_network_plan = None
+        cigna_network_co_insurance = None
+        
+        if is_cigna and not is_cigna_sc:
+            # For general CIGNA TOBs (not SC), detect network plan and extract co-insurance
+            cigna_network_plan = self._detect_cigna_network_plan(pdf_text)
+            if cigna_network_plan:
+                cigna_network_co_insurance = self._extract_cigna_network_co_insurance(pdf_text, cigna_network_plan)
+                if cigna_network_co_insurance:
+                    print(f"DEBUG: [CIGNA] Detected network plan: '{cigna_network_plan}' → Network co-insurance: '{cigna_network_co_insurance}'")
         
         # Detect CIGNA Flex format
         is_cigna_flex = self._detect_cigna_flex_format(pdf_text)
         
-        # Use LLM to extract benefit pointers
-        llm_result = self._extract_with_llm(text_sample, insurer=insurer)
+        # Use LLM to extract benefit pointers - pass category info and mapped network for CIGNA SC
+        llm_result = self._extract_with_llm(
+            text_sample, 
+            insurer=insurer, 
+            is_cigna_sc=is_cigna_sc, 
+            category=category,
+            cigna_sc_plan=cigna_sc_plan,
+            mapped_network=mapped_network
+        )
         
         # Apply CIGNA Flex-specific corrections if detected
         if is_cigna_flex:
             llm_result = self._apply_cigna_flex_corrections(llm_result)
+        
+        # Apply CIGNA SC-specific post-processing (network filtering, co-insurance extraction)
+        if is_cigna_sc and mapped_network:
+            llm_result = self._apply_cigna_sc_corrections(llm_result, mapped_network, pdf_text)
+        
+        # Apply general CIGNA network co-insurance to three pointers (for all CIGNA TOBs, not just SC)
+        if is_cigna and cigna_network_co_insurance:
+            llm_result = self._apply_cigna_network_co_insurance(llm_result, cigna_network_co_insurance)
         
         return llm_result
     
@@ -531,13 +613,82 @@ class TOBBenefitExtractionService:
         
         return beginning + "\n\n--- MIDDLE SECTION ---\n\n" + middle
     
-    def _extract_with_llm(self, text: str, insurer: Optional[str] = None) -> Dict[str, Any]:
+    def _truncate_text_for_llm(self, text: str, max_chars: int = 400000) -> str:
+        """
+        Intelligently truncate text to fit within LLM context limits
+        
+        Args:
+            text: Full text to truncate
+            max_chars: Maximum characters to keep (default ~100k tokens assuming 1 token = 4 chars)
+            
+        Returns:
+            Truncated text prioritizing important sections
+        """
+        if len(text) <= max_chars:
+            return text
+        
+        # Estimate tokens: roughly 1 token = 4 characters for English text
+        # Reserve space for prompt instructions (~30k tokens = ~120k chars)
+        # Target max ~100k tokens for text = ~400k chars to stay well under 128k total
+        
+        # Strategy: Keep beginning (plan info) + benefits section + end (exclusions might have benefit info)
+        text_length = len(text)
+        
+        # Take first 20k chars (plan info, network, key details)
+        beginning = text[:20000]
+        
+        # Find benefits section markers
+        text_lower = text.lower()
+        benefits_keywords = [
+            "schedule of benefits",
+            "benefits table",
+            "section vi",
+            "benefit",
+            "coverage",
+            "annual limit"
+        ]
+        
+        benefits_start = -1
+        benefits_end = -1
+        
+        for keyword in benefits_keywords:
+            pos = text_lower.find(keyword)
+            if pos != -1:
+                benefits_start = max(0, pos - 2000)  # Include some context before
+                # Extract benefits section (up to 300k chars to capture full table)
+                benefits_end = min(text_length, pos + 300000)
+                break
+        
+        if benefits_start != -1:
+            # Extract benefits section
+            benefits_section = text[benefits_start:benefits_end]
+            
+            # Calculate remaining space
+            remaining_chars = max_chars - len(beginning) - len(benefits_section)
+            
+            # If we have space, add end section (exclusions might have benefit info)
+            if remaining_chars > 10000:
+                end_section = text[-min(remaining_chars, 50000):]
+                return beginning + "\n\n--- BENEFITS SECTION ---\n\n" + benefits_section + "\n\n--- END SECTION ---\n\n" + end_section
+            else:
+                return beginning + "\n\n--- BENEFITS SECTION ---\n\n" + benefits_section[:max_chars - len(beginning) - 50]
+        else:
+            # No benefits section found, use intelligent sampling
+            # Take beginning + middle section
+            middle_start = text_length // 3
+            middle_end = min(text_length, middle_start + (max_chars - len(beginning) - 50))
+            middle = text[middle_start:middle_end]
+            return beginning + "\n\n--- MIDDLE SECTION ---\n\n" + middle
+    
+    def _extract_with_llm(self, text: str, insurer: Optional[str] = None, is_cigna_sc: bool = False, category: Optional[str] = None, cigna_sc_plan: Optional[str] = None, mapped_network: Optional[str] = None) -> Dict[str, Any]:
         """
         Use LLM to extract specific benefit pointers from TOB text
         
         Args:
             text: Extracted text from PDF
             insurer: Optional insurer name (e.g., "BUPA", "Bupa") - used to conditionally extract certain pointers
+            is_cigna_sc: Whether this is a CIGNA SC document
+            category: Optional category (A, B, C) for CIGNA SC category-specific extraction
             
         Returns:
             Dictionary with extracted benefit pointers
@@ -548,8 +699,13 @@ class TOBBenefitExtractionService:
         if not llm_enabled:
             raise ValueError("LLM is not enabled. Set LLM_ENABLED=True in config.")
         
+        # Truncate text if needed to fit within LLM context limits
+        # Reserve ~30k tokens for prompt instructions, use max ~100k tokens for text
+        # Roughly 1 token = 4 chars, so max ~400k chars for text
+        text = self._truncate_text_for_llm(text, max_chars=400000)
+        
         # Build prompt for LLM
-        prompt = self._build_extraction_prompt(text, insurer=insurer)
+        prompt = self._build_extraction_prompt(text, insurer=insurer, is_cigna_sc=is_cigna_sc, category=category, cigna_sc_plan=cigna_sc_plan, mapped_network=mapped_network)
         
         try:
             if llm_provider == 'openai':
@@ -563,7 +719,7 @@ class TOBBenefitExtractionService:
         except Exception as e:
             raise ValueError(f"LLM extraction failed: {str(e)}")
     
-    def _build_extraction_prompt(self, text: str, insurer: Optional[str] = None) -> str:
+    def _build_extraction_prompt(self, text: str, insurer: Optional[str] = None, is_cigna_sc: bool = False, category: Optional[str] = None, cigna_sc_plan: Optional[str] = None, mapped_network: Optional[str] = None) -> str:
         """Build prompt for LLM to extract specific benefit pointers"""
         
         # Extract all benefit pointers (no filtering based on insurer)
@@ -576,18 +732,48 @@ class TOBBenefitExtractionService:
         
         pointers_list = "\n".join([f"{i+1}. {pointer}" for i, pointer in enumerate(pointers_to_extract)])
         
-        prompt = f"""You are an expert at extracting structured benefit information from health insurance Terms of Business (TOB) documents.
+        # Add CIGNA SC category-specific instructions
+        cigna_sc_note = ""
+        if is_cigna_sc and category:
+            cat_mapping = {"A": "CAT 1", "B": "CAT 2", "C": "CAT 3"}
+            cat_label = cat_mapping.get(category.upper().strip(), "")
+            if cat_label:
+                network_note = ""
+                if mapped_network:
+                    network_note = f"""
+- NETWORK EXTRACTION: Extract ONLY the network "{mapped_network}". DO NOT extract all three networks (Cigna Healthcare open 1, open 2, open 3) - extract ONLY "{mapped_network}"
+- If you see multiple networks listed, extract ONLY "{mapped_network}" and ignore the others
+"""
+                
+                cigna_sc_note = f"""
 
+CRITICAL - CIGNA SMARTCARE (SC) CATEGORY-SPECIFIC EXTRACTION:
+This document contains multiple benefit categories (CAT 1, CAT 2, CAT 3). You MUST extract benefits ONLY from the {cat_label} section.
+- Look for the section marked "{cat_label} SECTION (START)" in the document text
+- Extract ALL benefit pointers (Annual Limit, Network, etc.) ONLY from the {cat_label} section
+- DO NOT extract benefits from other CAT sections (CAT 1, CAT 2, or CAT 3) - only extract from {cat_label}
+- The Annual Limit and all other benefits must be specific to {cat_label} only
+- If you see multiple Annual Limits or benefit values, use ONLY the one from the {cat_label} section
+{network_note}
+"""
+        
+        prompt = f"""You are an expert at extracting structured benefit information from health insurance Terms of Business (TOB) documents.
+{cigna_sc_note}
 CRITICAL EXTRACTION PRINCIPLES:
 1. EXHAUSTIVE SEARCH: Search the ENTIRE document thoroughly. Do not miss any benefits that exist.
 2. EXTRACT EXACT VALUES: When extracting benefits, include the EXACT values, amounts, percentages, limits, and conditions mentioned. Do NOT just say "Covered" - extract the specific details like "AED 2,500,000", "10% Co-pay", "15 sessions per year", "Up to AED 10,000", etc.
 3. TABLE STRUCTURE AWARENESS: Benefits are often in tables with rows and columns. Read across rows to understand the full benefit details including limits, co-pays, and conditions.
+   - CRITICAL: Values in tables may be HIGHLIGHTED, in BOLD, or in colored backgrounds - STILL EXTRACT THEM
+   - CRITICAL: If you see a benefit name in one column and an amount/value in the adjacent column, extract that amount/value
+   - CRITICAL: Table values are just as valid as paragraph text - extract amounts from tables even if they're highlighted or formatted differently
+   - Example: If table shows "Prescribed lenses" in left column and "AED 1,000 per Year of Insurance" in right column → Extract "AED 1,000 per Year of Insurance"
 4. SYNONYM AWARENESS: Look for synonyms, variations, alternative names, and related terms. Benefits may be phrased differently.
 5. CONTEXT UNDERSTANDING: Understand context - a benefit might be mentioned in different sections (summary, detailed benefits, exclusions, etc.)
 6. MULTIPLE MENTIONS: If a benefit appears multiple times, extract the most comprehensive information with all details.
 7. IMPLICIT INFORMATION: Extract information even if it's not explicitly labeled with the exact term.
 8. NO MISSING BENEFITS: If a benefit category exists in the document, you MUST extract it. Only use null if the benefit is explicitly stated as "not covered", "excluded", or truly absent.
 9. COMBINE RELATED INFO: When a benefit has multiple aspects (e.g., "10% Coinsurance up to a maximum ceiling of AED 50"), extract the complete information.
+10. HIGHLIGHTED VALUES: If amounts are highlighted, bolded, or in colored backgrounds in tables, STILL EXTRACT THEM. Highlighting is just formatting - the value is still valid.
 
 Extract these benefit pointers:
 {pointers_list}
@@ -602,7 +788,8 @@ DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
 2. NETWORK:
    - Look for: "Network", "Provider Network", "Panel", "Network Hospitals", "Network Providers", "Preferred Providers", "Panel Hospitals", "Network Name", "Insurance Network", "Medical Providers Network"
    - Check: Network names like MEDNET, NAS, MAXNET, NEXTCARE, CIGNA, DAMAN, ROYAL, WW (Worldwide), etc.
-   - Extract: The EXACT network name(s) mentioned (e.g., "NAS General Network", "MEDNET", "NAS")
+   - CRITICAL FOR CIGNA SC: If this is a CIGNA SmartCare document and a specific network is mapped (e.g., "Cigna Healthcare open 1"), extract ONLY that network. DO NOT extract all three networks (Cigna Healthcare open 1, open 2, open 3) - extract ONLY the mapped network.
+   - Extract: The EXACT network name(s) mentioned (e.g., "NAS General Network", "MEDNET", "NAS", "Cigna Healthcare open 1")
 
 2a. LOCAL NETWORK / TIER:
    - Look for: "Network Tier", "Tier", "Level", "Plan Tier", "Network Level", "Network Plan", "Local Network", "Network Code"
@@ -616,6 +803,7 @@ DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
    - Note: If different coverage for different services (e.g., "Elective: Worldwide Excluding USA & Canada, Emergency: Worldwide"), extract both
 
 4. DEDUCTIBLE / EXCESS ON CONSULTATION:
+   - CRITICAL FOR CIGNA TOBs: If this is a CIGNA document, FIRST look for a "Network Co-insurance" section. In this section, find which network plan is selected (Cigna Open 1, Cigna Open 2, or Cigna Open 3) and extract the co-insurance value for that specific network (e.g., "Cigna Open 1 - NIL" → extract "NIL", or "Cigna Open 1: 10% co-insurance" → extract "10% co-insurance"). This network co-insurance value should be used for Deductible/Excess on Consultation, Co-Payment on Out Patient, and Co-Payment on Pharmacy. ONLY if no Network Co-insurance section exists, then proceed with the extraction methods below.
    - CRITICAL EXTRACTION PRIORITY: If you find "Physician Consultation" or similar consultation-related sections, you MUST look for coverage percentages (e.g., "100% covered") in the SAME ROW, SAME COLUMN, or SAME SECTION. EXTRACT THE COVERAGE PERCENTAGE, NOT the deductible amount or descriptive text. This is the HIGHEST PRIORITY.
    - PRIMARY EXTRACTION METHOD (for special TOB formats - USE THIS FIRST):
      * STEP 1: Search for "Physician Consultation" or similar consultation-related sections (e.g., "Consultation", "Physician Consultation", "Doctor Consultation", "Consultation Services")
@@ -654,6 +842,7 @@ DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
    - Extract: If coverage percentages are found for Physician Consultation, extract those EXACTLY as shown (e.g., "100% covered" or "Within Abu Dhabi - 100% covered, Outside Abu Dhabi - 80% covered"). Otherwise, extract the deductible/excess/co-insurance value from Consultants' fees for consultations (e.g., "10% Coinsurance up to a maximum ceiling of AED 50", "20% co-insurance up to AED 50")
 
 5. CO-PAYMENT ON OUT PATIENT:
+   - CRITICAL FOR CIGNA TOBs: If this is a CIGNA document, FIRST look for a "Network Co-insurance" section. In this section, find which network plan is selected (Cigna Open 1, Cigna Open 2, or Cigna Open 3) and extract the co-insurance value for that specific network (e.g., "Cigna Open 1 - NIL" → extract "NIL", or "Cigna Open 1: 10% co-insurance" → extract "10% co-insurance"). This network co-insurance value should be used for Deductible/Excess on Consultation, Co-Payment on Out Patient, and Co-Payment on Pharmacy. ONLY if no Network Co-insurance section exists, then proceed with the extraction methods below.
    - CRITICAL EXTRACTION PRIORITY: This is an EXCEPTIONAL pointer - you must extract the COVERAGE PERCENTAGE (e.g., "100% covered", "90% covered") from the Diagnostics/Laboratory section, NOT the co-insurance text or co-payment percentage. Extract the coverage percentage that appears in the same section as "Diagnostics" or "Laboratory".
    - PRIMARY EXTRACTION METHOD (USE THIS FIRST):
      * STEP 1: Search for sections mentioning "Diagnostics", "Laboratory", "X-Ray", "MRI", "CT-Scan", "Ultra Sound", "Laboratory tests", "Diagnostic tests", "Specialized investigation", "Scan", "Endoscopies", or similar test/lab-related terms
@@ -680,6 +869,7 @@ DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
    - Extract: Extract the COVERAGE PERCENTAGE from the Diagnostics/Laboratory section (e.g., "100% covered", "90% covered", "80% covered"). If "Paid in full" or "Covered" is mentioned without percentage, extract as "100% covered". If no coverage percentage is found, extract from the Pathology/X-rays/diagnostic tests section.
 
 6. CO-PAYMENT ON PHARMACY:
+   - CRITICAL FOR CIGNA TOBs: If this is a CIGNA document, FIRST look for a "Network Co-insurance" section. In this section, find which network plan is selected (Cigna Open 1, Cigna Open 2, or Cigna Open 3) and extract the co-insurance value for that specific network (e.g., "Cigna Open 1 - NIL" → extract "NIL", or "Cigna Open 1: 10% co-insurance" → extract "10% co-insurance"). This network co-insurance value should be used for Deductible/Excess on Consultation, Co-Payment on Out Patient, and Co-Payment on Pharmacy. ONLY if no Network Co-insurance section exists, then proceed with the extraction methods below.
    - CRITICAL: This benefit pointer MUST be extracted from the "Out-patient treatment" section (or similar section title like "Outpatient treatment", "Out Patient Treatment", "Out-Patient Treatment"). This is the PRIMARY and PREFERRED source.
    - STEP 1: Search for sections with titles like:
      * "Out-patient treatment"
@@ -743,9 +933,15 @@ DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
    - Check: All charges covered during hospitalization, surgery, procedures
 
 10. HEALTH CHECK:
-    - Look for: "Health Check", "Health Screening", "Preventive Care", "Preventive Services", "Wellness Check", "Annual Checkup", "Routine Checkup", "Preventive Health", "Health Screening", "Preventive Examination", "Wellness Services", "Preventive Tests", "Screening Tests", "Annual Health Check Up"
+    - Look for: "Health Check", "Health Screening", "Preventive Care", "Preventive Services", "Wellness Check", "Annual Checkup", "Routine Checkup", "Preventive Health", "Health Screening", "Preventive Examination", "Wellness Services", "Preventive Tests", "Screening Tests", "Annual Health Check Up", "Routine adult physical examinations"
     - Check: Preventive care benefits, health screenings, annual checkups, vaccinations
-    - Extract: The EXACT limit and coverage details (e.g., "Covered up to AED 1,000", "Covered up to AED 1,000 with 10% Co-pay")
+    - CRITICAL TABLE EXTRACTION: If you see Health Check in a table with an amount in the adjacent column, extract that amount. Even if highlighted, bolded, or in a colored background, STILL EXTRACT IT.
+    - CRITICAL: Extract ONLY the limit and coverage details. DO NOT include co-payment, co-insurance, or coverage percentage in this field - those belong in "Health Check - Co-Payment". For example:
+      * If TOB shows in table: "Health Check" (left column) and "AED 2,000 per year" (right column) → Extract as: "AED 2,000 per year of insurance"
+      * If TOB shows: "Covered up to AED 1,000 with 10% Co-pay" → Extract as: "Covered up to AED 1,000" (DO NOT include "with 10% Co-pay")
+      * Extract ONLY: The limit amount with currency and any coverage details (e.g., "Covered up to AED 1,000", "AED 1,000 per year", "AED 2,000 per year of insurance")
+      * DO NOT include any co-payment, co-insurance, or coverage percentage information
+      * IMPORTANT: Extract amounts from tables even if they appear highlighted, bolded, or in colored backgrounds
 
 11. HEALTH CHECK - CO-PAYMENT:
     - Look for: "Health Check Co-pay", "Preventive Co-pay", "Screening Co-pay", "Wellness Co-pay", "Checkup Co-pay", "Preventive Care Co-pay", "Health Screening Co-pay"
@@ -754,39 +950,53 @@ DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
 12. DENTAL:
     - Look for: "Dental", "Dental Care", "Dental Services", "Dental Treatment", "Dental Benefits", "Oral Care", "Dental Coverage", "Dentistry", "Dental Procedures", "Dental Services Limit"
     - Check: General dental benefits, dental coverage limits, dental services included
-    - IMPORTANT: Extract BOTH the limit/coverage amount AND the coverage percentage if mentioned. For example:
-      * If TOB shows: "Maximum Annual limit of AED 3,500 Per Person" and "80% covered" → Extract as: "Maximum Annual limit of AED 3,500 Per Person, 80% covered"
-      * Include both the limit and the coverage percentage in this field
-      * The coverage percentage (e.g., "80% covered") indicates how much is covered by insurance
+    - CRITICAL: Extract ONLY the limit/coverage amount. DO NOT include co-insurance, co-payment, or coverage percentage in this field - those belong in "Dental - Co-Payment". For example:
+      * If TOB shows: "Annual Maximum AED 3,000 per year of insurance, 0% co-insurance for Class one and Class two treatments" → Extract as: "Annual Maximum AED 3,000 per year of insurance" (DO NOT include "0% co-insurance for Class one and Class two treatments")
+      * If TOB shows: "Maximum Annual limit of AED 3,500 Per Person" and "80% covered" → Extract as: "Maximum Annual limit of AED 3,500 Per Person" (DO NOT include "80% covered" - that belongs in co-payment field)
+      * Extract ONLY: The limit amount with currency and frequency (e.g., "Annual Maximum AED 3,000 per year of insurance", "Maximum Annual limit of AED 3,500 Per Person")
+      * DO NOT include any co-insurance, co-payment, or coverage percentage information
 
 13. DENTAL - CO-PAYMENT:
-    - Look for: "Dental Co-pay", "Dental Co-insurance", "Dental Cost Share", "Dental Co-payment", "Dental Cost Sharing", or percentage coverage statements like "X% covered" (where X% covered means (100-X)% co-payment)
+    - Look for: "Dental Co-pay", "Dental Co-insurance", "Dental Cost Share", "Dental Co-payment", "Dental Cost Sharing", "Class one", "Class 1", "Class I", or percentage coverage statements like "X% covered" (where X% covered means (100-X)% co-payment)
     - Check: Co-payment for dental services
-    - CRITICAL: Extract ONLY co-payment for PREVENTIVE and ROUTINE dental treatment. DO NOT include any information about MAJOR dental procedures (major restorative, orthodontic, crowns, bridges, implants, etc.)
-    - EXCLUDE: Any mention of "major", "major restorative", "orthodontic", "crowns", "bridges", "implants", "major dental", "complex dental", "dental surgery" - these belong in "Dental - Major" field, NOT here
+    - CRITICAL: Extract ONLY co-payment for CLASS ONE (Class 1) dental treatment. DO NOT include Class two (Class 2) or Class three (Class 3) information.
+    - CRITICAL: If the TOB mentions multiple classes like "0% co-insurance for Class one and Class two treatments" → Extract ONLY "0% co-insurance for Class one" (exclude Class two)
+    - EXCLUDE: Any mention of "Class two", "Class 2", "Class II", "Class three", "Class 3", "Class III", "major", "major restorative", "orthodontic", "crowns", "bridges", "implants", "major dental", "complex dental", "dental surgery" - Class 2 and Class 3 belong in "Dental - Major" field, NOT here
     - IMPORTANT: If the TOB says "X% covered" (e.g., "80% covered"), this means the user pays (100-X)% as co-payment. Extract the USER'S co-payment percentage, not the coverage percentage. For example:
       * "80% covered" → Extract as "20%" or "20% co-payment" (user pays 20%)
       * "100% covered" → Extract as "Nil" or "0%" (user pays nothing)
       * "70% covered" → Extract as "30%" or "30% co-payment" (user pays 30%)
-    - If explicit co-payment is mentioned for preventive/routine treatment (e.g., "20% co-payment", "10% co-insurance"), extract that value directly
-    - If the TOB shows multiple co-payments like "100% of preventive treatment, 80% of routine treatment, 50% of major restorative..." → Extract ONLY "100% of preventive treatment, 80% of routine treatment" (exclude the major part)
+    - If explicit co-payment is mentioned for Class one treatment (e.g., "20% co-payment", "10% co-insurance", "0% co-insurance for Class one"), extract that value directly
+    - If the TOB shows multiple classes like "0% co-insurance for Class one and Class two treatments" → Extract ONLY the Class one part: "0% co-insurance for Class one"
 
 14. DENTAL - MAJOR:
-    - Look for: "Major Dental", "Major Dental Procedures", "Complex Dental", "Dental Surgery", "Major Dental Treatment", "Advanced Dental", "Dental Operations", "Major Dental Work", "Major Restorative", "Orthodontic", "Crowns", "Bridges", "Implants", "Major Restorative Treatment", "Orthodontic Treatment"
-    - Check: Major/complex dental procedures, dental surgery coverage, major restorative work, orthodontic treatment
-    - IMPORTANT: Extract BOTH the coverage/co-payment information AND the procedure types for major dental work. For example:
-      * If TOB shows: "50% of major restorative (such as crowns, bridges or implants)" → Extract as: "50% of major restorative (such as crowns, bridges or implants)"
-      * If TOB shows: "50% of major restorative and orthodontic treatment up to the age of 19" → Extract as: "50% of major restorative and orthodontic treatment up to the age of 19"
-      * Include the percentage, procedure types, and any age limits or conditions
-    - This field should contain ALL information related to major dental procedures, including co-payment percentages specific to major work
+    - Look for: "Major Dental", "Major Dental Procedures", "Complex Dental", "Dental Surgery", "Major Dental Treatment", "Advanced Dental", "Dental Operations", "Major Dental Work", "Major Restorative", "Orthodontic", "Crowns", "Bridges", "Implants", "Major Restorative Treatment", "Orthodontic Treatment", "Class two", "Class 2", "Class II", "Class three", "Class 3", "Class III", "Basic restorative treatment", "Periodontal treatment", "Treatment of dental injury"
+    - Check: Major/complex dental procedures, dental surgery coverage, major restorative work, orthodontic treatment, Class 2 and Class 3 treatments
+    - CRITICAL: Extract ONLY information for CLASS TWO (Class 2) and CLASS THREE (Class 3) dental treatments. DO NOT include Class one (Class 1) information.
+    - CRITICAL: You MUST extract BOTH Class 2 AND Class 3 information, even if they appear in separate sections or have different values. DO NOT extract only one class - extract BOTH.
+    - CRITICAL: If Class 2 and Class 3 are mentioned separately in the TOB, you MUST combine them into one response. For example:
+      * If TOB shows:
+        "Class two: Basic restorative treatment, periodontal treatment and treatment of dental injury - 20% co-insurance
+         Class three: Major restorative treatment - Not Covered"
+        → Extract as: "Class two: Basic restorative treatment, periodontal treatment and treatment of dental injury - 20% co-insurance. Class three: Major restorative treatment - Not Covered"
+      * If TOB shows: "Class 2: 20% co-insurance, Class 3: Not Covered" → Extract as: "Class 2: 20% co-insurance, Class 3: Not Covered"
+      * If TOB shows: "20% co-insurance for Class two and Class three" → Extract as: "20% co-insurance for Class two and Class three"
+    - CRITICAL: If the TOB mentions multiple classes like "0% co-insurance for Class one and Class two treatments" → Extract ONLY "Class two" part (exclude Class one), but still include Class 3 if mentioned separately
+    - IMPORTANT: Extract BOTH the coverage/co-payment information AND the procedure types for Class 2 and Class 3 dental work. Include ALL details:
+      * Procedure types (e.g., "Basic restorative treatment", "Periodontal treatment", "Major restorative treatment")
+      * Co-insurance percentages (e.g., "20% co-insurance")
+      * Coverage status (e.g., "Not Covered", "Covered")
+      * Any conditions or limits
+    - This field should contain ALL information related to Class 2 and Class 3 dental procedures, including co-payment percentages specific to these classes. If Class 2 and Class 3 have different values, include BOTH.
 
 15. ALTERNATIVE MEDICINE:
     - Look for: "Alternative Medicine", "Complementary Medicine", "Traditional Medicine", "Ayurveda", "Homeopathy", "Acupuncture", "Chiropractic", "Naturopathy", "Herbal Medicine", "Alternative Therapy", "Complementary Therapy", "Traditional Therapy"
     - Check: All forms of alternative/complementary medicine coverage
-    - IMPORTANT: Extract BOTH the limit/sublimit amount AND the coverage percentage if mentioned. Also include any inclusion details. For example:
-      * If TOB shows: "(including sessions/consultations up to AED 2,500 Per Person Per Policy Year)" and "100% covered" → Extract as: "Including sessions/consultations up to AED 2,500 Per Person Per Policy Year, 100% covered"
-      * Include the limit, any inclusion details (e.g., "including sessions/consultations"), and the coverage percentage in this field
-      * The coverage percentage (e.g., "100% covered") indicates how much is covered by insurance
+    - CRITICAL: Extract ONLY the limit/sublimit amount and inclusion details. DO NOT include co-insurance, co-payment, or coverage percentage in this field - those belong in "Alternative Medicine - Co-Payment". For example:
+      * If TOB shows: "(including sessions/consultations up to AED 2,500 Per Person Per Policy Year)" and "20% Co-Insurance" → Extract as: "Including sessions/consultations up to AED 2,500 Per Person Per Policy Year" (DO NOT include "20% Co-Insurance")
+      * If TOB shows: "AED 3,000 per year of insurance, 20% Co-Insurance" → Extract as: "AED 3,000 per year of insurance" (DO NOT include "20% Co-Insurance")
+      * Extract ONLY: The limit amount with currency (e.g., "AED 3,000 per year of insurance", "AED 2,500 Per Person Per Policy Year")
+      * Include any inclusion details (e.g., "including sessions/consultations") but exclude co-insurance/co-payment information
 
 16. ALTERNATIVE MEDICINE - CO-PAYMENT:
     - Look for: "Alternative Medicine Co-pay", "Complementary Medicine Co-pay", "Alternative Therapy Co-pay", "Traditional Medicine Co-pay", or percentage coverage statements like "X% covered" (where X% covered means (100-X)% co-payment)
@@ -813,13 +1023,15 @@ DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
     - Extract: The EXACT co-payment percentage or amount (e.g., "10%", "20% Co-Insurance over and above standard deductibles")
 
 20. PSYCHIATRY:
-    - Look for: "Psychiatry", "Psychiatric Services", "Mental Health", "Mental Health Services", "Psychiatric Treatment", "Psychiatric Care", "Mental Health Care", "Psychiatric Consultation", "Mental Health Treatment", "Psychiatric Therapy", "Behavioral Health", "Psychiatric Treatment (Out-Patient)", "Psychiatric Treatment (In-Patient)", "Psychological Counselling", "Psychiatry and Mental Health"
-    - Check: Psychiatry benefits, mental health coverage, psychiatric services limits
-    - IMPORTANT: Extract BOTH the limit/maximum amount AND the coverage percentage if mentioned. Also include any inclusion details. For example:
-      * If TOB shows: "(Including Mental Health counselling)", "(Maximum Limit Per Person Per Year of AED 10,000)", and "100% covered" or "80% covered" → Extract as: "Including Mental Health counselling, Maximum Limit Per Person Per Year of AED 10,000, 100% covered" (or "80% covered" if that's what's shown)
-      * If multiple coverage percentages are shown (e.g., "100% covered" and "80% covered"), extract the primary one or the one that appears first/main
-      * Include the limit, any inclusion details (e.g., "Including Mental Health counselling"), and the coverage percentage in this field
-      * The coverage percentage (e.g., "100% covered", "80% covered") indicates how much is covered by insurance
+    - Look for: "Psychiatry", "Psychiatric Services", "Mental Health", "Mental Health Services", "Psychiatric Treatment", "Psychiatric Care", "Mental Health Care", "Psychiatric Consultation", "Mental Health Treatment", "Psychiatric Therapy", "Behavioral Health", "Psychiatric Treatment (Out-Patient)", "Outpatient Psychiatric Treatment", "Out-Patient Psychiatry", "Psychological Counselling", "Psychiatry and Mental Health"
+    - CRITICAL: Extract ONLY OUTPATIENT psychiatry benefits. DO NOT include inpatient psychiatry information. If both inpatient and outpatient are mentioned, extract ONLY the outpatient part.
+    - Check: Outpatient psychiatry benefits, outpatient mental health coverage, outpatient psychiatric services limits
+    - CRITICAL: Extract ONLY the limit/maximum amount and inclusion details for OUTPATIENT ONLY. DO NOT include co-payment, co-insurance, or coverage percentage in this field - those belong in "Psychiatry - Co-Payment". For example:
+      * If TOB shows: "Max 30 days per year of insurance for in-patient, AED 1,000 per year of insurance for out-patient" → Extract as: "AED 1,000 per year of insurance for out-patient" (ONLY the outpatient part, exclude inpatient)
+      * If TOB shows: "(Including Mental Health counselling)", "(Maximum Limit Per Person Per Year of AED 10,000)", and "100% covered" → Extract as: "Including Mental Health counselling, Maximum Limit Per Person Per Year of AED 10,000" (DO NOT include "100% covered" - that belongs in co-payment field)
+      * Extract ONLY: The limit amount with currency and any inclusion details (e.g., "AED 1,000 per year of insurance for out-patient", "Maximum Limit Per Person Per Year of AED 10,000")
+      * DO NOT include any co-payment, co-insurance, or coverage percentage information
+      * EXCLUDE: Any mention of "in-patient", "inpatient", "IP", "hospitalization", "inpatient psychiatry" - these should NOT be extracted
 
 21. PSYCHIATRY - CO-PAYMENT:
     - Look for: "Psychiatry Co-pay", "Mental Health Co-pay", "Psychiatric Co-pay", "Psychiatry Co-insurance", "Mental Health Co-insurance", "Psychiatric Cost Share", or percentage coverage statements like "X% covered" (where X% covered means (100-X)% co-payment)
@@ -832,21 +1044,62 @@ DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
     - If explicit co-payment is mentioned (e.g., "20% co-payment", "10% co-insurance"), extract that value directly
 
 22. OPTICAL:
-    - Look for: "Optical", "Vision Care", "Eye Care", "Optical Services", "Vision Services", "Eye Services", "Optical Benefits", "Vision Benefits", "Eye Care Benefits", "Optical Coverage", "Vision Coverage"
-    - Check: General optical/vision care benefits
-    - IMPORTANT: If Optical benefit is NOT found in the TOB document, return "Not Covered" (NOT null). Only return null if explicitly stated as "not covered" or "excluded" in the document.
+    - Look for: "Optical", "Vision Care", "Eye Care", "Optical Services", "Vision Services", "Eye Services", "Optical Benefits", "Vision Benefits", "Eye Care Benefits", "Optical Coverage", "Vision Coverage", "Vision", "Vision Section", "Vision Benefits Section", "Eye examination", "Eye Examination", "One eye examination"
+    - CRITICAL: If "Optical" keyword is not found, also search for "Vision" section/keywords as they are related to optical benefits. "Vision" is often used interchangeably with "Optical" in TOB documents.
+    - Check: Eye examination benefits specifically in both "Optical" and "Vision" sections
+    - CRITICAL EXTRACTION: Extract the EXACT benefit for EYE EXAMINATION only. This field is specifically for eye examination, NOT for lenses or frames. For example:
+      * If TOB shows: "One eye examination per year of insurance - Paid in full" → Extract as: "Paid in full" or "One eye examination per year of insurance - Paid in full"
+      * If TOB shows: "Eye examination - Covered" → Extract as: "Covered"
+      * If TOB shows: "Eye examination - AED 500 per year" → Extract as: "AED 500 per year of insurance"
+      * DO NOT extract lens or frame limits here - those belong in Optical - Lenses and Optical - Frames & Contact Lenses
+      * IMPORTANT: If the TOB shows separate values for eye examination vs lenses/frames, extract ONLY the eye examination value here
+    - IMPORTANT: If Optical/Vision benefit is NOT found in the TOB document, return "Not Covered" (NOT null). Only return null if explicitly stated as "not covered" or "excluded" in the document.
 
 23. OPTICAL - LENSES:
-    - Look for: "Lenses", "Eyeglass Lenses", "Prescription Lenses", "Optical Lenses", "Vision Lenses", "Corrective Lenses", "Lens Coverage", "Lens Benefits"
-    - Check: Coverage for lenses specifically
+    - Look for: "Lenses", "Eyeglass Lenses", "Prescription Lenses", "Optical Lenses", "Vision Lenses", "Corrective Lenses", "Lens Coverage", "Lens Benefits", "Prescribed lenses", "Prescribed lenses to correct vision", "Expenses for Prescribed lenses", "Expenses for: Prescribed lenses"
+    - CRITICAL: Also search in "Vision" section if "Optical" section is not found, as "Vision" is related to optical benefits
+    - Check: Coverage for lenses specifically in both "Optical" and "Vision" sections
+    - CRITICAL EXTRACTION: Extract the EXACT limit/amount for LENSES only. This field is specifically for lenses, NOT for eye examination. 
+    - CRITICAL TABLE EXTRACTION: If you see a table with "Prescribed lenses to correct vision" or "Expenses for: Prescribed lenses" in one column and an amount (e.g., "AED 1,000") in the adjacent column, extract that amount. Even if the amount is highlighted, bolded, or in a colored background, STILL EXTRACT IT.
+    - Examples:
+      * If TOB shows in table: "Prescribed lenses to correct vision" (left column) and "AED 1,000 per Year of Insurance" (right column) → Extract as: "AED 1,000 per Year of Insurance"
+      * If TOB shows: "Prescribed lenses to correct vision - AED 1,000 per year of insurance" → Extract as: "AED 1,000 per year of insurance"
+      * If TOB shows: "Lenses - Covered up to AED 500" → Extract as: "AED 500 per year of insurance"
+      * If TOB shows separate lens limit: "Prescribed lenses covered up to AED 300" → Extract as: "AED 300 per year of insurance"
+      * If the TOB shows a single limit for both lenses and frames (e.g., "AED 1,000 per year" for both), extract that value
+      * If no separate limit is mentioned for lenses but there's a general optical limit, use that general limit
+      * DO NOT extract just "Covered" - extract the actual limit amount
+      * IMPORTANT: If lenses have a different value than eye examination, extract the lenses value here
+      * IMPORTANT: Extract amounts from tables even if they appear highlighted or formatted differently
 
 24. OPTICAL - FRAMES & CONTACT LENSES:
-    - Look for: "Frames", "Eyeglass Frames", "Contact Lenses", "Frames and Contact Lenses", "Eyewear", "Glasses Frames", "Contact Lens", "Frame Coverage", "Contact Lens Coverage"
-    - Check: Coverage for frames and contact lenses
+    - Look for: "Frames", "Eyeglass Frames", "Contact Lenses", "Frames and Contact Lenses", "Eyewear", "Glasses Frames", "Contact Lens", "Frame Coverage", "Contact Lens Coverage", "Eyeglass frames", "Eyeglass frames (once per year of insurance)", "Expenses for Eyeglass frames", "Expenses for: Eyeglass frames"
+    - CRITICAL: Also search in "Vision" section if "Optical" section is not found, as "Vision" is related to optical benefits
+    - Check: Coverage for frames and contact lenses in both "Optical" and "Vision" sections
+    - CRITICAL EXTRACTION: Extract the EXACT limit/amount for FRAMES & CONTACT LENSES only. This field is specifically for frames and contact lenses, NOT for eye examination.
+    - CRITICAL TABLE EXTRACTION: If you see a table with "Eyeglass frames" or "Expenses for: Eyeglass frames" in one column and an amount (e.g., "AED 1,000") in the adjacent column, extract that amount. Even if the amount is highlighted, bolded, or in a colored background, STILL EXTRACT IT.
+    - Examples:
+      * If TOB shows in table: "Eyeglass frames (once per Year of Insurance)" (left column) and "AED 1,000 per Year of Insurance" (right column) → Extract as: "AED 1,000 per Year of Insurance"
+      * If TOB shows: "Eyeglass frames (once per year of insurance) - AED 1,000 per year of insurance" → Extract as: "AED 1,000 per year of insurance"
+      * If TOB shows: "Frames covered up to AED 300 per year" → Extract as: "AED 300 per year of insurance"
+      * If the TOB shows a single limit for both lenses and frames (e.g., "AED 1,000 per year" for both), extract that value
+      * If no separate limit is mentioned for frames but there's a general optical limit, use that general limit
+      * DO NOT extract just "Covered" - extract the actual limit amount
+      * IMPORTANT: If frames have a different value than eye examination, extract the frames value here
+      * IMPORTANT: Extract amounts from tables even if they appear highlighted or formatted differently
 
 25. OPTICAL - CO-PAYMENT:
-    - Look for: "Optical Co-pay", "Vision Co-pay", "Eye Care Co-pay", "Optical Co-insurance", "Vision Co-insurance", "Optical Cost Share"
-    - Check: Co-payment for optical services
+    - Look for: "Optical Co-pay", "Vision Co-pay", "Eye Care Co-pay", "Optical Co-insurance", "Vision Co-insurance", "Optical Cost Share", "Co-insurance", "Coinsurance"
+    - Check: Co-payment/co-insurance for optical services, lenses, and frames
+    - CRITICAL EXTRACTION: Extract the co-insurance percentage for lenses and frames. If you see "20% Co-insurance" or "20% Coinsurance" mentioned for lenses/frames, extract that value.
+    - CRITICAL: If the TOB shows "Co-insurance: NIL" for eye examination but "20% Co-insurance" for lenses/frames, extract "20% Co-insurance" (NOT "NIL")
+    - CRITICAL TABLE EXTRACTION: If you see a table with lenses/frames in one column and "20% Co-insurance" or similar in the adjacent column, extract that co-insurance value. Even if highlighted or formatted differently, STILL EXTRACT IT.
+    - Examples:
+      * If TOB shows in table: "AED 1,000 per Year of Insurance, 20% Co-insurance" for lenses/frames → Extract as: "20% Co-insurance"
+      * If TOB shows: "Co-insurance: NIL" for eye examination but "20% Co-insurance" for lenses → Extract as: "20% Co-insurance"
+      * If TOB shows: "Co-insurance: NIL" for all optical services → Extract as: "NIL"
+      * IMPORTANT: Extract the co-insurance value for lenses/frames, not for eye examination
+      * IMPORTANT: Extract co-insurance from tables even if highlighted or formatted differently
 
 26. OUTPATIENT PHYSIOTHERAPY:
    - Look for: "Physiotherapy", "Physical Therapy", "Physiotherapy OP", "Outpatient Physiotherapy", "OP Physiotherapy", "Physical Therapy OP", "Outpatient Physical Therapy", "Physio OP", "Rehabilitation OP", "Physiotherapy Sessions", "Physical Therapy Sessions", "Outpatient Physiotherapy", "Physio, Chemo, and Radio Therapy"
@@ -867,11 +1120,13 @@ DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
      * Then search in PARAGRAPH format - some TOBs have this in paragraph sections (like BUPA)
      * Also check EXCLUSIONS - if pre-existing conditions are NOT listed as excluded, extract that they ARE covered
      * Look for both positive statements (e.g., "covered", "included") and negative statements (e.g., "not excluded", "no exclusions for")
-   - Extract: The EXACT description of coverage for pre-existing and chronic conditions, including any limits, conditions, or restrictions. Examples:
-     * If in table: Extract the exact text from the table cell
-     * If in paragraph: Extract the complete paragraph or relevant sentences
-     * If not excluded: Extract as "Covered" or "Fully Covered" if explicitly stated, or extract the exact wording
-     * Common formats: "Any treatment for a pre-existing condition... is covered", "Pre-existing conditions are covered as part of normal benefits", "Covered up to the benefit limit", etc.
+   - Extract: The EXACT description of coverage for pre-existing and chronic conditions, including any limits, conditions, or restrictions. DO NOT simplify or summarize - extract the EXACT text as it appears in the PDF. Examples:
+     * If in table: Extract the exact text from the table cell (e.g., "Covered up to AED 50,000", "Covered after 12 months", "Covered with 20% co-insurance")
+     * If in paragraph: Extract the complete paragraph or relevant sentences with ALL details (e.g., "Pre-existing conditions are covered after a waiting period of 12 months", "Covered up to the annual limit")
+     * If explicitly stated as "Covered": Extract as "Covered" (only if the PDF explicitly says "Covered" without any conditions)
+     * If there are specific limits, conditions, or restrictions: Extract ALL of them (e.g., "Covered up to AED 50,000 per year", "Covered after 12 months waiting period", "Covered with 20% co-insurance")
+     * DO NOT simplify to just "Covered" if there are specific values, limits, or conditions mentioned
+     * Common formats: "Any treatment for a pre-existing condition... is covered", "Pre-existing conditions are covered as part of normal benefits", "Covered up to the benefit limit", "Covered after 12 months", "Covered up to AED 50,000", etc.
 
 SPECIAL EXTRACTION RULES FOR CIGNA FLEX PDF FORMAT:
 
@@ -988,9 +1243,20 @@ EXAMPLES OF GOOD EXTRACTIONS:
 - Co-Payment on Out Patient: "10% Coinsurance up to a maximum ceiling of AED 50" (NOT just "10%")
 - Maternity Limit: "Normal: Covered up to AED 10,000, C-Section, Complications & Medically Necessary Terminations: AED 10,000" (NOT just "AED 10,000")
 - Outpatient Physiotherapy: "Covered up to a maximum of 15 sessions per year" (NOT just "Covered")
-- Health Check: "Covered up to AED 1,000 with 10% Co-pay" (NOT just "Covered")"""
+- Health Check: "Covered up to AED 1,000 with 10% Co-pay" (NOT just "Covered")
+- Optical: "AED 500 per year of insurance" (NOT just "Covered")
+- Optical - Lenses: "AED 500 per year of insurance" (SAME value as Optical when only one limit is mentioned)
+- Optical - Frames & Contact Lenses: "AED 500 per year of insurance" (SAME value as Optical when only one limit is mentioned)
+- Note: When TOB shows a single limit like "AED 500 per year of insurance" for optical benefits, use that SAME value for all three Optical fields"""
         
         return prompt
+    
+    def _estimate_tokens(self, text: str) -> int:
+        """
+        Estimate token count for text
+        Rough approximation: 1 token ≈ 4 characters for English text
+        """
+        return len(text) // 4
     
     def _call_openai_llm(self, prompt: str) -> Dict[str, Any]:
         """Call OpenAI LLM for extraction"""
@@ -998,6 +1264,17 @@ EXAMPLES OF GOOD EXTRACTIONS:
             client = self._get_openai_client()
             # Use model with large context window (gpt-4o or gpt-4-turbo have 128k tokens)
             model = getattr(settings, 'OPENAI_MODEL', 'gpt-4o')
+            
+            # Estimate tokens and truncate if needed (reserve 5k tokens for response and overhead)
+            estimated_tokens = self._estimate_tokens(prompt)
+            max_context_tokens = 128000
+            max_prompt_tokens = max_context_tokens - 5000  # Reserve space for response
+            
+            if estimated_tokens > max_prompt_tokens:
+                # Truncate prompt if still too long (shouldn't happen with our truncation, but safety check)
+                chars_to_keep = max_prompt_tokens * 4
+                prompt = prompt[:chars_to_keep] + "\n\n[Text truncated due to length - focusing on key sections]"
+                print(f"WARNING: Prompt was still too long ({estimated_tokens} tokens), truncated to ~{max_prompt_tokens} tokens")
             
             response = client.chat.completions.create(
                 model=model,
@@ -1307,11 +1584,9 @@ EXAMPLES OF GOOD EXTRACTIONS:
             "pre_existing_and_chronic_conditions": self._convert_to_string(result.get("pre_existing_and_chronic_conditions"))
         }
         
-        # Simplify pre-existing and chronic conditions text
-        if normalized.get("pre_existing_and_chronic_conditions"):
-            normalized["pre_existing_and_chronic_conditions"] = self._simplify_pre_existing_conditions(
-                normalized["pre_existing_and_chronic_conditions"]
-            )
+        # Keep pre-existing and chronic conditions text as-is (exact value from PDF)
+        # Do NOT simplify - return the exact value from the PDF
+        # The LLM should extract the exact text/value, not simplified versions
         
         # POST-PROCESSING: Calculate Co-Payment on Pharmacy from Pharmaceuticals coverage percentage
         # If Pharmaceuticals has coverage percentage (e.g., "90% covered"), calculate co-payment as remaining percentage
@@ -1398,15 +1673,49 @@ EXAMPLES OF GOOD EXTRACTIONS:
                 if pharmacy_co_pay_lower in ["paid in full", "covered", "nil", "nil co-insurance", "nil co-pay", "nil co-payment", "no co-payment", "no co-pay"]:
                     normalized["co_payment_on_pharmacy"] = "Nil"
         
-        # Normalize Dental - Co-Payment: Convert "X% covered" to co-payment percentage (user's share) and remove major-related information
+        # Normalize Dental - Co-Payment: Convert "X% covered" to co-payment percentage (user's share) and remove Class 2/3 and major-related information
         if normalized.get("dental_co_payment"):
             dental_co_pay = normalized["dental_co_payment"]
             if isinstance(dental_co_pay, str):
                 dental_co_pay_lower = dental_co_pay.lower().strip()
                 
+                # Remove Class 2 and Class 3 information from Dental - Co-Payment (keep only Class 1)
+                # Patterns like "for Class one and Class two", "Class 1 and Class 2", etc.
+                class_patterns = [
+                    r'\s+and\s+class\s+two\s+treatments?',
+                    r'\s+and\s+class\s+2\s+treatments?',
+                    r'\s+and\s+class\s+ii\s+treatments?',
+                    r',\s*class\s+two\s+treatments?',
+                    r',\s*class\s+2\s+treatments?',
+                    r',\s*class\s+ii\s+treatments?',
+                    r'\s+and\s+class\s+three\s+treatments?',
+                    r'\s+and\s+class\s+3\s+treatments?',
+                    r'\s+and\s+class\s+iii\s+treatments?',
+                    r',\s*class\s+three\s+treatments?',
+                    r',\s*class\s+3\s+treatments?',
+                    r',\s*class\s+iii\s+treatments?',
+                    r'\s+for\s+class\s+one\s+and\s+class\s+two',
+                    r'\s+for\s+class\s+1\s+and\s+class\s+2',
+                ]
+                
+                cleaned_value = dental_co_pay
+                for pattern in class_patterns:
+                    cleaned_value = re.sub(pattern, '', cleaned_value, flags=re.IGNORECASE)
+                
+                # If the value contains "Class one and Class two", extract only the Class one part
+                # Pattern: "X% co-insurance for Class one and Class two" -> "X% co-insurance for Class one"
+                if re.search(r'class\s+one\s+and\s+class\s+two', cleaned_value, re.IGNORECASE):
+                    # Extract the part before "and Class two"
+                    match = re.search(r'(.+?)(?:\s+and\s+class\s+two)', cleaned_value, re.IGNORECASE)
+                    if match:
+                        cleaned_value = match.group(1).strip()
+                        # Ensure it ends with "Class one" or "Class 1"
+                        if not re.search(r'class\s+(one|1|i)\b', cleaned_value, re.IGNORECASE):
+                            # Add "Class one" if it was removed
+                            cleaned_value = cleaned_value + " for Class one"
+                
                 # Remove major-related information from Dental - Co-Payment
                 # Look for patterns like ", 50% of major", ", major restorative", "orthodontic", etc.
-                # Split by common separators and filter out major-related parts
                 major_keywords = [
                     r',\s*\d+%\s*of\s*major',
                     r',\s*major\s+restorative',
@@ -1419,7 +1728,6 @@ EXAMPLES OF GOOD EXTRACTIONS:
                     r',\s*\d+%\s*of\s*major\s+restorative\s+and\s+orthodontic\s+treatment.*',
                 ]
                 
-                cleaned_value = dental_co_pay
                 for pattern in major_keywords:
                     cleaned_value = re.sub(pattern, '', cleaned_value, flags=re.IGNORECASE)
                 
@@ -1429,10 +1737,11 @@ EXAMPLES OF GOOD EXTRACTIONS:
                 cleaned_value = cleaned_value.strip()
                 
                 if cleaned_value and cleaned_value != dental_co_pay:
-                    # If we removed major information, update the value
+                    # If we removed Class 2/3 or major information, update the value
                     normalized["dental_co_payment"] = cleaned_value
                     dental_co_pay = cleaned_value
                     dental_co_pay_lower = dental_co_pay.lower().strip()
+                    print(f"DEBUG: Cleaned Dental - Co-Payment: removed Class 2/3 or major info. Original: '{dental_co_pay}', Cleaned: '{cleaned_value}'")
                 
                 # Check if it's in "X% covered" format
                 covered_match = re.search(r'(\d+)%\s*covered', dental_co_pay_lower)
@@ -1446,6 +1755,135 @@ EXAMPLES OF GOOD EXTRACTIONS:
                 # If it says "100% covered", "Paid in full", "Covered", "Nil", it means no co-payment
                 elif dental_co_pay_lower in ["100% covered", "paid in full", "covered", "nil", "nil co-insurance", "nil co-pay", "nil co-payment", "no co-payment", "no co-pay", "0%"]:
                     normalized["dental_co_payment"] = "Nil"
+        
+        # Normalize Dental - Major: Ensure it only contains Class 2 and Class 3 information
+        if normalized.get("dental_major"):
+            dental_major = normalized["dental_major"]
+            if isinstance(dental_major, str):
+                dental_major_lower = dental_major.lower().strip()
+                
+                # If the value contains Class 1 information, remove it
+                # Pattern: "X% co-insurance for Class one and Class two" -> Extract only Class two part
+                if re.search(r'class\s+(one|1|i)\s+and\s+class\s+(two|2|ii)', dental_major_lower):
+                    # Extract the part after "and Class two" or "and Class 2"
+                    match = re.search(r'class\s+(one|1|i)\s+and\s+(.+)', dental_major_lower, re.IGNORECASE)
+                    if match:
+                        # Keep only the Class 2/3 part
+                        class_2_3_part = match.group(2).strip()
+                        normalized["dental_major"] = class_2_3_part
+                        print(f"DEBUG: Cleaned Dental - Major: removed Class 1 info. Original: '{dental_major}', Cleaned: '{class_2_3_part}'")
+                    else:
+                        # Try to extract just Class 2/3 part
+                        match = re.search(r'(?:and\s+)?(class\s+(two|2|ii|three|3|iii).+)', dental_major_lower, re.IGNORECASE)
+                        if match:
+                            normalized["dental_major"] = match.group(1).strip()
+                            print(f"DEBUG: Cleaned Dental - Major: extracted Class 2/3 part. Original: '{dental_major}', Cleaned: '{match.group(1).strip()}'")
+                
+                # Ensure Class 1 is not included
+                if re.search(r'\bclass\s+(one|1|i)\b', dental_major_lower) and not re.search(r'class\s+(two|2|ii|three|3|iii)', dental_major_lower):
+                    # If only Class 1 is mentioned, this shouldn't be in Dental - Major
+                    print(f"DEBUG: Warning: Dental - Major contains only Class 1, which should be in Dental - Co-Payment. Value: '{dental_major}'")
+                
+                # Validation: Check if both Class 2 and Class 3 are mentioned
+                has_class_2 = re.search(r'\bclass\s+(two|2|ii)\b', dental_major_lower)
+                has_class_3 = re.search(r'\bclass\s+(three|3|iii)\b', dental_major_lower)
+                
+                if not has_class_2 and not has_class_3:
+                    print(f"DEBUG: Warning: Dental - Major does not contain Class 2 or Class 3 information. Value: '{dental_major}'")
+                elif has_class_3 and not has_class_2:
+                    print(f"DEBUG: Warning: Dental - Major contains Class 3 but missing Class 2 information. Value: '{dental_major}'")
+                elif has_class_2 and not has_class_3:
+                    print(f"DEBUG: Warning: Dental - Major contains Class 2 but missing Class 3 information. Value: '{dental_major}'")
+        
+        # POST-PROCESSING: Remove co-payment/co-insurance from main pointer fields if they have corresponding co-payment fields
+        # This applies to: Dental, Health Check, Psychiatry, Alternative Medicine
+        
+        # Helper function to remove co-payment/co-insurance patterns
+        def remove_co_payment_info(text: str) -> Tuple[str, Optional[str]]:
+            """Remove co-payment/co-insurance from text and return cleaned text and extracted co-payment"""
+            if not text or not isinstance(text, str):
+                return text, None
+            
+            # Patterns to match co-payment/co-insurance: "0% co-insurance", "20% Co-Insurance", "10% Co-Payment", etc.
+            # Also match coverage percentages: "80% covered", "100% covered"
+            co_payment_patterns = [
+                r',\s*\d+%\s*(?:Co-?Insurance|Co-?Payment|co-?insurance|co-?payment|covered)',
+                r'\s+\d+%\s*(?:Co-?Insurance|Co-?Payment|co-?insurance|co-?payment|covered)',
+                r',\s*\d+%\s*(?:co-?insurance|co-?payment)\s+for\s+[^,]+',
+                r'\s+\d+%\s*(?:co-?insurance|co-?payment)\s+for\s+[^,]+',
+            ]
+            
+            cleaned = text
+            extracted_co_payment = None
+            
+            for pattern in co_payment_patterns:
+                matches = list(re.finditer(pattern, cleaned, re.IGNORECASE))
+                for match in matches:
+                    matched_text = match.group(0)
+                    # Extract percentage if it's a co-insurance/co-payment pattern
+                    pct_match = re.search(r'(\d+)%\s*(?:Co-?Insurance|Co-?Payment|co-?insurance|co-?payment)', matched_text, re.IGNORECASE)
+                    if pct_match and not extracted_co_payment:
+                        extracted_co_payment = pct_match.group(0)
+                    cleaned = cleaned.replace(matched_text, '', 1)
+            
+            # Clean up trailing commas and spaces
+            cleaned = re.sub(r',\s*,', ',', cleaned)  # Remove double commas
+            cleaned = re.sub(r',\s*$', '', cleaned)  # Remove trailing comma
+            cleaned = cleaned.strip()
+            
+            return cleaned, extracted_co_payment
+        
+        # Clean up Dental field
+        if normalized.get("dental"):
+            dental = normalized["dental"]
+            if isinstance(dental, str):
+                dental_cleaned, extracted_co_pay = remove_co_payment_info(dental)
+                if dental_cleaned != dental:
+                    print(f"DEBUG: Removed co-payment/co-insurance from Dental field: '{dental}' → '{dental_cleaned}'")
+                    normalized["dental"] = dental_cleaned
+                    # If co-payment was extracted and co-payment field is empty, set it
+                    if extracted_co_pay and (not normalized.get("dental_co_payment") or normalized.get("dental_co_payment") in [None, "null", "", "None"]):
+                        normalized["dental_co_payment"] = extracted_co_pay
+                        print(f"DEBUG: Extracted co-payment from Dental field to co-payment: '{extracted_co_pay}'")
+        
+        # Clean up Health Check field
+        if normalized.get("health_check"):
+            health_check = normalized["health_check"]
+            if isinstance(health_check, str):
+                health_check_cleaned, extracted_co_pay = remove_co_payment_info(health_check)
+                if health_check_cleaned != health_check:
+                    print(f"DEBUG: Removed co-payment/co-insurance from Health Check field: '{health_check}' → '{health_check_cleaned}'")
+                    normalized["health_check"] = health_check_cleaned
+                    # If co-payment was extracted and co-payment field is empty, set it
+                    if extracted_co_pay and (not normalized.get("health_check_co_payment") or normalized.get("health_check_co_payment") in [None, "null", "", "None"]):
+                        normalized["health_check_co_payment"] = extracted_co_pay
+                        print(f"DEBUG: Extracted co-payment from Health Check field to co-payment: '{extracted_co_pay}'")
+        
+        # Clean up Psychiatry field
+        if normalized.get("psychiatry"):
+            psychiatry = normalized["psychiatry"]
+            if isinstance(psychiatry, str):
+                psychiatry_cleaned, extracted_co_pay = remove_co_payment_info(psychiatry)
+                if psychiatry_cleaned != psychiatry:
+                    print(f"DEBUG: Removed co-payment/co-insurance from Psychiatry field: '{psychiatry}' → '{psychiatry_cleaned}'")
+                    normalized["psychiatry"] = psychiatry_cleaned
+                    # If co-payment was extracted and co-payment field is empty, set it
+                    if extracted_co_pay and (not normalized.get("psychiatry_co_payment") or normalized.get("psychiatry_co_payment") in [None, "null", "", "None"]):
+                        normalized["psychiatry_co_payment"] = extracted_co_pay
+                        print(f"DEBUG: Extracted co-payment from Psychiatry field to co-payment: '{extracted_co_pay}'")
+        
+        # Clean up Alternative Medicine field
+        if normalized.get("alternative_medicine"):
+            alt_med = normalized["alternative_medicine"]
+            if isinstance(alt_med, str):
+                alt_med_cleaned, extracted_co_pay = remove_co_payment_info(alt_med)
+                if alt_med_cleaned != alt_med:
+                    print(f"DEBUG: Removed co-insurance/co-payment from Alternative Medicine field: '{alt_med}' → '{alt_med_cleaned}'")
+                    normalized["alternative_medicine"] = alt_med_cleaned
+                    # If co-payment was extracted and co-payment field is empty, set it
+                    if extracted_co_pay and (not normalized.get("alternative_medicine_co_payment") or normalized.get("alternative_medicine_co_payment") in [None, "null", "", "None"]):
+                        normalized["alternative_medicine_co_payment"] = extracted_co_pay
+                        print(f"DEBUG: Extracted co-payment from Alternative Medicine field to co-payment: '{extracted_co_pay}'")
         
         # Normalize Alternative Medicine - Co-Payment: Convert "X% covered" to co-payment percentage (user's share)
         if normalized.get("alternative_medicine_co_payment"):
@@ -1465,6 +1903,44 @@ EXAMPLES OF GOOD EXTRACTIONS:
                 # If it says "100% covered", "Paid in full", "Covered", "Nil", it means no co-payment
                 elif alt_med_co_pay_lower in ["100% covered", "paid in full", "covered", "nil", "nil co-insurance", "nil co-pay", "nil co-payment", "no co-payment", "no co-pay", "0%"]:
                     normalized["alternative_medicine_co_payment"] = "Nil"
+        
+        # POST-PROCESSING: Clean up Psychiatry field - remove inpatient information if extracted there
+        if normalized.get("psychiatry"):
+            psychiatry = normalized["psychiatry"]
+            if isinstance(psychiatry, str):
+                psychiatry_lower = psychiatry.lower()
+                # Check if it contains both inpatient and outpatient information
+                has_inpatient = any(keyword in psychiatry_lower for keyword in ["in-patient", "inpatient", "ip", "hospitalization", "max 30 days"])
+                has_outpatient = any(keyword in psychiatry_lower for keyword in ["out-patient", "outpatient", "op"])
+                
+                if has_inpatient and has_outpatient:
+                    # Extract only outpatient part
+                    # Pattern: Look for "out-patient" or "outpatient" and extract everything after it
+                    outpatient_match = re.search(r'(?:out-?patient|op)[\s:]+(.+?)(?:$|(?:,\s*|;\s*)(?:in-?patient|inpatient|ip|max\s+\d+\s+days))', psychiatry, re.IGNORECASE)
+                    if outpatient_match:
+                        psychiatry_cleaned = outpatient_match.group(1).strip()
+                        # Clean up any remaining inpatient references
+                        psychiatry_cleaned = re.sub(r',?\s*(?:in-?patient|inpatient|ip).*$', '', psychiatry_cleaned, flags=re.IGNORECASE)
+                        psychiatry_cleaned = re.sub(r',?\s*max\s+\d+\s+days.*$', '', psychiatry_cleaned, flags=re.IGNORECASE)
+                        psychiatry_cleaned = psychiatry_cleaned.strip()
+                        # Clean up trailing commas
+                        psychiatry_cleaned = re.sub(r',\s*$', '', psychiatry_cleaned)
+                        if psychiatry_cleaned != psychiatry:
+                            print(f"DEBUG: Removed inpatient information from Psychiatry field: '{psychiatry}' → '{psychiatry_cleaned}'")
+                            normalized["psychiatry"] = psychiatry_cleaned
+                    else:
+                        # Try to extract outpatient amount if pattern is different
+                        # Pattern: "AED 1,000 per year of insurance for out-patient"
+                        outpatient_amount_match = re.search(r'([^,]+(?:out-?patient|outpatient|op)[^,]*?)', psychiatry, re.IGNORECASE)
+                        if outpatient_amount_match:
+                            psychiatry_cleaned = outpatient_amount_match.group(1).strip()
+                            if psychiatry_cleaned != psychiatry:
+                                print(f"DEBUG: Extracted outpatient-only information from Psychiatry field: '{psychiatry}' → '{psychiatry_cleaned}'")
+                                normalized["psychiatry"] = psychiatry_cleaned
+                elif has_inpatient and not has_outpatient:
+                    # Only inpatient found, but we need outpatient - set to None or empty
+                    print(f"WARNING: Only inpatient psychiatry found, but outpatient is required. Setting to None.")
+                    normalized["psychiatry"] = None
         
         # Normalize Psychiatry - Co-Payment: Convert "X% covered" to co-payment percentage (user's share)
         if normalized.get("psychiatry_co_payment"):
@@ -1502,6 +1978,80 @@ EXAMPLES OF GOOD EXTRACTIONS:
         # But preserve existing values if LLM found something (even if it's "Not Covered" or "not covered")
         if normalized.get("optical") is None:
             normalized["optical"] = "Not Covered"
+        
+        # POST-PROCESSING: Smart synchronization of Optical fields
+        # Optical field is for eye examination, Lenses and Frames have their own values
+        # Only synchronize if fields are truly empty or "Covered", not if they have specific values
+        optical_value = normalized.get("optical")
+        optical_lenses = normalized.get("optical_lenses")
+        optical_frames = normalized.get("optical_frames_contact_lenses")
+        
+        # Check if Lenses and Frames have the same value (they should share it)
+        if optical_lenses and optical_frames and optical_lenses == optical_frames:
+            # Lenses and Frames already have the same value - keep it, don't override with Optical
+            print(f"DEBUG: Optical - Lenses and Optical - Frames have the same value: '{optical_lenses}' - keeping it")
+        # Only synchronize from Optical if Lenses/Frames are empty AND Optical has an amount (not "Paid in full" or "Covered")
+        elif optical_value and optical_value not in [None, "Not Covered", "not covered", ""]:
+            # Check if Optical value is for eye examination (e.g., "Paid in full", "Covered") vs amount limit
+            is_eye_exam_value = any(keyword in optical_value.lower() for keyword in ["paid in full", "covered", "eye examination", "eye exam"])
+            
+            # Only synchronize if Optical has an amount AND it's not specifically for eye examination
+            # If Optical is "Paid in full" or mentions eye examination, don't sync to Lenses/Frames
+            if not is_eye_exam_value:
+                # Check if Optical value contains an amount (e.g., "AED 500")
+                has_amount = bool(re.search(r'AED\s*[\d,]+|USD\s*[\d,]+|[\d,]+\s*(?:AED|USD)', optical_value, re.IGNORECASE))
+                
+                if has_amount:
+                    # Extract the amount value from Optical field
+                    amount_match = re.search(r'((?:AED|USD)\s*[\d,]+(?:\.[\d]+)?(?:\s*per\s*(?:year|annum|policy\s*year|year\s*of\s*insurance))?)', optical_value, re.IGNORECASE)
+                    if amount_match:
+                        optical_amount = amount_match.group(1)
+                    else:
+                        # Try simpler pattern: just "AED 500"
+                        simple_match = re.search(r'((?:AED|USD)\s*[\d,]+(?:\.[\d]+)?)', optical_value, re.IGNORECASE)
+                        if simple_match:
+                            optical_amount = simple_match.group(1)
+                            # Add "per year of insurance" if not present
+                            if "per year" not in optical_value.lower() and "per annum" not in optical_value.lower():
+                                optical_amount = f"{optical_amount} per year of insurance"
+                        else:
+                            optical_amount = optical_value
+                    
+                    # Only apply to Lenses if it's truly empty or "Covered" (not if it has a specific value)
+                    if not optical_lenses or optical_lenses.lower().strip() in ["covered", "null", "none", ""]:
+                        normalized["optical_lenses"] = optical_amount
+                        print(f"DEBUG: Applied same Optical value to Optical - Lenses: '{optical_amount}'")
+                    else:
+                        print(f"DEBUG: Optical - Lenses has specific value '{optical_lenses}' - not overriding with Optical value")
+                    
+                    # Only apply to Frames if it's truly empty or "Covered" (not if it has a specific value)
+                    if not optical_frames or optical_frames.lower().strip() in ["covered", "null", "none", ""]:
+                        normalized["optical_frames_contact_lenses"] = optical_amount
+                        print(f"DEBUG: Applied same Optical value to Optical - Frames & Contact Lenses: '{optical_amount}'")
+                    else:
+                        print(f"DEBUG: Optical - Frames has specific value '{optical_frames}' - not overriding with Optical value")
+                else:
+                    # If Optical doesn't have an amount but has a value, still try to apply it
+                    # Only if other fields are truly "Covered" or empty (not if they have specific values)
+                    if not optical_lenses or optical_lenses.lower().strip() in ["covered", "null", "none", ""]:
+                        normalized["optical_lenses"] = optical_value
+                        print(f"DEBUG: Applied same Optical value to Optical - Lenses: '{optical_value}'")
+                    else:
+                        print(f"DEBUG: Optical - Lenses has specific value '{optical_lenses}' - not overriding")
+                    
+                    if not optical_frames or optical_frames.lower().strip() in ["covered", "null", "none", ""]:
+                        normalized["optical_frames_contact_lenses"] = optical_value
+                        print(f"DEBUG: Applied same Optical value to Optical - Frames & Contact Lenses: '{optical_value}'")
+                    else:
+                        print(f"DEBUG: Optical - Frames has specific value '{optical_frames}' - not overriding")
+            else:
+                # Optical is for eye examination (e.g., "Paid in full") - don't sync to Lenses/Frames
+                print(f"DEBUG: Optical value '{optical_value}' is for eye examination - not synchronizing to Lenses/Frames")
+        
+        # If Lenses and Frames have the same value but Optical is different, keep Lenses/Frames value
+        if optical_lenses and optical_frames and optical_lenses == optical_frames:
+            if optical_value and optical_value != optical_lenses:
+                print(f"DEBUG: Optical has different value '{optical_value}' but Lenses and Frames share '{optical_lenses}' - keeping Lenses/Frames value")
         
         return normalized
     
@@ -1583,6 +2133,615 @@ EXAMPLES OF GOOD EXTRACTIONS:
                     elif psychiatry_co_pay_lower == "nil":
                         normalized_result["psychiatry_co_payment"] = "NIL"
                     print(f"DEBUG: [CIGNA Flex] Corrected Psychiatry - Co-Payment: '{psychiatry_co_pay}' → 'NIL'")
+        
+        return normalized_result
+    
+    def _detect_cigna_sc_format(self, pdf_text: str, file_path: Optional[str] = None) -> bool:
+        """
+        Detect if PDF is CIGNA SmartCare (SC) format by checking for specific patterns
+        
+        Args:
+            pdf_text: Extracted text from PDF
+            file_path: Optional file path for filename-based detection
+            
+        Returns:
+            True if CIGNA SC format is detected, False otherwise
+        """
+        if not pdf_text:
+            return False
+        
+        pdf_text_lower = pdf_text.lower()
+        
+        # Check filename for CIGNA SC indicators
+        if file_path:
+            filename_lower = file_path.lower()
+            if "cigna sc" in filename_lower or "cigna smartcare" in filename_lower or "smartcare" in filename_lower:
+                return True
+        
+        # Check for CIGNA SC specific patterns in PDF text
+        cigna_sc_indicators = [
+            "cigna smartcare",
+            "smartcare",
+            "cat 1",
+            "cat 2",
+            "cat 3",
+            "category 1",
+            "category 2",
+            "category 3"
+        ]
+        
+        # Count how many indicators are found
+        found_indicators = sum(1 for indicator in cigna_sc_indicators if indicator in pdf_text_lower)
+        
+        # If at least 2 indicators are found (including CAT patterns), consider it CIGNA SC format
+        return found_indicators >= 2
+    
+    def _extract_cigna_sc_category_section(self, pdf_text: str, category: str) -> Optional[str]:
+        """
+        Extract the specific CAT section from CIGNA SC PDF based on category mapping
+        CAT 1 -> category A
+        CAT 2 -> category B
+        CAT 3 -> category C
+        
+        Args:
+            pdf_text: Full extracted text from PDF
+            category: Category (A, B, C, etc.)
+            
+        Returns:
+            Text sample containing the specific CAT section, or None if not found
+        """
+        if not pdf_text or not category:
+            return None
+        
+        # Map category to CAT number
+        category_upper = category.upper().strip()
+        cat_mapping = {
+            "A": "CAT 1",
+            "B": "CAT 2",
+            "C": "CAT 3"
+        }
+        
+        cat_label = cat_mapping.get(category_upper)
+        if not cat_label:
+            # Category not in mapping, return None to use general extraction
+            return None
+        
+        # Search for CAT section in PDF text
+        # Look for patterns like "CAT 1", "Category 1", "CAT1", etc.
+        # Also look for section headers like "CAT 1 Benefits", "Category 1 Benefits", etc.
+        cat_number = cat_label.split()[-1]  # Extract "1", "2", or "3"
+        patterns = [
+            rf"\b{re.escape(cat_label)}\b",  # Exact match "CAT 1", "CAT 2", "CAT 3"
+            rf"\bCAT\s*{cat_number}\b",  # "CAT 1", "CAT1", "CAT 1" with flexible spacing
+            rf"\bCategory\s+{cat_number}\b",  # "Category 1"
+            rf"\bCAT\s+{cat_number}\s+Benefits?\b",  # "CAT 1 Benefits" or "CAT 1 Benefit"
+            rf"\bCategory\s+{cat_number}\s+Benefits?\b",  # "Category 1 Benefits"
+        ]
+        
+        pdf_text_lower = pdf_text.lower()
+        cat_label_lower = cat_label.lower()
+        
+        # Find the position of CAT section - prioritize section headers
+        cat_positions = []
+        for pattern in patterns:
+            matches = list(re.finditer(pattern, pdf_text, re.IGNORECASE))
+            for m in matches:
+                # Check if this looks like a section header (has "Benefits" or is at start of line/section)
+                match_text = pdf_text[max(0, m.start()-50):min(len(pdf_text), m.end()+50)]
+                is_header = (
+                    "benefit" in match_text.lower() or
+                    m.start() == 0 or
+                    pdf_text[max(0, m.start()-1)] in ['\n', '\r', ' '] or
+                    pdf_text[max(0, m.start()-10):m.start()].strip() == ""
+                )
+                cat_positions.append((m.start(), m.end(), is_header))
+        
+        if not cat_positions:
+            print(f"DEBUG: [CIGNA SC] Could not find {cat_label} section in PDF. Using general extraction.")
+            return None
+        
+        # Sort by position, but prioritize headers
+        cat_positions.sort(key=lambda x: (not x[2], x[0]))  # Headers first, then by position
+        
+        # Use the first match (preferably a header)
+        cat_start, cat_end, is_header = cat_positions[0]
+        
+        print(f"DEBUG: [CIGNA SC] Found {cat_label} at position {cat_start} (is_header: {is_header})")
+        
+        # Extract section: from CAT label to next CAT label or end of document
+        # Look for next CAT label (excluding the current one)
+        next_cat_patterns = [
+            r"\bCAT\s+[123]\b",
+            r"\bCategory\s+[123]\b",
+            r"\bCAT[123]\b"
+        ]
+        
+        # Find all CAT positions to determine boundaries
+        all_cat_positions = []
+        for pattern in next_cat_patterns:
+            matches = list(re.finditer(pattern, pdf_text, re.IGNORECASE))
+            for m in matches:
+                all_cat_positions.append((m.start(), m.end(), m.group(0)))
+        
+        # Sort by position
+        all_cat_positions.sort(key=lambda x: x[0])
+        
+        # Find the current CAT position in the list
+        current_cat_idx = None
+        for idx, (pos_start, pos_end, cat_text) in enumerate(all_cat_positions):
+            if pos_start == cat_start:
+                current_cat_idx = idx
+                break
+        
+        # Determine section boundaries
+        section_start = max(0, cat_start - 2000)  # 2000 chars before for context
+        
+        if current_cat_idx is not None and current_cat_idx + 1 < len(all_cat_positions):
+            # There's a next CAT section
+            next_cat_start = all_cat_positions[current_cat_idx + 1][0]
+            section_end = next_cat_start
+        else:
+            # No next CAT section, go to end of document
+            section_end = len(pdf_text)
+        
+        # Extract the CAT-specific section
+        cat_section = pdf_text[section_start:section_end]
+        
+        # Check if beginning of document contains other CAT sections
+        # If it does, don't include it to avoid confusion
+        beginning_text = pdf_text[:min(10000, cat_start)]
+        has_other_cats = False
+        for other_cat in ["CAT 1", "CAT 2", "CAT 3", "Category 1", "Category 2", "Category 3"]:
+            if other_cat.lower() in beginning_text.lower() and cat_label.lower() not in other_cat.lower():
+                # Found a different CAT in the beginning
+                has_other_cats = True
+                break
+        
+        # Only include beginning if it doesn't have other CAT sections
+        # And only include a small portion for general plan info (network, area of coverage, etc.)
+        if not has_other_cats:
+            # Include first 5000 chars for general plan info (network, area of coverage)
+            beginning = pdf_text[:min(5000, cat_start)]
+            combined_text = beginning + "\n\n--- " + cat_label + " SECTION (START) ---\n\n" + cat_section
+        else:
+            # Don't include beginning if it has other CAT sections - just use the CAT section
+            # But still include a small snippet for general info
+            general_info = pdf_text[:min(2000, cat_start)]
+            combined_text = general_info + "\n\n--- " + cat_label + " SECTION (START) ---\n\n" + cat_section
+        
+        print(f"DEBUG: [CIGNA SC] Extracted {cat_label} section (category {category}) from PDF. Section start: {section_start}, Section end: {section_end}, Section length: {len(cat_section)} chars")
+        
+        return combined_text
+    
+    def _detect_cigna_sc_plan(self, pdf_text: str) -> Optional[str]:
+        """
+        Detect CIGNA SC plan from PDF text
+        Plans: SmartCare by Cigna - plan 1, plan 2, or plan 3
+        
+        Args:
+            pdf_text: Extracted text from PDF
+            
+        Returns:
+            Plan name if detected, None otherwise
+        """
+        if not pdf_text:
+            return None
+        
+        pdf_text_lower = pdf_text.lower()
+        
+        # Look for plan patterns
+        plan_patterns = [
+            r"smartcare\s+by\s+cigna\s*(?:–|-)\s*plan\s*1",
+            r"smartcare\s+by\s+cigna\s*(?:–|-)\s*plan\s*2",
+            r"smartcare\s+by\s+cigna\s*(?:–|-)\s*plan\s*3",
+            r"smartcare\s+plan\s*1",
+            r"smartcare\s+plan\s*2",
+            r"smartcare\s+plan\s*3",
+        ]
+        
+        for pattern in plan_patterns:
+            match = re.search(pattern, pdf_text_lower)
+            if match:
+                matched_text = match.group(0)
+                # Extract plan number
+                plan_num_match = re.search(r"plan\s*(\d+)", matched_text)
+                if plan_num_match:
+                    plan_num = plan_num_match.group(1)
+                    plan_name = f"SmartCare by Cigna - plan {plan_num}"
+                    print(f"DEBUG: [CIGNA SC] Detected plan: '{plan_name}'")
+                    return plan_name
+        
+        # Try alternative patterns (case-insensitive search in original text)
+        for plan_num in ["1", "2", "3"]:
+            patterns = [
+                rf"SmartCare\s+by\s+Cigna\s*(?:–|-)\s*plan\s*{plan_num}",
+                rf"SmartCare\s+Plan\s*{plan_num}",
+            ]
+            for pattern in patterns:
+                match = re.search(pattern, pdf_text, re.IGNORECASE)
+                if match:
+                    plan_name = f"SmartCare by Cigna - plan {plan_num}"
+                    print(f"DEBUG: [CIGNA SC] Detected plan: '{plan_name}'")
+                    return plan_name
+        
+        print(f"DEBUG: [CIGNA SC] Could not detect plan number. Searching for plan indicators...")
+        return None
+    
+    def _map_cigna_sc_plan_to_network(self, plan: str) -> Optional[str]:
+        """
+        Map CIGNA SC plan to network
+        
+        Args:
+            plan: Plan name (e.g., "SmartCare by Cigna - plan 1")
+            
+        Returns:
+            Mapped network name or None
+        """
+        plan_mapping = {
+            "SmartCare by Cigna - plan 1": "Cigna Healthcare open 1",
+            "SmartCare by Cigna - plan 2": "Cigna Healthcare open 2",
+            "SmartCare by Cigna - plan 3": "Cigna Healthcare open 3",
+        }
+        
+        return plan_mapping.get(plan)
+    
+    def _apply_cigna_sc_corrections(self, normalized_result: Dict[str, Any], mapped_network: str, pdf_text: str) -> Dict[str, Any]:
+        """
+        Apply CIGNA SC-specific corrections:
+        1. Filter network to only mapped network
+        2. Extract network co-insurance for specific benefit pointers
+        
+        Args:
+            normalized_result: Already normalized result dictionary
+            mapped_network: Mapped network name (e.g., "Cigna Healthcare open 1")
+            pdf_text: Full PDF text for co-insurance extraction
+            
+        Returns:
+            Corrected result dictionary
+        """
+        # 1. Filter network to only mapped network
+        if normalized_result.get("network"):
+            network_value = normalized_result["network"]
+            if isinstance(network_value, str):
+                # Check if network contains multiple networks
+                # If mapped network is found, use only that
+                network_lower = network_value.lower()
+                mapped_network_lower = mapped_network.lower()
+                
+                if mapped_network_lower in network_lower:
+                    # Extract only the mapped network
+                    # Look for the mapped network in the text
+                    network_patterns = [
+                        rf"\b{re.escape(mapped_network)}\b",
+                        rf"\bCigna\s+Healthcare\s+open\s+{mapped_network.split()[-1]}\b",
+                    ]
+                    
+                    for pattern in network_patterns:
+                        match = re.search(pattern, network_value, re.IGNORECASE)
+                        if match:
+                            normalized_result["network"] = mapped_network
+                            print(f"DEBUG: [CIGNA SC] Filtered network to mapped network: '{mapped_network}'")
+                            break
+                else:
+                    # Mapped network not found, set it explicitly
+                    normalized_result["network"] = mapped_network
+                    print(f"DEBUG: [CIGNA SC] Set network to mapped network: '{mapped_network}'")
+        
+        # 2. Extract network co-insurance for specific benefit pointers
+        # Look for co-insurance values specific to the mapped network
+        network_co_insurance = self._extract_network_co_insurance(pdf_text, mapped_network)
+        
+        if network_co_insurance is not None:
+            # Apply to these benefit pointers:
+            benefit_pointers_to_update = [
+                "deductible_excess_on_consultation",
+                "co_payment_on_out_patient",
+                "co_payment_on_pharmacy"
+            ]
+            
+            for pointer in benefit_pointers_to_update:
+                # Always override with network co-insurance value (even if it's "NIL")
+                # This ensures we use the network-specific value, not generic values from the document
+                normalized_result[pointer] = network_co_insurance
+                print(f"DEBUG: [CIGNA SC] Applied network co-insurance '{network_co_insurance}' to {pointer} (overriding any existing value)")
+        
+        return normalized_result
+    
+    def _extract_network_co_insurance(self, pdf_text: str, mapped_network: str) -> Optional[str]:
+        """
+        Extract co-insurance value for the mapped network
+        
+        Args:
+            pdf_text: Full PDF text
+            mapped_network: Mapped network name (e.g., "Cigna Healthcare open 1")
+            
+        Returns:
+            Co-insurance value if found (e.g., "NIL", "10% co-insurance"), None otherwise
+        """
+        if not pdf_text or not mapped_network:
+            return None
+        
+        # Extract network number (1, 2, or 3)
+        network_num_match = re.search(r"open\s+(\d+)", mapped_network, re.IGNORECASE)
+        if not network_num_match:
+            return None
+        
+        network_num = network_num_match.group(1)
+        
+        # Look for "Network co-insurance" section first
+        # Pattern: "Network co-insurance" followed by network entries
+        network_co_insurance_section = None
+        section_patterns = [
+            r"Network\s+co-?insurance[:\s]*\n(.*?)(?=\n\s*(?:Network|$))",
+            r"Network\s+co-?insurance[:\s]*(.*?)(?=\n\s*(?:Network|$))",
+        ]
+        
+        for pattern in section_patterns:
+            match = re.search(pattern, pdf_text, re.IGNORECASE | re.DOTALL)
+            if match:
+                network_co_insurance_section = match.group(1)
+                break
+        
+        # If found network co-insurance section, search within it
+        search_text = network_co_insurance_section if network_co_insurance_section else pdf_text
+        
+        # Priority 1: Look for NIL patterns first (highest priority)
+        # Patterns: "Cigna Healthcare open 1 –NIL", "open 1 -NIL", "open 1: NIL", etc.
+        nil_patterns = [
+            # Pattern 1: "Cigna Healthcare open 1 –NIL" or "Cigna Healthcare open 1 -NIL" (with en-dash or hyphen)
+            rf"Cigna\s+Healthcare\s+open\s+{network_num}\s*(?:–|-)\s*(NIL|Nil|nil)",
+            # Pattern 2: "open 1 –NIL" or "open 1 -NIL" or "open 1: NIL"
+            rf"open\s+{network_num}\s*(?:–|-|:)\s*(NIL|Nil|nil)",
+            # Pattern 3: "open 1" followed by NIL on same line or next line
+            rf"open\s+{network_num}.*?(?:(?:–|-|:)|\n)\s*(NIL|Nil|nil)",
+            # Pattern 4: Look for network number and NIL in same context (more flexible - handles any separator)
+            rf"(?:Cigna\s+Healthcare\s+)?open\s+{network_num}.*?(?:–|-|:|\s)+\s*(NIL|Nil|nil)",
+            # Pattern 5: Very flexible - just find "open X" and "NIL" nearby
+            rf"open\s+{network_num}[^0-9]*?NIL",
+        ]
+        
+        for pattern in nil_patterns:
+            matches = list(re.finditer(pattern, search_text, re.IGNORECASE | re.DOTALL))
+            for match in matches:
+                # Check if match contains NIL
+                if len(match.groups()) > 0:
+                    match_text = match.group(1).strip().upper() if match.group(1) else ""
+                else:
+                    match_text = match.group(0).upper()
+                
+                if match_text and "NIL" in match_text:
+                    print(f"DEBUG: [CIGNA SC] Extracted network co-insurance for {mapped_network}: 'NIL' (matched pattern: {pattern[:50]}...)")
+                    return "NIL"
+        
+        # Priority 2: Look for percentage co-insurance patterns
+        co_insurance_patterns = [
+            # Pattern 1: "Cigna Healthcare open 1: 10% co-insurance" or "open 1: 10% co-insurance"
+            rf"(?:Cigna\s+Healthcare\s+)?open\s+{network_num}[:\s-]+([^,\n]+?co-?insurance[^,\n]*)",
+            # Pattern 2: "open 1: 10%" or "open 1 - 10%"
+            rf"open\s+{network_num}[:\s-]+(\d+%\s*co-?insurance)",
+            # Pattern 3: Just percentage after network
+            rf"open\s+{network_num}[:\s-]+(\d+%)",
+        ]
+        
+        for pattern in co_insurance_patterns:
+            matches = list(re.finditer(pattern, search_text, re.IGNORECASE | re.DOTALL))
+            for match in matches:
+                extracted_text = match.group(1).strip() if len(match.groups()) > 0 else match.group(0)
+                
+                # Extract percentage if found
+                pct_match = re.search(r"(\d+%\s*co-?insurance)", extracted_text, re.IGNORECASE)
+                if pct_match:
+                    extracted_value = pct_match.group(1)
+                    print(f"DEBUG: [CIGNA SC] Extracted network co-insurance for {mapped_network}: '{extracted_value}'")
+                    return extracted_value
+                
+                # Check if it's just a percentage
+                simple_pct_match = re.search(r"(\d+%)", extracted_text)
+                if simple_pct_match:
+                    # Check if co-insurance is mentioned nearby
+                    context_start = max(0, match.start() - 50)
+                    context_end = min(len(search_text), match.end() + 50)
+                    context = search_text[context_start:context_end].lower()
+                    if "co-insurance" in context or "coinsurance" in context:
+                        extracted_value = simple_pct_match.group(1) + " co-insurance"
+                        print(f"DEBUG: [CIGNA SC] Extracted network co-insurance for {mapped_network}: '{extracted_value}'")
+                        return extracted_value
+                
+                # Or return the full text if it contains co-insurance
+                if "co-insurance" in extracted_text.lower() or "coinsurance" in extracted_text.lower():
+                    print(f"DEBUG: [CIGNA SC] Extracted network co-insurance for {mapped_network}: '{extracted_text}'")
+                    return extracted_text
+        
+        print(f"DEBUG: [CIGNA SC] Could not find network co-insurance for {mapped_network}")
+        return None
+    
+    def _detect_cigna_format(self, pdf_text: str, file_path: Optional[str] = None) -> bool:
+        """
+        Detect if PDF is a CIGNA TOB (general detection, not just SC)
+        
+        Args:
+            pdf_text: Extracted text from PDF
+            file_path: Optional file path for filename-based detection
+            
+        Returns:
+            True if CIGNA format is detected, False otherwise
+        """
+        if not pdf_text:
+            return False
+        
+        pdf_text_lower = pdf_text.lower()
+        
+        # Check filename for CIGNA indicators
+        if file_path:
+            filename_lower = file_path.lower()
+            if "cigna" in filename_lower:
+                return True
+        
+        # Check for CIGNA patterns in PDF text
+        cigna_indicators = [
+            r"cigna\s+healthcare",
+            r"cigna\s+open",
+            r"cigna\s+network",
+            r"cigna\s+insurance",
+        ]
+        
+        for pattern in cigna_indicators:
+            if re.search(pattern, pdf_text_lower):
+                return True
+        
+        return False
+    
+    def _detect_cigna_network_plan(self, pdf_text: str) -> Optional[str]:
+        """
+        Detect which Cigna Open network plan is selected (Open 1, Open 2, or Open 3)
+        
+        Args:
+            pdf_text: Extracted text from PDF
+            
+        Returns:
+            Network plan name if detected (e.g., "Cigna Open 1"), None otherwise
+        """
+        if not pdf_text:
+            return None
+        
+        pdf_text_lower = pdf_text.lower()
+        
+        # Look for network plan patterns
+        # Check for "Cigna Open 1", "Cigna Open 2", "Cigna Open 3" or variations
+        for plan_num in ["1", "2", "3"]:
+            patterns = [
+                rf"cigna\s+(?:healthcare\s+)?open\s+{plan_num}",
+                rf"cigna\s+open\s+{plan_num}",
+            ]
+            for pattern in patterns:
+                matches = list(re.finditer(pattern, pdf_text_lower))
+                if matches:
+                    # Return the first match found
+                    network_plan = f"Cigna Open {plan_num}"
+                    print(f"DEBUG: [CIGNA] Detected network plan: '{network_plan}'")
+                    return network_plan
+        
+        return None
+    
+    def _extract_cigna_network_co_insurance(self, pdf_text: str, network_plan: str) -> Optional[str]:
+        """
+        Extract network co-insurance value for the detected Cigna Open network plan
+        
+        Args:
+            pdf_text: Full PDF text
+            network_plan: Detected network plan (e.g., "Cigna Open 1")
+            
+        Returns:
+            Co-insurance value if found (e.g., "NIL", "10% co-insurance"), None otherwise
+        """
+        if not pdf_text or not network_plan:
+            return None
+        
+        # Extract network number (1, 2, or 3)
+        network_num_match = re.search(r"open\s+(\d+)", network_plan, re.IGNORECASE)
+        if not network_num_match:
+            return None
+        
+        network_num = network_num_match.group(1)
+        
+        # Look for "Network co-insurance" section first
+        network_co_insurance_section_patterns = [
+            r"Network\s+co-?insurance[:\s]*\n(.*?)(?=\n\s*(?:Network|$|\Z))",
+            r"Network\s+co-?insurance[:\s]*(.*?)(?=\n\s*(?:Network|$|\Z))",
+        ]
+        
+        search_text = pdf_text
+        for section_pattern in network_co_insurance_section_patterns:
+            section_match = re.search(section_pattern, pdf_text, re.IGNORECASE | re.DOTALL)
+            if section_match:
+                search_text = section_match.group(1)
+                print(f"DEBUG: [CIGNA] Found Network co-insurance section, searching within it for network {network_num}")
+                break
+        
+        # Priority 1: Look for NIL patterns first (highest priority)
+        nil_patterns = [
+            # Pattern 1: "Cigna Open 1 –NIL" or "Cigna Open 1 -NIL" (with en-dash or hyphen)
+            rf"Cigna\s+(?:Healthcare\s+)?Open\s+{network_num}\s*(?:–|-)\s*(NIL|Nil|nil)",
+            # Pattern 2: "Open 1 –NIL" or "Open 1 -NIL" or "Open 1: NIL"
+            rf"Open\s+{network_num}\s*(?:–|-|:)\s*(NIL|Nil|nil)",
+            # Pattern 3: "Open 1" followed by NIL on same line or next line
+            rf"Open\s+{network_num}.*?(?:(?:–|-|:)|\n)\s*(NIL|Nil|nil)",
+            # Pattern 4: Very flexible - just find "open X" and "NIL" nearby
+            rf"open\s+{network_num}[^0-9]*?NIL",
+        ]
+        
+        for pattern in nil_patterns:
+            matches = list(re.finditer(pattern, search_text, re.IGNORECASE | re.DOTALL))
+            for match in matches:
+                # Check if match contains NIL
+                if len(match.groups()) > 0:
+                    match_text = match.group(1).strip().upper() if match.group(1) else ""
+                else:
+                    match_text = match.group(0).upper()
+                
+                if match_text and "NIL" in match_text:
+                    print(f"DEBUG: [CIGNA] Extracted network co-insurance for {network_plan}: 'NIL'")
+                    return "NIL"
+        
+        # Priority 2: Look for percentage co-insurance patterns (only if NIL not found)
+        co_insurance_patterns = [
+            # Pattern 1: "Cigna Open 1: 10% co-insurance" or "Open 1: 10% co-insurance"
+            rf"(?:Cigna\s+(?:Healthcare\s+)?)?Open\s+{network_num}[:\s-]+([^,\n]+?co-?insurance[^,\n]*)",
+            # Pattern 2: "Open 1: 10%" or "Open 1 - 10%"
+            rf"Open\s+{network_num}[:\s-]+(\d+%\s*co-?insurance)",
+            # Pattern 3: Just percentage after network
+            rf"Open\s+{network_num}[:\s-]+(\d+%)",
+        ]
+        
+        for pattern in co_insurance_patterns:
+            matches = list(re.finditer(pattern, search_text, re.IGNORECASE | re.DOTALL))
+            for match in matches:
+                extracted_text = match.group(1).strip() if len(match.groups()) > 0 else match.group(0)
+                
+                # Extract percentage if found
+                pct_match = re.search(r"(\d+%\s*co-?insurance)", extracted_text, re.IGNORECASE)
+                if pct_match:
+                    extracted_value = pct_match.group(1)
+                    print(f"DEBUG: [CIGNA] Extracted network co-insurance for {network_plan}: '{extracted_value}'")
+                    return extracted_value
+                
+                # Check if it's just a percentage
+                simple_pct_match = re.search(r"(\d+%)", extracted_text)
+                if simple_pct_match:
+                    # Check if co-insurance is mentioned nearby
+                    context_start = max(0, match.start() - 50)
+                    context_end = min(len(search_text), match.end() + 50)
+                    context = search_text[context_start:context_end].lower()
+                    if "co-insurance" in context or "coinsurance" in context:
+                        extracted_value = simple_pct_match.group(1) + " co-insurance"
+                        print(f"DEBUG: [CIGNA] Extracted network co-insurance for {network_plan}: '{extracted_value}'")
+                        return extracted_value
+        
+        print(f"DEBUG: [CIGNA] Could not find network co-insurance for {network_plan}")
+        return None
+    
+    def _apply_cigna_network_co_insurance(self, normalized_result: Dict[str, Any], network_co_insurance: str) -> Dict[str, Any]:
+        """
+        Apply CIGNA network co-insurance value to three specific benefit pointers
+        
+        Args:
+            normalized_result: Already normalized result dictionary
+            network_co_insurance: Network co-insurance value (e.g., "NIL", "10% co-insurance")
+            
+        Returns:
+            Corrected result dictionary
+        """
+        # Apply to these benefit pointers:
+        benefit_pointers_to_update = [
+            "deductible_excess_on_consultation",
+            "co_payment_on_out_patient",
+            "co_payment_on_pharmacy"
+        ]
+        
+        for pointer in benefit_pointers_to_update:
+            # Always override with network co-insurance value
+            normalized_result[pointer] = network_co_insurance
+            print(f"DEBUG: [CIGNA] Applied network co-insurance '{network_co_insurance}' to {pointer} (overriding any existing value)")
         
         return normalized_result
 

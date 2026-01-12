@@ -4002,12 +4002,18 @@ async def extract_tob_benefits(
             from app.services.tob_benefit_extraction_service import TOBBenefitExtractionService
             file_extraction_service = TOBBenefitExtractionService()
             
+            # Pass category for CIGNA SC category mapping (CAT 1 -> A, CAT 2 -> B, CAT 3 -> C)
+            category = file_data.category if hasattr(file_data, 'category') else None
+            if category:
+                print(f"DEBUG: Using category '{category}' for benefit extraction (CIGNA SC mapping: CAT 1->A, CAT 2->B, CAT 3->C)")
+            
             loop = asyncio.get_event_loop()
             with ThreadPoolExecutor() as executor:
                 # Use lambda to properly bind the instance method with arguments
+                # Capture category in closure for CIGNA SC mapping
                 benefit_pointers = await loop.run_in_executor(
                     executor,
-                    lambda: file_extraction_service.extract_benefit_pointers(temp_file_path, insurer=insurer)
+                    lambda cat=category: file_extraction_service.extract_benefit_pointers(temp_file_path, insurer=insurer, category=cat)
                 )
             
             return TOBBenefitExtractionItem(

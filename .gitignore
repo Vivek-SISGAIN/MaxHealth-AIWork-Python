@@ -78,3 +78,7 @@ debug_plan_860_benefits.py
 extract_benefits_result.json
 test_extract_benefits.py
 testing_files/
+
+cigna_batch_results.json
+cigna_batch_results_2.json
+bs6_output/
