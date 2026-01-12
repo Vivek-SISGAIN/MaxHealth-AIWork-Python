@@ -3068,6 +3068,24 @@ async def _process_file_for_network_detection(
             if detected_network:
                 print(f"DEBUG: Claim handler '{detected_network}' found via regex search in PDF text.")
         
+        # FALLBACK: If no claim handler found but local_network contains a claim handler name, extract it
+        # This handles cases like "NAS Comprehensive (CN) Network" where "NAS" is in the local_network name
+        if not detected_network and local_network:
+            local_network_upper = local_network.upper()
+            # Check if local_network starts with or contains a known claim handler name
+            for network in allowed_networks:
+                network_upper = network.upper()
+                # Check if local_network starts with the claim handler name (e.g., "NAS Comprehensive")
+                if local_network_upper.startswith(network_upper):
+                    detected_network = network
+                    print(f"DEBUG: Extracted claim handler '{network}' from local_network '{local_network}' (local_network starts with '{network}')")
+                    break
+                # Also check if it contains the claim handler as a word (e.g., "Comprehensive NAS Network")
+                elif f" {network_upper} " in f" {local_network_upper} " or local_network_upper.endswith(f" {network_upper}"):
+                    detected_network = network
+                    print(f"DEBUG: Extracted claim handler '{network}' from local_network '{local_network}' (local_network contains '{network}')")
+                    break
+        
         if detected_network:
             # Check if detected network is in allowed list
             if detected_network in allowed_networks:
