@@ -878,9 +878,11 @@ def _match_insurer_name(sql_server_db: Session, extracted_insurer_name: Optional
         "smart care": "CIGNA",
         "cigna smartcare": "CIGNA",
         "cigna smart care": "CIGNA",
+        "smartcare by cigna": "CIGNA",
+        "smart care by cigna": "CIGNA",
     }
     
-    # Check if extracted name matches any mapped product names
+    # Check if extracted name matches any mapped product names (exact match)
     extracted_lower = extracted_insurer_name.strip().lower()
     if extracted_lower in insurer_name_mapping:
         mapped_insurer = insurer_name_mapping[extracted_lower]
@@ -896,6 +898,36 @@ def _match_insurer_name(sql_server_db: Session, extracted_insurer_name: Optional
         match_mapped = result_mapped.fetchone()
         if match_mapped:
             return {"insurer": match_mapped[1], "insurer_id": match_mapped[0]}
+    
+    # Check if extracted name contains SmartCare/Cigna keywords (substring match)
+    # This handles variations like "Cigna SmartCare", "SmartCare by Cigna", etc.
+    if "smartcare" in extracted_lower or "smart care" in extracted_lower:
+        if "cigna" in extracted_lower or extracted_lower.startswith("smart"):
+            print(f"DEBUG: Detected SmartCare/Cigna product in '{extracted_insurer_name}', mapping to CIGNA")
+            query_cigna = text("""
+                SELECT ID, InsurerName
+                FROM dbo.Insurers
+                WHERE IsArchived = 0
+                  AND UPPER(InsurerName) = 'CIGNA'
+            """)
+            result_cigna = sql_server_db.execute(query_cigna)
+            match_cigna = result_cigna.fetchone()
+            if match_cigna:
+                return {"insurer": match_cigna[1], "insurer_id": match_cigna[0]}
+    
+    # Check if extracted name contains just "Cigna" (for cases where LLM extracts just "Cigna")
+    if extracted_lower == "cigna" or extracted_lower == "cigna insurance" or extracted_lower == "cigna international":
+        print(f"DEBUG: Detected 'Cigna' in '{extracted_insurer_name}', matching to CIGNA")
+        query_cigna_direct = text("""
+            SELECT ID, InsurerName
+            FROM dbo.Insurers
+            WHERE IsArchived = 0
+              AND UPPER(InsurerName) LIKE '%CIGNA%'
+        """)
+        result_cigna_direct = sql_server_db.execute(query_cigna_direct)
+        match_cigna_direct = result_cigna_direct.fetchone()
+        if match_cigna_direct:
+            return {"insurer": match_cigna_direct[1], "insurer_id": match_cigna_direct[0]}
     
     # Normalize the extracted name for matching
     normalized_extracted = extracted_insurer_name.strip().upper()
@@ -3068,24 +3100,6 @@ async def _process_file_for_network_detection(
             if detected_network:
                 print(f"DEBUG: Claim handler '{detected_network}' found via regex search in PDF text.")
         
-        # FALLBACK: If no claim handler found but local_network contains a claim handler name, extract it
-        # This handles cases like "NAS Comprehensive (CN) Network" where "NAS" is in the local_network name
-        if not detected_network and local_network:
-            local_network_upper = local_network.upper()
-            # Check if local_network starts with or contains a known claim handler name
-            for network in allowed_networks:
-                network_upper = network.upper()
-                # Check if local_network starts with the claim handler name (e.g., "NAS Comprehensive")
-                if local_network_upper.startswith(network_upper):
-                    detected_network = network
-                    print(f"DEBUG: Extracted claim handler '{network}' from local_network '{local_network}' (local_network starts with '{network}')")
-                    break
-                # Also check if it contains the claim handler as a word (e.g., "Comprehensive NAS Network")
-                elif f" {network_upper} " in f" {local_network_upper} " or local_network_upper.endswith(f" {network_upper}"):
-                    detected_network = network
-                    print(f"DEBUG: Extracted claim handler '{network}' from local_network '{local_network}' (local_network contains '{network}')")
-                    break
-        
         if detected_network:
             # Check if detected network is in allowed list
             if detected_network in allowed_networks:
@@ -3370,6 +3384,24 @@ async def _process_single_file(
         # Skip if company_name is "Individual" (this is a policy type, not an insurer name)
         final_insurer = network_result.insurer
         final_insurer_id = network_result.insurer_id
+        
+        # CRITICAL FIX: If product is maxglobal (Cigna SmartCare), default to CIGNA insurer
+        if (not final_insurer or final_insurer == "OTHER / NOT AVAILABLE" or final_insurer_id == 5) and product_name.lower() == "maxglobal":
+            print(f"DEBUG: Product is maxglobal (Cigna SmartCare) but insurer not found. Defaulting to CIGNA.")
+            from sqlalchemy import text as sql_text
+            query_cigna_fallback = sql_text("""
+                SELECT ID, InsurerName
+                FROM dbo.Insurers
+                WHERE IsArchived = 0
+                  AND UPPER(InsurerName) LIKE '%CIGNA%'
+            """)
+            result_cigna_fallback = sql_server_db.execute(query_cigna_fallback)
+            match_cigna_fallback = result_cigna_fallback.fetchone()
+            if match_cigna_fallback:
+                final_insurer = match_cigna_fallback[1]
+                final_insurer_id = match_cigna_fallback[0]
+                print(f"DEBUG: [FALLBACK] Set insurer to CIGNA for maxglobal product: '{final_insurer}', ID: {final_insurer_id}")
+        
         if (not final_insurer or final_insurer == "OTHER / NOT AVAILABLE" or final_insurer_id == 5) and product_result.company_name:
             company_name_lower = (product_result.company_name or "").lower().strip()
             # Skip common non-insurer terms that might be detected as company names
@@ -3638,6 +3670,24 @@ async def _process_single_file(
         # Skip if company_name is "Individual" (this is a policy type, not an insurer name)
         final_insurer = network_result.insurer
         final_insurer_id = network_result.insurer_id
+        
+        # CRITICAL FIX: If product is maxglobal (Cigna SmartCare), default to CIGNA insurer
+        if (not final_insurer or final_insurer == "OTHER / NOT AVAILABLE" or final_insurer_id == 5) and product_name.lower() == "maxglobal":
+            print(f"DEBUG: Product is maxglobal (Cigna SmartCare) but insurer not found. Defaulting to CIGNA.")
+            from sqlalchemy import text as sql_text
+            query_cigna_fallback = sql_text("""
+                SELECT ID, InsurerName
+                FROM dbo.Insurers
+                WHERE IsArchived = 0
+                  AND UPPER(InsurerName) LIKE '%CIGNA%'
+            """)
+            result_cigna_fallback = sql_server_db.execute(query_cigna_fallback)
+            match_cigna_fallback = result_cigna_fallback.fetchone()
+            if match_cigna_fallback:
+                final_insurer = match_cigna_fallback[1]
+                final_insurer_id = match_cigna_fallback[0]
+                print(f"DEBUG: [FALLBACK] Set insurer to CIGNA for maxglobal product: '{final_insurer}', ID: {final_insurer_id}")
+        
         if (not final_insurer or final_insurer == "OTHER / NOT AVAILABLE" or final_insurer_id == 5) and product_result.company_name:
             company_name_lower = (product_result.company_name or "").lower().strip()
             # Skip common non-insurer terms that might be detected as company names
@@ -4375,6 +4425,24 @@ async def analyze_tob(
             # Skip if company_name is "Individual" (this is a policy type, not an insurer name)
             final_insurer = network_result.insurer
             final_insurer_id = network_result.insurer_id
+            
+            # CRITICAL FIX: If product is maxglobal (Cigna SmartCare), default to CIGNA insurer
+            if (not final_insurer or final_insurer == "OTHER / NOT AVAILABLE" or final_insurer_id == 5) and product_name.lower() == "maxglobal":
+                print(f"DEBUG: Product is maxglobal (Cigna SmartCare) but insurer not found. Defaulting to CIGNA.")
+                from sqlalchemy import text as sql_text
+                query_cigna_fallback = sql_text("""
+                    SELECT ID, InsurerName
+                    FROM dbo.Insurers
+                    WHERE IsArchived = 0
+                      AND UPPER(InsurerName) LIKE '%CIGNA%'
+                """)
+                result_cigna_fallback = sql_server_db.execute(query_cigna_fallback)
+                match_cigna_fallback = result_cigna_fallback.fetchone()
+                if match_cigna_fallback:
+                    final_insurer = match_cigna_fallback[1]
+                    final_insurer_id = match_cigna_fallback[0]
+                    print(f"DEBUG: [FALLBACK] Set insurer to CIGNA for maxglobal product: '{final_insurer}', ID: {final_insurer_id}")
+            
             if (not final_insurer or final_insurer == "OTHER / NOT AVAILABLE" or final_insurer_id == 5) and product_result.company_name:
                 company_name_lower = (product_result.company_name or "").lower().strip()
                 # Skip common non-insurer terms that might be detected as company names
@@ -4634,6 +4702,24 @@ async def analyze_tob(
             # Skip if company_name is "Individual" (this is a policy type, not an insurer name)
             final_insurer = network_result.insurer
             final_insurer_id = network_result.insurer_id
+            
+            # CRITICAL FIX: If product is maxglobal (Cigna SmartCare), default to CIGNA insurer
+            if (not final_insurer or final_insurer == "OTHER / NOT AVAILABLE" or final_insurer_id == 5) and product_name.lower() == "maxglobal":
+                print(f"DEBUG: Product is maxglobal (Cigna SmartCare) but insurer not found. Defaulting to CIGNA.")
+                from sqlalchemy import text as sql_text
+                query_cigna_fallback = sql_text("""
+                    SELECT ID, InsurerName
+                    FROM dbo.Insurers
+                    WHERE IsArchived = 0
+                      AND UPPER(InsurerName) LIKE '%CIGNA%'
+                """)
+                result_cigna_fallback = sql_server_db.execute(query_cigna_fallback)
+                match_cigna_fallback = result_cigna_fallback.fetchone()
+                if match_cigna_fallback:
+                    final_insurer = match_cigna_fallback[1]
+                    final_insurer_id = match_cigna_fallback[0]
+                    print(f"DEBUG: [FALLBACK] Set insurer to CIGNA for maxglobal product: '{final_insurer}', ID: {final_insurer_id}")
+            
             if (not final_insurer or final_insurer == "OTHER / NOT AVAILABLE" or final_insurer_id == 5) and product_result.company_name:
                 company_name_lower = (product_result.company_name or "").lower().strip()
                 # Skip common non-insurer terms that might be detected as company names
