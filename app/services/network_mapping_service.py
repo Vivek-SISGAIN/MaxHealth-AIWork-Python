@@ -79,7 +79,9 @@ class NetworkMappingService:
         # MaxHealth - NAS networks (our own)
         "maxhealth-nas": {
             "cn": ("NAS", "CN"),
+            "cn+": ("NAS", "CN+"),  # CN+ (Comprehensive Plus) is a separate tier
             "gn": ("NAS", "GN"),
+            "gn+": ("NAS", "GN+"),  # GN+ (General Plus) is a separate tier
             "rn": ("NAS", "RN"),
             "srn": ("NAS", "SRN"),
             # Explicit mappings for common NAS network names
@@ -87,9 +89,17 @@ class NetworkMappingService:
             "nas general (gn)": ("NAS", "GN"),
             "nas general (gn) network": ("NAS", "GN"),
             "general": ("NAS", "GN"),  # General maps to GN for NAS
+            "general plus": ("NAS", "GN+"),  # General Plus maps to GN+ (separate tier)
+            "nas general plus": ("NAS", "GN+"),  # NAS General Plus maps to GN+
+            "nas general plus (gn+)": ("NAS", "GN+"),
+            "nas general plus (gn+) network": ("NAS", "GN+"),
             "nas comprehensive": ("NAS", "CN"),
             "nas comprehensive (cn)": ("NAS", "CN"),
             "nas comprehensive (cn) network": ("NAS", "CN"),
+            "nas comprehensive plus": ("NAS", "CN+"),  # Comprehensive Plus maps to CN+ (separate tier)
+            "comprehensive plus": ("NAS", "CN+"),  # Comprehensive Plus maps to CN+ (separate tier)
+            "nas comprehensive plus (cn+)": ("NAS", "CN+"),
+            "nas comprehensive plus (cn+) network": ("NAS", "CN+"),
             "nas restricted": ("NAS", "RN"),
             "nas restricted (rn)": ("NAS", "RN"),
             "nas restricted (rn) network": ("NAS", "RN"),
@@ -391,8 +401,10 @@ class NetworkMappingService:
         if keyword_lower in network_keywords:
             return network_keywords[keyword_lower]
         
-        # Try partial match
-        for mapping_key, tier_num in network_keywords.items():
+        # Try partial match - check longer/more specific keywords first to avoid false matches
+        # Sort by length descending so "super restricted" is checked before "restricted"
+        sorted_mappings = sorted(network_keywords.items(), key=lambda x: len(x[0]), reverse=True)
+        for mapping_key, tier_num in sorted_mappings:
             if keyword_lower in mapping_key or mapping_key in keyword_lower:
                 return tier_num
         
@@ -681,9 +693,13 @@ class NetworkMappingService:
                             tier_name_capitalized = " ".join(word.capitalize() for word in tier_name.split())
                             return ("MEDNET", tier_name_capitalized)
                 elif claim_admin_normalized == "nas":
-                    nas_tier_names = ["cn", "gn", "rn", "srn"]
+                    # Check more specific tiers first to avoid false matches
+                    # CN+ and SRN should be checked before CN and RN respectively
+                    # GN+ should be checked before GN
+                    nas_tier_names = ["cn+", "srn", "gn+", "cn", "gn", "rn"]
                     for tier_name in nas_tier_names:
                         if tier_name in local_net_normalized:
+                            # Return tier names as-is (CN+ and GN+ are separate tiers)
                             return ("NAS", tier_name.upper())
                 elif claim_admin_normalized == "neuron":
                     neuron_tier_names = ["cn", "gn+", "gn", "rn"]

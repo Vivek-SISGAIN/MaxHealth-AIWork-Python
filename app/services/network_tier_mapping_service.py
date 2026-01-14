@@ -4,7 +4,7 @@ Loads and provides access to network tier mapping from JSON configuration
 """
 import json
 import os
-from typing import Optional, Dict, List
+from typing import Optional, Dict, List, Union
 from pathlib import Path
 
 
@@ -52,16 +52,16 @@ class NetworkTierMappingService:
         claim_handler_map = self.mapping.get("claim_handler_map", {})
         return claim_handler_map.get(claim_handler.upper())
     
-    def get_tier_name(self, network_name: str, tier_number: int) -> Optional[str]:
+    def get_tier_name(self, network_name: str, tier_number: Union[int, float, str]) -> Optional[str]:
         """
         Get tier name for a network and tier number
         
         Args:
             network_name: MaxHealth network name (e.g., "MaxHealth - NAS")
-            tier_number: Tier number (1-5)
+            tier_number: Tier number (1-5, or 1.5, 2.5 for CN+, GN+)
             
         Returns:
-            Tier name (e.g., "CN", "Gold", "GN+") or None if not found
+            Tier name (e.g., "CN", "CN+", "Gold", "GN+") or None if not found
         """
         tiers_maxhealth = self.mapping.get("tiers_maxhealth", {})
         network_tiers = tiers_maxhealth.get(network_name)
@@ -69,6 +69,7 @@ class NetworkTierMappingService:
         if not network_tiers:
             return None
         
+        # Convert tier_number to string for lookup (handles both int and float)
         tier_name = network_tiers.get(str(tier_number))
         
         # Return None if tier is "-" (not applicable)
@@ -77,26 +78,34 @@ class NetworkTierMappingService:
         
         return tier_name
     
-    def get_tier_from_keyword(self, keyword: str) -> Optional[int]:
+    def get_tier_from_keyword(self, keyword: str) -> Optional[Union[int, float]]:
         """
-        Get tier number (1-5) from a keyword
+        Get tier number (1-5, or 1.5, 2.5 for CN+, GN+) from a keyword
         
         Args:
-            keyword: Keyword to match (e.g., "premium", "gn+", "basic")
+            keyword: Keyword to match (e.g., "premium", "gn+", "comprehensive plus", "basic")
             
         Returns:
-            Tier number (1-5) or None if not found
+            Tier number (1-5, or 1.5, 2.5) or None if not found
         """
         network_keywords = self.mapping.get("network_keywords_to_tier", {})
         keyword_lower = keyword.lower().strip()
         
         # Try exact match first
         if keyword_lower in network_keywords:
-            return network_keywords[keyword_lower]
+            tier_num = network_keywords[keyword_lower]
+            # Convert to float if it's a decimal (1.5, 2.5), otherwise return as int
+            if isinstance(tier_num, (int, float)):
+                return float(tier_num) if tier_num % 1 != 0 else int(tier_num)
+            return tier_num
         
-        # Try partial match (keyword contains or is contained in mapping key)
-        for mapping_key, tier_num in network_keywords.items():
+        # Try partial match - check longer/more specific keywords first
+        sorted_mappings = sorted(network_keywords.items(), key=lambda x: len(x[0]), reverse=True)
+        for mapping_key, tier_num in sorted_mappings:
             if keyword_lower in mapping_key or mapping_key in keyword_lower:
+                # Convert to float if it's a decimal (1.5, 2.5), otherwise return as int
+                if isinstance(tier_num, (int, float)):
+                    return float(tier_num) if tier_num % 1 != 0 else int(tier_num)
                 return tier_num
         
         return None
@@ -190,16 +199,16 @@ class NetworkTierMappingService:
         
         return tier_names
     
-    def get_tier_number_for_network(self, network_name: str, tier_name: str) -> Optional[int]:
+    def get_tier_number_for_network(self, network_name: str, tier_name: str) -> Optional[Union[int, float]]:
         """
         Get tier number for a given network and tier name.
         
         Args:
             network_name: MaxHealth network name (e.g., "MaxHealth - NAS")
-            tier_name: Tier name (e.g., "CN", "Gold")
+            tier_name: Tier name (e.g., "CN", "CN+", "Gold", "GN+")
         
         Returns:
-            Tier number (1-5) or None if no match found
+            Tier number (1-5, or 1.5, 2.5 for CN+, GN+) or None if no match found
         """
         if not network_name or not tier_name:
             return None
@@ -219,7 +228,9 @@ class NetworkTierMappingService:
             mapped_name_lower = mapped_name.lower().strip()
             if tier_name_lower == mapped_name_lower or tier_name_lower in mapped_name_lower or mapped_name_lower in tier_name_lower:
                 try:
-                    return int(tier_num)
+                    # Handle both int and float tier numbers (1, 1.5, 2, 2.5, etc.)
+                    tier_num_float = float(tier_num)
+                    return int(tier_num_float) if tier_num_float % 1 == 0 else tier_num_float
                 except ValueError:
                     continue
         

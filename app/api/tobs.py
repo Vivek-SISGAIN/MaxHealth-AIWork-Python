@@ -1726,13 +1726,29 @@ def _filter_external_api_items(
                 # PRIORITY 2: Enhanced keyword matching (more precise than substring)
                 # For NAS network tiers:
                 tier_keywords = {
-                    "cn": ["comprehensive", "platinum"],
-                    "gn": ["general", "gold"],
+                    "cn": ["comprehensive", "platinum"],  # CN does NOT include "comprehensive plus" (that's CN+)
+                    "cn+": ["comprehensive plus"],  # CN+ (Comprehensive Plus) is a separate tier
+                    "gn": ["general", "gold"],  # GN does NOT include "general plus" (that's GN+)
+                    "gn+": ["general plus"],  # GN+ (General Plus) is a separate tier
                     "rn": ["restricted", "bronze"],  # Note: "restricted" but NOT "super restricted"
                     "srn": ["super restricted", "chrome"]
                 }
                 
                 tier_key = tier_name_lower.replace("+", "").strip()
+                # Check for CN+ and GN+ first (more specific) before CN and GN
+                if tier_name_lower == "cn+" or tier_name_lower == "gn+":
+                    # CN+ or GN+ - check for "plus" keywords first
+                    if tier_name_lower == "cn+":
+                        if "comprehensive plus" in network_name_lower:
+                            matches_network = True
+                            print(f"DEBUG: Plan {item.get('id', 'N/A')} matched tier '{tier_name}' in networkName '{network_name}' (keyword match: comprehensive plus)")
+                            break
+                    elif tier_name_lower == "gn+":
+                        if "general plus" in network_name_lower:
+                            matches_network = True
+                            print(f"DEBUG: Plan {item.get('id', 'N/A')} matched tier '{tier_name}' in networkName '{network_name}' (keyword match: general plus)")
+                            break
+                
                 if tier_key in tier_keywords:
                     keywords = tier_keywords[tier_key]
                     # For RN, make sure it's NOT "super restricted" (which is SRN)
@@ -1746,6 +1762,28 @@ def _filter_external_api_items(
                         if "bronze" in network_name_lower:
                             matches_network = True
                             print(f"DEBUG: Plan {item.get('id', 'N/A')} matched tier '{tier_name}' in networkName '{network_name}' (keyword match: bronze)")
+                            break
+                    elif tier_key == "cn":
+                        # For CN, check for "comprehensive" but NOT "comprehensive plus" (which is CN+)
+                        if "comprehensive" in network_name_lower and "comprehensive plus" not in network_name_lower:
+                            matches_network = True
+                            print(f"DEBUG: Plan {item.get('id', 'N/A')} matched tier '{tier_name}' in networkName '{network_name}' (keyword match: comprehensive but not comprehensive plus)")
+                            break
+                        # Also check for other CN keywords
+                        if any(keyword in network_name_lower for keyword in ["platinum"]):
+                            matches_network = True
+                            print(f"DEBUG: Plan {item.get('id', 'N/A')} matched tier '{tier_name}' in networkName '{network_name}' (keyword match: {keywords})")
+                            break
+                    elif tier_key == "gn":
+                        # For GN, check for "general" but NOT "general plus" (which is GN+)
+                        if "general" in network_name_lower and "general plus" not in network_name_lower:
+                            matches_network = True
+                            print(f"DEBUG: Plan {item.get('id', 'N/A')} matched tier '{tier_name}' in networkName '{network_name}' (keyword match: general but not general plus)")
+                            break
+                        # Also check for other GN keywords
+                        if any(keyword in network_name_lower for keyword in ["gold"]):
+                            matches_network = True
+                            print(f"DEBUG: Plan {item.get('id', 'N/A')} matched tier '{tier_name}' in networkName '{network_name}' (keyword match: {keywords})")
                             break
                     else:
                         # For other tiers, use normal keyword matching

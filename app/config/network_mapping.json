@@ -8,7 +8,9 @@
     "tiers_maxhealth": {
       "MaxHealth - NAS": {
         "1": "CN",
+        "1.5": "CN+",
         "2": "GN",
+        "2.5": "GN+",
         "3": "-",
         "4": "RN",
         "5": "SRN"
@@ -43,7 +45,9 @@
       "diamond": 1,
       "comprehensive": 1,
       "comprehensive+": 1,
-      "comprehensive plus": 1,
+      
+      "cn+": 1.5,
+      "comprehensive plus": 1.5,
       "comprehensive 2": 1,
       "comprehensive 3": 1,
       "comprehensive 2 & 3": 1,
@@ -63,7 +67,6 @@
       "hn exclusive": 1,
       "hn premier": 1,
   
-      "gn+": 2,
       "gn": 2,
       "edge": 2,
       "n2": 2,
@@ -72,11 +75,13 @@
       "amber": 2,
       "amber+": 2,
       "general": 2,
-      "general plus": 2,
       "nas general": 2,
       "neuron general": 2,
-      "neuron general plus": 2,
       "smartcare 2": 2,
+      
+      "gn+": 2.5,
+      "general plus": 2.5,
+      "neuron general plus": 2.5,
   
       "standard": 3,
       "signature": 3,
@@ -93,13 +98,15 @@
       "essential": 4,
       "restricted": 4,
       "green": 4,
-  
+
       "advance": 5,
       "primary": 5,
       "rn3": 5,
       "n4": 5,
       "pearl": 5,
-      "emerald": 5
+      "emerald": 5,
+      "super restricted": 5,
+      "nas super restricted": 5
     }
   }
   

@@ -77,11 +77,11 @@ class DocumentVerificationService:
             
             if has_direct_creds or has_secrets_manager:
                 self.textract_parser = TextractParser()
-                if self.textract_parser.client:
-                    print("DEBUG: AWS Textract initialized successfully for image-based PDF support")
-                else:
-                    print("DEBUG: AWS Textract parser created but client not initialized. Check AWS credentials.")
-                    self.textract_parser = None
+                # if self.textract_parser.client:
+                #     print("DEBUG: AWS Textract initialized successfully for image-based PDF support")
+                # else:
+                #     print("DEBUG: AWS Textract parser created but client not initialized. Check AWS credentials.")
+                #     self.textract_parser = None
             else:
                 print("DEBUG: AWS Textract not initialized - no AWS credentials found in environment")
                 self.textract_parser = None
