@@ -113,13 +113,41 @@ class TOBBenefitExtractionService:
             
             combined_text = "\n\n".join(full_text)
             
-            # If we got substantial text, return it (text-based PDF)
-            if combined_text.strip() and len(combined_text.strip()) > 100:
-                print(f"DEBUG: Successfully extracted {len(combined_text)} characters from text-based PDF")
+            # Check if we got substantial and meaningful text (text-based PDF)
+            text_length = len(combined_text.strip())
+            
+            # Improved detection: Check for meaningful content, not just character count
+            # Look for common TOB keywords to determine if text is meaningful
+            meaningful_keywords = [
+                "annual limit", "indemnity limit", "network", "coverage", "deductible",
+                "co-payment", "pharmacy", "pharmaceuticals", "hospital", "maternity",
+                "dental", "optical", "physiotherapy", "benefit", "table of benefits",
+                "consultation", "outpatient", "inpatient", "covered", "aed"
+            ]
+            
+            text_lower = combined_text.lower()
+            keyword_matches = sum(1 for keyword in meaningful_keywords if keyword in text_lower)
+            
+            # Additional check: Count words to see if text is mostly meaningful
+            words = combined_text.split()
+            word_count = len(words)
+            
+            # Consider it text-based if:
+            # 1. We have substantial text (> 500 chars) AND meaningful keywords found (at least 3), OR
+            # 2. We have very substantial text (> 5000 chars) AND at least 5 keywords AND reasonable word count (> 100 words)
+            # This prevents treating image PDFs with just metadata/headers as text-based
+            is_text_based = (text_length > 500 and keyword_matches >= 3) or (text_length > 5000 and keyword_matches >= 5 and word_count > 100)
+            
+            # If we have text but it doesn't meet quality criteria, it's likely image-based
+            if text_length > 100 and not is_text_based:
+                print(f"DEBUG: Extracted {text_length} chars ({word_count} words) but only {keyword_matches} meaningful keywords. Text quality insufficient - treating as image-based PDF.")
+            
+            if is_text_based:
+                print(f"DEBUG: Successfully extracted {text_length} characters from text-based PDF (found {keyword_matches} meaningful keywords)")
                 return combined_text
             
-            # If no text or very little text, PDF is likely image-based
-            print(f"DEBUG: No text extracted from PDF (extracted {len(combined_text)} chars). PDF appears to be image-based. Using AWS Textract OCR...")
+            # If no meaningful text, PDF is likely image-based - use OCR
+            print(f"DEBUG: Extracted {text_length} characters but only {keyword_matches} meaningful keywords found. PDF appears to be image-based. Using AWS Textract OCR...")
             
         except Exception as e:
             print(f"DEBUG: PyMuPDF text extraction failed: {str(e)}. PDF may be image-based. Trying AWS Textract OCR...")
@@ -817,6 +845,32 @@ This document contains multiple benefit classes (Class A, Class B, Class C, etc.
 - If the {class_label} section is not clearly marked but you can identify class-specific benefits in tables or text, extract ONLY those benefits that correspond to {class_label}
 """
         
+        # Add category-specific instructions for TOBs with Category 1/Category 2 columns (non-CIGNA, non-ADNIC)
+        category_note = ""
+        if category and not is_cigna_sc and not is_adnic:
+            category_upper = category.upper().strip()
+            # Map category to Category number: A -> Category 1, B -> Category 2, C -> Category 3
+            category_mapping = {"A": "Category 1", "B": "Category 2", "C": "Category 3"}
+            category_label = category_mapping.get(category_upper, f"Category {category_upper}")
+            
+            category_note = f"""
+
+CRITICAL - CATEGORY-SPECIFIC EXTRACTION:
+This document contains multiple benefit categories in table format (Category 1, Category 2, etc.). You MUST extract benefits ONLY from the {category_label} column.
+- Look for tables with columns labeled "Category 1", "Category 2", "Category 3", etc.
+- Extract ALL benefit values from the {category_label} column ONLY
+- DO NOT extract values from other Category columns - only extract from {category_label}
+- CRITICAL TABLE EXTRACTION: When you see a table with benefit names in the left column and "Category 1" and "Category 2" (or more) columns:
+  * Find the benefit name in the left column
+  * Look across the row to find the value in the {category_label} column
+  * Extract ONLY that value from {category_label} column
+  * Example: If table shows "Indemnity Limit" in left column, "250,000" under "Category 1", and "250,000" under "Category 2", and you need Category B:
+    → Extract "250,000" from the "Category 2" column (NOT from Category 1)
+- If a benefit appears in multiple tables, extract from the {category_label} column in each table
+- The Annual Limit, Area of Coverage, and all other benefits must be specific to {category_label} only
+- If you see the same benefit with different values in different Category columns, use ONLY the value from {category_label}
+"""
+        
         # Add BUPA-specific instructions
         bupa_note = ""
         if insurer_upper == "BUPA":
@@ -837,7 +891,7 @@ This is a BUPA TOB document. For BUPA TOBs, there are SPECIAL EXTRACTION RULES:
 """
         
         prompt = f"""You are an expert at extracting structured benefit information from health insurance Terms of Business (TOB) documents.
-{cigna_sc_note}{adnic_note}{bupa_note}
+{cigna_sc_note}{adnic_note}{category_note}{bupa_note}
 CRITICAL EXTRACTION PRINCIPLES:
 1. EXHAUSTIVE SEARCH: Search the ENTIRE document thoroughly. Do not miss any benefits that exist.
 2. EXTRACT EXACT VALUES: When extracting benefits, include the EXACT values, amounts, percentages, limits, and conditions mentioned. Do NOT just say "Covered" - extract the specific details like "AED 2,500,000", "10% Co-pay", "15 sessions per year", "Up to AED 10,000", etc.
@@ -845,7 +899,9 @@ CRITICAL EXTRACTION PRINCIPLES:
    - CRITICAL: Values in tables may be HIGHLIGHTED, in BOLD, or in colored backgrounds - STILL EXTRACT THEM
    - CRITICAL: If you see a benefit name in one column and an amount/value in the adjacent column, extract that amount/value
    - CRITICAL: Table values are just as valid as paragraph text - extract amounts from tables even if they're highlighted or formatted differently
+   - CRITICAL FOR CATEGORY-SPECIFIC TOBs: If the table has "Category 1", "Category 2", "Category 3" columns, extract values ONLY from the specified category column (Category A → Category 1 column, Category B → Category 2 column, Category C → Category 3 column)
    - Example: If table shows "Prescribed lenses" in left column and "AED 1,000 per Year of Insurance" in right column → Extract "AED 1,000 per Year of Insurance"
+   - Example: If table shows "Indemnity Limit" in left column, "250,000" under "Category 1", and "250,000" under "Category 2", and category is B → Extract "250,000" from "Category 2" column
 4. SYNONYM AWARENESS: Look for synonyms, variations, alternative names, and related terms. Benefits may be phrased differently.
 5. CONTEXT UNDERSTANDING: Understand context - a benefit might be mentioned in different sections (summary, detailed benefits, exclusions, etc.)
 6. MULTIPLE MENTIONS: If a benefit appears multiple times, extract the most comprehensive information with all details.
@@ -860,9 +916,11 @@ Extract these benefit pointers:
 DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
 
 1. ANNUAL LIMIT:
-   - Look for: "Annual Limit", "Annual Maximum", "Sum Insured", "Coverage Limit", "Policy Limit", "Yearly Limit", "Per Annum Limit", "Annual Coverage", "Maximum Benefit", "Total Sum Insured", "Aggregate Limit", "Annual Aggregate Limit", "Per Policy Year", "PPPY", "Per Person Per Year"
+   - Look for: "Annual Limit", "Annual Maximum", "Sum Insured", "Coverage Limit", "Policy Limit", "Yearly Limit", "Per Annum Limit", "Annual Coverage", "Maximum Benefit", "Total Sum Insured", "Aggregate Limit", "Annual Aggregate Limit", "Per Policy Year", "PPPY", "Per Person Per Year", "Indemnity Limit"
+   - CRITICAL: "Indemnity Limit" is a common term for Annual Limit in many TOBs - extract this value if found
+   - CRITICAL FOR CATEGORY-SPECIFIC TOBs: If you see a table with "Indemnity Limit" in the left column and values under "Category 1", "Category 2", etc., extract the value from the CORRECT category column (Category A → Category 1, Category B → Category 2, Category C → Category 3)
    - Check: Overall limits, maximum coverage amounts, total benefits per year
-   - Extract: The EXACT amount with currency (e.g., "AED 2,500,000", "AED 500,000/-")
+   - Extract: The EXACT amount with currency (e.g., "AED 2,500,000", "AED 500,000/-", "AED 250,000"). If you see "Indemnity Limit 250,000", extract as "AED 250,000". If you see "Indemnity Limit" in a table with Category columns, extract from the specified category column.
 
 2. NETWORK:
    - Look for: "Network", "Provider Network", "Panel", "Network Hospitals", "Network Providers", "Preferred Providers", "Panel Hospitals", "Network Name", "Insurance Network", "Medical Providers Network"
@@ -876,20 +934,24 @@ DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
    - Extract: The specific tier/level name within the network (e.g., "N1" for DubaiCare, "CN" for NAS, "Gold" for Mednet)
 
 3. AREA OF COVERAGE:
-   - Look for: "Area of Coverage", "Geographical Coverage", "Coverage Area", "Service Area", "Territory", "Region", "Coverage Territory", "Geographic Scope", "Coverage Location", "Geographical Limit"
+   - Look for: "Area of Coverage", "Geographical Coverage", "Coverage Area", "Service Area", "Territory", "Region", "Coverage Territory", "Geographic Scope", "Coverage Location", "Geographical Limit", "Basic Territory", "Extended Territory"
+   - CRITICAL: Look for "Basic Territory for Elective & Emergency treatment" or "Basic Territory" - this is the PRIMARY coverage area
+   - CRITICAL FOR CATEGORY-SPECIFIC TOBs: If you see a table with "Basic Territory for Elective & Emergency treatment" in the left column and values under "Category 1", "Category 2", etc., extract the value from the CORRECT category column (Category A → Category 1, Category B → Category 2, Category C → Category 3)
    - Check: UAE, Dubai, Abu Dhabi, GCC, Worldwide, Regional, International, etc.
-   - Extract: The EXACT geographical coverage mentioned (e.g., "Worldwide Excluding USA & Canada", "UAE", "Worldwide")
+   - Extract: The EXACT geographical coverage mentioned (e.g., "UAE + India", "UAE, Arab Countries & Southeast Asia (Excluding Singapore & Hong Kong)", "Worldwide Excluding USA & Canada", "UAE", "Worldwide")
+   - IMPORTANT: Extract the ACTUAL territory mentioned in "Basic Territory" or similar sections. DO NOT infer "Worldwide" if the document says "UAE + India" or similar specific territories. If the table has Category columns, extract from the specified category column.
    - Note: If different coverage for different services (e.g., "Elective: Worldwide Excluding USA & Canada, Emergency: Worldwide"), extract both
 
 4. DEDUCTIBLE / EXCESS ON CONSULTATION:
    - CRITICAL FOR CIGNA TOBs: If this is a CIGNA document, FIRST look for a "Network Co-insurance" section. In this section, find which network plan is selected (Cigna Open 1, Cigna Open 2, or Cigna Open 3) and extract the co-insurance value for that specific network (e.g., "Cigna Open 1 - NIL" → extract "NIL", or "Cigna Open 1: 10% co-insurance" → extract "10% co-insurance"). This network co-insurance value should be used for Deductible/Excess on Consultation, Co-Payment on Out Patient, and Co-Payment on Pharmacy. ONLY if no Network Co-insurance section exists, then proceed with the extraction methods below.
-   - CRITICAL EXTRACTION PRIORITY: This pointer shows DEDUCTIBLE/EXCESS AMOUNT (e.g., "AED 50"), NOT coverage percentage. If you find "Physician Consultation" or similar consultation-related sections, FIRST look for deductible/excess amounts (e.g., "Deductible AED 50", "AED 50 deductible", "Excess AED 50"). ONLY if NO deductible/excess amount is found, then extract coverage percentage as fallback.
+   - CRITICAL EXTRACTION PRIORITY: This pointer shows DEDUCTIBLE/EXCESS/CO-INSURANCE details (e.g., "AED 50", "20% up to AED 50", "20% co-insurance up to AED 50"), NOT coverage percentage. If you find "Consultation" or "Physician Consultation" sections, look for deductible/excess/co-insurance amounts in the "Co-Insurance/Deductible" section or consultation section.
    - PRIMARY EXTRACTION METHOD (for special TOB formats - USE THIS FIRST):
-     * STEP 1: Search for "Physician Consultation" or similar consultation-related sections (e.g., "Consultation", "Physician Consultation", "Doctor Consultation", "Consultation Services")
-     * STEP 2: When you find "Physician Consultation", look in the SAME ROW or SAME SECTION for deductible/excess amounts FIRST:
-       - Look for patterns like: "Deductible AED 50", "AED 50 deductible", "Deductible of AED 50", "Excess AED 50", "AED 50 excess"
+     * STEP 1: Search for "Co-Insurance/Deductible" section or "Consultation Deductible/Coinsurance" or similar consultation-related sections (e.g., "Consultation", "Physician Consultation", "Doctor Consultation", "Consultation Services")
+     * STEP 2: When you find consultation-related information, look for deductible/excess/co-insurance details:
+       - Look for patterns like: "Consultation Deductible/Coinsurance 20% up to AED 50", "Deductible AED 50", "AED 50 deductible", "Deductible of AED 50", "Excess AED 50", "AED 50 excess", "20% up to AED 50", "20% co-insurance up to AED 50"
+       - Check in "Co-Insurance/Deductible" section under "Outpatient" subsection
        - Check in the same line, below the title, or in adjacent columns
-       - CRITICAL: Extract the DEDUCTIBLE/EXCESS AMOUNT with currency (e.g., "AED 50", "AED 100")
+       - CRITICAL: Extract the DEDUCTIBLE/EXCESS/CO-INSURANCE details (e.g., "AED 50", "20% up to AED 50", "20% co-insurance up to AED 50")
      * STEP 3: ONLY if NO deductible/excess amount is found, then look for coverage percentages as fallback:
        - In the same line: "Physician Consultation ... 100% covered"
        - In a separate column (right-aligned): "Physician Consultation" | "100% covered" (common in tables)
@@ -901,25 +963,26 @@ DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
        - FIRST PRIORITY: Deductible/excess amounts: "Deductible AED 50", "AED 50 deductible", "Deductible of AED 50", "Excess AED 50"
        - SECOND PRIORITY (fallback): Coverage percentages: "100% covered", "Within Abu Dhabi Emirate - 100% covered", "Outside Abu Dhabi Emirate - 80% covered", "Within Abu Dhabi - 100% covered, Outside Abu Dhabi - 80% covered"
      * STEP 5: Extract in priority order:
-       - If deductible/excess amount is found, EXTRACT THE DEDUCTIBLE/EXCESS AMOUNT (e.g., "AED 50", "AED 100")
-       - If NO deductible/excess amount is found, extract coverage percentage (e.g., "100% covered" or "Within Abu Dhabi - 100% covered, Outside Abu Dhabi - 80% covered")
+       - If deductible/excess/co-insurance details are found (e.g., "20% up to AED 50", "AED 50", "20% co-insurance up to AED 50"), EXTRACT THE COMPLETE DETAILS (e.g., "20% up to AED 50", "AED 50")
+       - If NO deductible/excess/co-insurance details are found, extract coverage percentage as fallback (e.g., "100% covered" or "Within Abu Dhabi - 100% covered, Outside Abu Dhabi - 80% covered")
      * CRITICAL RULES:
-       - PRIORITY: Deductible/excess amount takes precedence over coverage percentage
-       - If you see BOTH deductible text (e.g., "Deductible AED 50") AND coverage percentage (e.g., "100% covered") in the same section, EXTRACT THE DEDUCTIBLE AMOUNT (e.g., "AED 50")
-       - Extract deductible amounts with currency (e.g., "AED 50", "AED 100", "AED 50 deductible" → "AED 50")
+       - PRIORITY: Deductible/excess/co-insurance details take precedence over coverage percentage
+       - If you see "Consultation Deductible/Coinsurance 20% up to AED 50", extract "20% up to AED 50" (NOT "NIL" or coverage percentage)
+       - If you see BOTH deductible/co-insurance text (e.g., "20% up to AED 50") AND coverage percentage (e.g., "100% covered") in the same section, EXTRACT THE DEDUCTIBLE/CO-INSURANCE DETAILS (e.g., "20% up to AED 50")
+       - Extract complete deductible/co-insurance details (e.g., "20% up to AED 50", "AED 50", "20% co-insurance up to AED 50")
        - DO NOT extract descriptive text (e.g., "Deductible not applicable for follow up within 7 days")
-       - The coverage percentage (e.g., "100% covered") is the REAL VALUE for this pointer, not the deductible
-       - Even if deductible text appears first or is more prominent, the coverage percentage takes priority
+       - DO NOT return "NIL" if deductible/co-insurance details are found - extract the actual details
      * EXAMPLE: If you see:
        "Physician Consultation
         Deductible of AED 50 (Deductible not applicable for follow up within 7 days)
         100% covered"
        Extract: "100% covered" (NOT "Deductible of AED 50 (Deductible not applicable for follow up within 7 days)")
      * If multiple locations are mentioned, extract all of them in the format shown above
-   - FALLBACK METHOD (only if NO coverage percentage is found anywhere near "Physician Consultation"):
-     * Search for sections with titles like "Out-patient treatment", "Outpatient treatment", "Out Patient Treatment", "Out-Patient Treatment", "Outpatient services", "Out-patient services"
+   - FALLBACK METHOD (only if NO deductible/co-insurance details are found in the primary method):
+     * Search for sections with titles like "Co-Insurance/Deductible", "Co-insurance/Deductible", "Deductible/Coinsurance", "Out-patient treatment", "Outpatient treatment", "Out Patient Treatment", "Out-Patient Treatment", "Outpatient services", "Out-patient services"
+     * Within the "Co-Insurance/Deductible" section, look for "Consultation Deductible/Coinsurance" or "Consultation" row and extract the value (e.g., "20% up to AED 50")
      * Within the Out-patient treatment section, look specifically for "Consultants' fees for consultations" (or similar phrases like "Consultant fees", "Consultation fees", "Consultants fees", "Consultant's fees", "Consultation charges")
-     * Extract ONLY the deductible/excess/co-insurance value associated with Consultants' fees for consultations (e.g., "10% Coinsurance up to a maximum ceiling of AED 50", "20% co-insurance up to AED 50", "AED 50 deductible", "80% paid (20% co-insurance up to AED 50)")
+     * Extract ONLY the deductible/excess/co-insurance value associated with Consultants' fees for consultations (e.g., "10% Coinsurance up to a maximum ceiling of AED 50", "20% co-insurance up to AED 50", "20% up to AED 50", "AED 50 deductible", "80% paid (20% co-insurance up to AED 50)")
      * DO NOT extract the section title or descriptive explanation text
      * BUPA-SPECIFIC NOTE: In BUPA TOBs, you may see in table format:
        - "Consultants' fees for consultations" in one column and "Paid in full" in the adjacent column → Extract as "Paid in full" or "Nil" (no co-insurance)
@@ -927,15 +990,16 @@ DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
        - If BOTH "Paid in full" AND "80% paid" appear in the same row (e.g., "Paid in full" and "80% paid (20% co-insurance up to AED 50)"), check which one applies to "Consultants' fees for consultations" specifically
        - CRITICAL FOR BUPA: This pointer shows CO-INSURANCE DETAILS (e.g., "20% co-insurance up to AED 50"), NOT coverage percentage. Extract the co-insurance details from the parentheses or from the co-insurance text.
        - CRITICAL TABLE EXTRACTION: Look for "Consultants' fees for consultations" in the left column and check the adjacent column (usually labeled "Premier", "Coverage", or similar) for the value. Extract the CO-INSURANCE DETAILS from that column (e.g., if it says "80% paid (20% co-insurance up to AED 50)", extract "20% co-insurance up to AED 50")
-   - Extract: For BUPA TOBs, extract CO-INSURANCE DETAILS (e.g., "20% co-insurance up to AED 50", "10% co-insurance", "Nil" or "Paid in full" if no co-insurance). For non-BUPA TOBs, if coverage percentages are found for Physician Consultation, extract those EXACTLY as shown (e.g., "100% covered" or "Within Abu Dhabi - 100% covered, Outside Abu Dhabi - 80% covered"). Otherwise, if you see "X% paid" patterns, extract "X% covered". If you see "Paid in full", extract "100% covered".
+   - Extract: For BUPA TOBs, extract CO-INSURANCE DETAILS (e.g., "20% co-insurance up to AED 50", "10% co-insurance", "Nil" or "Paid in full" if no co-insurance). For non-BUPA TOBs, extract DEDUCTIBLE/CO-INSURANCE DETAILS (e.g., "20% up to AED 50", "AED 50", "20% co-insurance up to AED 50") from "Co-Insurance/Deductible" section or consultation sections. If you see "Consultation Deductible/Coinsurance 20% up to AED 50", extract "20% up to AED 50". If NO deductible/co-insurance details are found, then extract coverage percentages as fallback (e.g., "100% covered" or "Within Abu Dhabi - 100% covered, Outside Abu Dhabi - 80% covered"). DO NOT return "NIL" if deductible/co-insurance details exist in the document.
 
 5. CO-PAYMENT ON OUT PATIENT:
    - CRITICAL FOR CIGNA TOBs: If this is a CIGNA document, FIRST look for a "Network Co-insurance" section. In this section, find which network plan is selected (Cigna Open 1, Cigna Open 2, or Cigna Open 3) and extract the co-insurance value for that specific network (e.g., "Cigna Open 1 - NIL" → extract "NIL", or "Cigna Open 1: 10% co-insurance" → extract "10% co-insurance"). This network co-insurance value should be used for Deductible/Excess on Consultation, Co-Payment on Out Patient, and Co-Payment on Pharmacy. ONLY if no Network Co-insurance section exists, then proceed with the extraction methods below.
-   - CRITICAL EXTRACTION PRIORITY: This is an EXCEPTIONAL pointer - you must extract the COVERAGE PERCENTAGE (e.g., "100% covered", "90% covered") from the Diagnostics/Laboratory/Pathology section, NOT the general out-patient co-insurance text. DO NOT use the general out-patient co-insurance rule (e.g., "80% paid (20% co-insurance)") - this applies only to consultations, NOT to diagnostics/laboratory tests.
-   - ABSOLUTE RULE: This pointer is for DIAGNOSTICS/LABORATORY TESTS ONLY. It is NOT for consultations. Even if you see "80% paid (20% co-insurance)" in a general "Out-patient" section or near "Consultants' fees", DO NOT use that value. You MUST find the specific "Pathology, X-rays and diagnostic tests" section and extract its coverage.
+   - CRITICAL EXTRACTION PRIORITY: This is an EXCEPTIONAL pointer - you must extract the COVERAGE PERCENTAGE (e.g., "100% covered", "90% covered") from the Diagnostics/Laboratory/Pathology/Diagnostic Investigations section, NOT the general out-patient co-insurance text. DO NOT use the general out-patient co-insurance rule (e.g., "80% paid (20% co-insurance)") - this applies only to consultations, NOT to diagnostics/laboratory tests.
+   - ABSOLUTE RULE: This pointer is for DIAGNOSTICS/LABORATORY TESTS ONLY. It is NOT for consultations. Even if you see "80% paid (20% co-insurance)" in a general "Out-patient" section or near "Consultants' fees", DO NOT use that value. You MUST find the specific "Pathology, X-rays and diagnostic tests" or "Diagnostic Investigations & Procedures" section and extract its coverage.
+   - IMPORTANT: Also check "Outpatient Benefits" tables - look for "Diagnostic Investigations & Procedures" or "Diagnostic Investigations and Procedures" in the table and extract its coverage status (e.g., "Covered" → "100% covered").
    - PRIMARY EXTRACTION METHOD (USE THIS FIRST - HIGHEST PRIORITY):
-     * STEP 1: Search EXCLUSIVELY for sections mentioning "Pathology, X-rays and diagnostic tests", "Pathology, X-rays, diagnostic tests", "Diagnostics", "Laboratory", "X-Ray", "MRI", "CT-Scan", "Ultra Sound", "Laboratory tests", "Diagnostic tests", "Specialized investigation", "Scan", "Endoscopies", or similar test/lab-related terms. IGNORE any "Consultation" or "Consultants' fees" sections - those are for a DIFFERENT pointer.
-     * STEP 2: When you find "Pathology, X-rays and diagnostic tests" or "Diagnostics" or "Laboratory", look in the SAME TABLE ROW or SAME COLUMN for the COVERAGE PERCENTAGE or coverage status. The coverage might appear as:
+     * STEP 1: Search EXCLUSIVELY for sections mentioning "Pathology, X-rays and diagnostic tests", "Pathology, X-rays, diagnostic tests", "Diagnostic Investigations & Procedures", "Diagnostic Investigations and Procedures", "Diagnostic Investigations", "Diagnostics", "Laboratory", "X-Ray", "MRI", "CT-Scan", "Ultra Sound", "Laboratory tests", "Diagnostic tests", "Specialized investigation", "Scan", "Endoscopies", or similar test/lab-related terms. IGNORE any "Consultation" or "Consultants' fees" sections - those are for a DIFFERENT pointer.
+     * STEP 2: When you find "Pathology, X-rays and diagnostic tests", "Diagnostic Investigations & Procedures", "Diagnostics", or "Laboratory", look in the SAME TABLE ROW or SAME COLUMN for the COVERAGE PERCENTAGE or coverage status. The coverage might appear as:
        - "Paid in full" → Extract as "100% covered" (this is the CORRECT value for BUPA and similar formats)
        - "100% covered"
        - "90% covered"
@@ -959,11 +1023,12 @@ DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
        - "Pathology, X-rays and diagnostic tests Paid in full" ← Extract "100% covered" from THIS section for Out Patient pointer. This is the CORRECT value.
        - DO NOT confuse these two sections. They are SEPARATE and have DIFFERENT coverage values. If you extract consultation co-insurance for Out Patient, you have made an ERROR.
    - FALLBACK METHOD (only if no coverage percentage is found in Diagnostics/Laboratory/Pathology section):
-     * Search for sections with titles like "Pathology, X-rays, diagnostic tests and therapies", "Pathology, X-rays and diagnostic tests", "Pathology, X-rays, diagnostic tests", or any section that mentions pathology, X-rays, radiology, or diagnostic tests together
-     * In the Pathology/X-rays/diagnostic tests section, look for coverage percentages (e.g., "100% covered", "90% covered") or coverage status (e.g., "Paid in full" → "100% covered", "Covered" → "100% covered")
+     * Search for sections with titles like "Pathology, X-rays, diagnostic tests and therapies", "Pathology, X-rays and diagnostic tests", "Pathology, X-rays, diagnostic tests", "Diagnostic Investigations & Procedures", "Diagnostic Investigations and Procedures", or any section that mentions pathology, X-rays, radiology, diagnostic investigations, or diagnostic tests together
+     * In the Pathology/X-rays/diagnostic tests/diagnostic investigations section, look for coverage percentages (e.g., "100% covered", "90% covered") or coverage status (e.g., "Paid in full" → "100% covered", "Covered" → "100% covered")
+     * CRITICAL: If you see "Diagnostic Investigations & Procedures" or "Diagnostic Investigations and Procedures" marked as "Covered" in a table, extract as "100% covered"
      * DO NOT extract the section title or the descriptive explanation text
      * Extract the coverage percentage as it appears (e.g., "100% covered", "90% covered")
-   - Extract: Extract the COVERAGE PERCENTAGE from the Pathology/Diagnostics/Laboratory section (e.g., "100% covered", "90% covered", "80% covered"). If "Paid in full" or "Covered" is mentioned without percentage, extract as "100% covered". DO NOT use the general out-patient co-insurance rule - that applies to consultations, not diagnostics. DO NOT extract from "Consultants' fees" or "Consultation" sections - those are for a different pointer.
+   - Extract: Extract the COVERAGE PERCENTAGE from the Pathology/Diagnostics/Laboratory/Diagnostic Investigations section (e.g., "100% covered", "90% covered", "80% covered"). If "Paid in full" or "Covered" is mentioned without percentage, extract as "100% covered". CRITICAL: If you find "Diagnostic Investigations & Procedures" or "Diagnostic Investigations" marked as "Covered" in a benefits table, extract as "100% covered". DO NOT return null or "NIL" if "Covered" is found. DO NOT use the general out-patient co-insurance rule - that applies to consultations, not diagnostics. DO NOT extract from "Consultants' fees" or "Consultation" sections - those are for a different pointer.
 
 6. CO-PAYMENT ON PHARMACY:
    - CRITICAL FOR CIGNA TOBs: If this is a CIGNA document, FIRST look for a "Network Co-insurance" section. In this section, find which network plan is selected (Cigna Open 1, Cigna Open 2, or Cigna Open 3) and extract the co-insurance value for that specific network (e.g., "Cigna Open 1 - NIL" → extract "NIL", or "Cigna Open 1: 10% co-insurance" → extract "10% co-insurance"). This network co-insurance value should be used for Deductible/Excess on Consultation, Co-Payment on Out Patient, and Co-Payment on Pharmacy. ONLY if no Network Co-insurance section exists, then proceed with the extraction methods below.
@@ -1060,19 +1125,21 @@ DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
    - Check: All charges covered during hospitalization, surgery, procedures
 
 10. HEALTH CHECK:
-    - Look for: "Health Check", "Health Screening", "Preventive Care", "Preventive Services", "Wellness Check", "Annual Checkup", "Routine Checkup", "Preventive Health", "Health Screening", "Preventive Examination", "Wellness Services", "Preventive Tests", "Screening Tests", "Annual Health Check Up", "Routine adult physical examinations"
-    - Check: Preventive care benefits, health screenings, annual checkups, vaccinations
-    - CRITICAL TABLE EXTRACTION: If you see Health Check in a table with an amount in the adjacent column, extract that amount. Even if highlighted, bolded, or in a colored background, STILL EXTRACT IT.
-    - CRITICAL: Extract ONLY the limit and coverage details. DO NOT include co-payment, co-insurance, or coverage percentage in this field - those belong in "Health Check - Co-Payment". For example:
-      * If TOB shows in table: "Health Check" (left column) and "AED 2,000 per year" (right column) → Extract as: "AED 2,000 per year of insurance"
-      * If TOB shows: "Covered up to AED 1,000 with 10% Co-pay" → Extract as: "Covered up to AED 1,000" (DO NOT include "with 10% Co-pay")
-      * Extract ONLY: The limit amount with currency and any coverage details (e.g., "Covered up to AED 1,000", "AED 1,000 per year", "AED 2,000 per year of insurance")
-      * DO NOT include any co-payment, co-insurance, or coverage percentage information
-      * IMPORTANT: Extract amounts from tables even if they appear highlighted, bolded, or in colored backgrounds
+   - Look for: "Health Check", "Health Screening", "Preventive Care", "Preventive Services", "Wellness Check", "Annual Checkup", "Routine Checkup", "Preventive Health", "Health Screening", "Preventive Examination", "Wellness Services", "Preventive Tests", "Screening Tests", "Annual Health Check Up", "Routine adult physical examinations", "Wellness Health Check-Up"
+   - Check: Preventive care benefits, health screenings, annual checkups, vaccinations
+   - CRITICAL TABLE EXTRACTION: If you see Health Check in a table with an amount in the adjacent column, extract that amount. Even if highlighted, bolded, or in a colored background, STILL EXTRACT IT.
+   - CRITICAL FOR CATEGORY-SPECIFIC TOBs: If the table has "Category 1", "Category 2" columns, extract the value from the CORRECT category column (Category A → Category 1, Category B → Category 2)
+   - CRITICAL: Extract ONLY the limit and coverage details. DO NOT include co-payment, co-insurance, or coverage percentage in this field - those belong in "Health Check - Co-Payment". For example:
+     * If TOB shows in table: "Health Check" (left column) and "AED 2,000 per year" (right column) → Extract as: "AED 2,000 per year of insurance"
+     * If TOB shows: "Covered up to AED 1,000 with 10% Co-pay" → Extract as: "Covered up to AED 1,000" (DO NOT include "with 10% Co-pay")
+     * Extract ONLY: The limit amount with currency and any coverage details (e.g., "Covered up to AED 1,000", "AED 1,000 per year", "AED 2,000 per year of insurance")
+     * DO NOT include any co-payment, co-insurance, or coverage percentage information
+     * IMPORTANT: Extract amounts from tables even if they appear highlighted, bolded, or in colored backgrounds
 
 11. HEALTH CHECK - CO-PAYMENT:
-    - Look for: "Health Check Co-pay", "Preventive Co-pay", "Screening Co-pay", "Wellness Co-pay", "Checkup Co-pay", "Preventive Care Co-pay", "Health Screening Co-pay"
-    - Check: Co-payment specifically for health checks/preventive services
+   - Look for: "Health Check Co-pay", "Preventive Co-pay", "Screening Co-pay", "Wellness Co-pay", "Checkup Co-pay", "Preventive Care Co-pay", "Health Screening Co-pay", "Wellness Benefit" with co-insurance information
+   - CRITICAL FOR CATEGORY-SPECIFIC TOBs: If the table has "Category 1", "Category 2" columns, extract the co-payment value from the CORRECT category column (Category A → Category 1, Category B → Category 2)
+   - Check: Co-payment specifically for health checks/preventive services
 
 12. DENTAL:
     - Look for: "Dental", "Dental Care", "Dental Services", "Dental Treatment", "Dental Benefits", "Oral Care", "Dental Coverage", "Dentistry", "Dental Procedures", "Dental Services Limit"
@@ -1233,8 +1300,9 @@ DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
 
 26. OUTPATIENT PHYSIOTHERAPY:
    - Look for: "Physiotherapy", "Physical Therapy", "Physiotherapy OP", "Outpatient Physiotherapy", "OP Physiotherapy", "Physical Therapy OP", "Outpatient Physical Therapy", "Physio OP", "Rehabilitation OP", "Physiotherapy Sessions", "Physical Therapy Sessions", "Outpatient Physiotherapy", "Physio, Chemo, and Radio Therapy"
+   - CRITICAL: Also look for "Physiotherapy" listed under "Outpatient procedures" or "Outpatient Benefits" sections. It may appear as a sub-item like "Physiotherapy *1* prescribed by respective specialist doctor and administered by a qualified physiotherapist."
    - Check: Outpatient physiotherapy benefits, number of sessions, coverage limits
-   - Extract: The EXACT limit and coverage details (e.g., "Covered up to a maximum of 15 sessions per year", "Covered")
+   - Extract: The EXACT limit and coverage details (e.g., "Covered up to a maximum of 15 sessions per year", "Covered"). If you see "Covered" (without additional details), extract as "Covered". DO NOT return null or "NIL" if "Covered" is found.
 
 27. PRE-EXISTING AND CHRONIC CONDITIONS:
    - Look for: "Pre-existing conditions", "Pre-existing", "Chronic conditions", "Chronic", "Pre-existing and Chronic Conditions", "Pre-existing condition", "Chronic condition", "Pre-existing medical condition", "Chronic medical condition", "Pre-existing illness", "Chronic illness", "Pre-existing disease", "Chronic disease"
@@ -2410,6 +2478,23 @@ EXAMPLES OF GOOD EXTRACTIONS:
         
         pdf_text_lower = pdf_text.lower()
         
+        # Check for negative indicators (documents that are NOT CIGNA SC)
+        negative_indicators = [
+            "sukoon",
+            "oman insurance",
+            "daman",
+            "bupa",
+            "adnic",
+            "allianz",
+            "orient insurance"
+        ]
+        
+        # If any negative indicator is found, it's definitely not CIGNA SC
+        for indicator in negative_indicators:
+            if indicator in pdf_text_lower:
+                print(f"DEBUG: [CIGNA SC Detection] Negative indicator '{indicator}' found - NOT CIGNA SC")
+                return False
+        
         # Check filename for CIGNA SC indicators
         if file_path:
             filename_lower = file_path.lower()
@@ -2417,22 +2502,37 @@ EXAMPLES OF GOOD EXTRACTIONS:
                 return True
         
         # Check for CIGNA SC specific patterns in PDF text
-        cigna_sc_indicators = [
+        # CRITICAL: Must have "cigna smartcare" or "smartcare" explicitly mentioned
+        primary_indicators = [
             "cigna smartcare",
-            "smartcare",
-            "cat 1",
-            "cat 2",
-            "cat 3",
-            "category 1",
-            "category 2",
-            "category 3"
+            "smartcare"
         ]
         
-        # Count how many indicators are found
-        found_indicators = sum(1 for indicator in cigna_sc_indicators if indicator in pdf_text_lower)
+        # Secondary indicators (CAT patterns) - but these alone are not enough
+        secondary_indicators = [
+            "cat 1",
+            "cat 2",
+            "cat 3"
+        ]
         
-        # If at least 2 indicators are found (including CAT patterns), consider it CIGNA SC format
-        return found_indicators >= 2
+        # Check for primary indicators (MUST have at least one)
+        has_primary = any(indicator in pdf_text_lower for indicator in primary_indicators)
+        
+        if not has_primary:
+            # If no primary indicator, check if it has multiple CAT patterns AND "cigna" mentioned
+            has_cigna = "cigna" in pdf_text_lower
+            cat_count = sum(1 for indicator in secondary_indicators if indicator in pdf_text_lower)
+            # Only consider it CIGNA SC if "cigna" is mentioned AND at least 2 CAT patterns found
+            if has_cigna and cat_count >= 2:
+                print(f"DEBUG: [CIGNA SC Detection] Found 'cigna' and {cat_count} CAT patterns - detected as CIGNA SC")
+                return True
+            else:
+                print(f"DEBUG: [CIGNA SC Detection] No primary indicators found, has_cigna={has_cigna}, cat_count={cat_count} - NOT CIGNA SC")
+                return False
+        
+        # If primary indicator found, it's CIGNA SC
+        print(f"DEBUG: [CIGNA SC Detection] Primary indicator found - detected as CIGNA SC")
+        return True
     
     def _extract_cigna_sc_category_section(self, pdf_text: str, category: str) -> Optional[str]:
         """
@@ -2467,17 +2567,24 @@ EXAMPLES OF GOOD EXTRACTIONS:
         # Search for CAT section in PDF text
         # Look for patterns like "CAT 1", "Category 1", "CAT1", etc.
         # Also look for section headers like "CAT 1 Benefits", "Category 1 Benefits", etc.
+        # CRITICAL: Only search for "CAT 1/2/3" patterns, NOT "Category 1/2/3" as those are too generic
         cat_number = cat_label.split()[-1]  # Extract "1", "2", or "3"
         patterns = [
             rf"\b{re.escape(cat_label)}\b",  # Exact match "CAT 1", "CAT 2", "CAT 3"
             rf"\bCAT\s*{cat_number}\b",  # "CAT 1", "CAT1", "CAT 1" with flexible spacing
-            rf"\bCategory\s+{cat_number}\b",  # "Category 1"
             rf"\bCAT\s+{cat_number}\s+Benefits?\b",  # "CAT 1 Benefits" or "CAT 1 Benefit"
-            rf"\bCategory\s+{cat_number}\s+Benefits?\b",  # "Category 1 Benefits"
         ]
+        # NOTE: Removed "Category 1/2/3" patterns as they're too generic and match non-CIGNA documents
         
         pdf_text_lower = pdf_text.lower()
         cat_label_lower = cat_label.lower()
+        
+        # CRITICAL: Only proceed if this is actually a CIGNA SC document
+        # Check for CIGNA SmartCare indicators before extracting CAT sections
+        if "cigna smartcare" not in pdf_text_lower and "smartcare" not in pdf_text_lower:
+            # Not a CIGNA SC document - don't extract CAT sections
+            print(f"DEBUG: [CIGNA SC] No CIGNA SmartCare indicators found - skipping CAT section extraction")
+            return None
         
         # Find the position of CAT section - prioritize section headers
         cat_positions = []
