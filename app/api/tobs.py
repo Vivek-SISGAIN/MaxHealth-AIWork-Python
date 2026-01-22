@@ -3445,6 +3445,22 @@ async def _process_single_file(
     filename = file_data.path
     category = file_data.category
     
+    # Pre-extract text once and reuse it for both network detection and policy holder type detection
+    # This ensures consistent results between JSON and form data requests
+    extracted_text_for_reuse = None
+    try:
+        # Create temporary file from bytes to extract text
+        with tempfile.NamedTemporaryFile(delete=False, suffix='.pdf', mode='w+b') as temp_file:
+            temp_file.write(file_bytes)
+            temp_file.flush()
+            temp_file_path = temp_file.name
+        
+        extracted_text_for_reuse = _extract_text_from_first_two_pages(temp_file_path, max_pages_for_image_pdf=3)
+        print(f"DEBUG: Extracted text once for reuse ({len(extracted_text_for_reuse)} chars) - will pass to network detection and policy holder type")
+        os.unlink(temp_file_path)
+    except Exception as e:
+        print(f"DEBUG: Could not pre-extract text for reuse: {e}. Functions will extract independently.")
+    
     # Create UploadFile from cached bytes
     upload_file = _create_upload_file_from_bytes(file_bytes, filename)
     
@@ -3458,7 +3474,7 @@ async def _process_single_file(
         upload_file1 = _create_upload_file_from_bytes(file_bytes, filename)
         upload_file2 = _create_upload_file_from_bytes(file_bytes, filename)
         
-        network_task = _process_file_for_network_detection(upload_file1, product_name, allowed_networks, sql_server_db)
+        network_task = _process_file_for_network_detection(upload_file1, product_name, allowed_networks, sql_server_db, extracted_text=extracted_text_for_reuse)
         product_task = _process_file_for_network_recommendation(upload_file2, db)
         
         # Wait for both to complete in parallel
@@ -3540,7 +3556,8 @@ async def _process_single_file(
             num_members=num_members,
             product=product_name,
             detected_type=product_result.detected_type,
-            company_name=product_result.company_name
+            company_name=product_result.company_name,
+            extracted_text=extracted_text_for_reuse  # Pass pre-extracted text
         )
         
         return CombinedTOBAnalysisWithCategoryResponse(
@@ -3588,13 +3605,14 @@ async def _process_single_file(
             except ValueError:
                 pass
         
-        network_task = _process_file_for_network_detection(upload_file1, product_name, allowed_networks, sql_server_db)
+        network_task = _process_file_for_network_detection(upload_file1, product_name, allowed_networks, sql_server_db, extracted_text=extracted_text_for_reuse)
         policy_task = _suggest_policy_holder_type_from_tob(
             upload_file=upload_file2,
             num_members=num_members,
             product=product_name,
             detected_type=product_result.detected_type,
-            company_name=product_result.company_name
+            company_name=product_result.company_name,
+            extracted_text=extracted_text_for_reuse  # Pass pre-extracted text
         )
         
         # Wait for both to complete in parallel
@@ -3872,7 +3890,8 @@ async def _batch_get_plan_recommendations(
                 location=req['location'],
                 product_name=req['product_name'],
                 sql_server_db=sql_server_db,
-                tpa=req.get('tpa')  # Pass TPA if available
+                tpa=req.get('tpa'),  # Pass TPA if available
+                insurer_name=req.get('insurer_name')  # Pass insurer name for network mapping
             )
         )
     
@@ -4310,7 +4329,8 @@ async def analyze_tob(
                         'local_network': result.local_network,
                         'location': file_data.location if file_data else None,
                         'product_name': result.product,
-                        'tpa': result.tpa  # Add TPA from result
+                        'tpa': result.tpa,  # Add TPA from result
+                        'insurer_name': result.insurer  # Add insurer name for network mapping
                     })
         
         # Step 4: Batch fetch plan recommendations in parallel
