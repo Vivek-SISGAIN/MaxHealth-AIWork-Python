@@ -235,12 +235,38 @@ class NetworkMappingService:
             "axa 1": ("MEDNET", "Gold"),  # Tier-1 -> Gold
             "star": ("MEDNET", "Silver Premium"),  # Tier-1/Tier-2 -> Silver Premium (Star appears in both)
             "axa 2": ("MEDNET", "Gold"),  # Tier-1 -> Gold
-            "axa 3": ("MEDNET", "Silver Premium"),  # Tier-2 -> Silver Premium
-            "axa 4": ("MEDNET", "Silver Premium"),  # Tier-2 -> Silver Premium
-            "diamond": ("MEDNET", "Silver Classic"),  # Tier-3 -> Silver Classic
-            "axa 5": ("MEDNET", "Silver Classic"),  # Tier-3 -> Silver Classic
-            "pearl": ("MEDNET", "Green"),  # Tier-4 -> Green
-            "axa 6": ("MEDNET", "Green"),  # Tier-4 -> Green
+            "axa 3": ("MEDNET", "Silver Classic"),  # Tier-3 -> Silver Classic (per JSON mapping)
+            "axa 4": ("MEDNET", "Silver Classic"),  # Tier-2 -> Silver Premium
+            "diamond": ("MEDNET","Green"),  # Tier-3 -> Silver Classic
+            "axa 5": ("MEDNET", "Green"),  # Tier-3 -> Silver Classic
+            "pearl": ("MEDNET", "Emerald"),  # Tier-4 -> Green
+            "axa 6": ("MEDNET", "Emerald"),  # Tier-4 -> Green
+        },
+        
+        # GIG Gulf mappings (uses AXA network tiers - same as AXA Insurance)
+        "gig": {
+             "star plus": ("MEDNET", "Gold"),  # Tier-1 -> Gold
+            "axa 1": ("MEDNET", "Gold"),  # Tier-1 -> Gold
+            "star": ("MEDNET", "Silver Premium"),  # Tier-1/Tier-2 -> Silver Premium (Star appears in both)
+            "axa 2": ("MEDNET", "Gold"),  # Tier-1 -> Gold
+            "axa 3": ("MEDNET", "Silver Classic"),  # Tier-3 -> Silver Classic (per JSON mapping)
+            "axa 4": ("MEDNET", "Silver Classic"),  # Tier-2 -> Silver Premium
+            "diamond": ("MEDNET","Green"),  # Tier-3 -> Silver Classic
+            "axa 5": ("MEDNET", "Green"),  # Tier-3 -> Silver Classic
+            "pearl": ("MEDNET", "Emerald"),  # Tier-4 -> Green
+            "axa 6": ("MEDNET", "Emerald"),  # Tier-4 -> Green
+        },
+        "gig gulf": {
+             "star plus": ("MEDNET", "Gold"),  # Tier-1 -> Gold
+            "axa 1": ("MEDNET", "Gold"),  # Tier-1 -> Gold
+            "star": ("MEDNET", "Silver Premium"),  # Tier-1/Tier-2 -> Silver Premium (Star appears in both)
+            "axa 2": ("MEDNET", "Gold"),  # Tier-1 -> Gold
+            "axa 3": ("MEDNET", "Silver Classic"),  # Tier-3 -> Silver Classic (per JSON mapping)
+            "axa 4": ("MEDNET", "Silver Classic"),  # Tier-2 -> Silver Premium
+            "diamond": ("MEDNET","Green"),  # Tier-3 -> Silver Classic
+            "axa 5": ("MEDNET", "Green"),  # Tier-3 -> Silver Classic
+            "pearl": ("MEDNET", "Emerald"),  # Tier-4 -> Green
+            "axa 6": ("MEDNET", "Emerald"),  # Tier-4 -> Green
         },
         
         # Daman (Old Network) mappings
@@ -498,18 +524,36 @@ class NetworkMappingService:
         
         return normalized
     
-    def normalize_local_network(self, local_network: str) -> str:
+    def normalize_local_network(self, local_network: str, provider_name: Optional[str] = None) -> str:
         """
         Normalize local network name for matching
         
         Args:
             local_network: Local network tier name (e.g., "N1", "Gold", "CN")
+            provider_name: Optional provider name to apply provider-specific normalizations
             
         Returns:
             Normalized local network name
         """
         if not local_network:
             return ""
+        
+        # GIG-specific normalization: "A.3" -> "AXA 3", "A.4" -> "AXA 4", etc.
+        # In GIG TOBs, "A" stands for "AXA" in local network names
+        provider_normalized = self.normalize_provider_name(provider_name) if provider_name else ""
+        is_gig = provider_normalized in ["gig", "gig gulf", "gig gulf insurance"]
+        
+        if is_gig:
+            # Match patterns like "A.3", "A.4", "A.1", "A.2", "A.5", "A.6"
+            # Also handle variations like "A3", "A 3", "A-3"
+            normalized_temp = local_network.strip()
+            # Pattern: A followed by optional separator (., space, dash) and a number
+            pattern = r'^A[.\s\-]?(\d+)$'
+            match = re.match(pattern, normalized_temp, re.IGNORECASE)
+            if match:
+                number = match.group(1)
+                local_network = f"AXA {number}"
+                print(f"DEBUG: [Network Mapping] GIG local network '{normalized_temp}' normalized to '{local_network}'")
         
         # Convert to lowercase and remove extra spaces
         normalized = local_network.lower().strip()
@@ -556,7 +600,7 @@ class NetworkMappingService:
                 
                 # Try to map local_network to tier within that network
                 if local_network:
-                    local_net_normalized = self.normalize_local_network(local_network)
+                    local_net_normalized = self.normalize_local_network(local_network, provider_name)
                     
                     # Special handling: If claim administrator is MEDNET and local network contains MEDNET tier names directly
                     if target_network == "MEDNET":
@@ -585,32 +629,58 @@ class NetworkMappingService:
                     
                     # Check if provider has mapping for this local network
                     provider_normalized = self.normalize_provider_name(provider_name)
+                    mapped_tier = None
+                    mapped_network = None
+                    
                     if provider_normalized in self.NETWORK_MAPPING:
                         provider_mapping = self.NETWORK_MAPPING[provider_normalized]
                         
                         # Find matching local network
-                        mapped_tier = None
-                        for mapped_local, (mapped_network, tier) in provider_mapping.items():
+                        for mapped_local, (mapped_net, tier) in provider_mapping.items():
                             if mapped_local == local_net_normalized:
                                 # If mapped network matches claim administrator, use it
-                                if mapped_network == target_network:
-                                    return (mapped_network, tier)
+                                if mapped_net == target_network:
+                                    return (mapped_net, tier)
                                 # Store the tier for cross-network mapping
                                 mapped_tier = tier
+                                mapped_network = mapped_net
                                 break
                         
                         # If no exact match, try fuzzy matching
                         if not mapped_tier:
-                            for mapped_local, (mapped_network, tier) in provider_mapping.items():
+                            for mapped_local, (mapped_net, tier) in provider_mapping.items():
                                 if local_net_normalized in mapped_local or mapped_local in local_net_normalized:
-                                    if mapped_network == target_network:
-                                        return (mapped_network, tier)
+                                    if mapped_net == target_network:
+                                        return (mapped_net, tier)
                                     mapped_tier = tier
+                                    mapped_network = mapped_net
                                     break
+                    
+                    # FALLBACK: If provider mapping not found or no match, search ALL provider mappings by local network name
+                    # This handles cases like GIG GULF with "AXA 3" - search for "axa 3" in all provider mappings
+                    if not mapped_tier and local_network:
+                        print(f"DEBUG: [Network Mapping] Provider '{provider_name}' mapping not found or no match for '{local_network}'. Searching all provider mappings by local network name...")
+                        for provider_key, provider_mapping in self.NETWORK_MAPPING.items():
+                            # Try exact match
+                            if local_net_normalized in provider_mapping:
+                                mapped_net, tier = provider_mapping[local_net_normalized]
+                                print(f"DEBUG: [Network Mapping] Found '{local_network}' in '{provider_key}' provider mapping: {mapped_net} -> {tier}")
+                                mapped_tier = tier
+                                mapped_network = mapped_net
+                                break
+                            # Try fuzzy match
+                            for mapped_local, (mapped_net, tier) in provider_mapping.items():
+                                if local_net_normalized in mapped_local or mapped_local in local_net_normalized:
+                                    print(f"DEBUG: [Network Mapping] Found '{local_network}' (fuzzy match '{mapped_local}') in '{provider_key}' provider mapping: {mapped_net} -> {tier}")
+                                    mapped_tier = tier
+                                    mapped_network = mapped_net
+                                    break
+                            if mapped_tier:
+                                break
                         
                         # If we found a tier but network doesn't match claim administrator,
                         # map to equivalent tier in claim administrator's network
-                        if mapped_tier and mapped_tier != target_network:
+                        if mapped_tier and mapped_network and mapped_network != target_network:
                             # Cross-network tier mapping: same tier name in different networks
                             # CN in NAS = CN in Neuron = Gold in Mednet (Tier 1)
                             # GN in NAS = GN+ in Neuron = Silver Premium in Mednet (Tier 2)
@@ -633,6 +703,7 @@ class NetworkMappingService:
                             if mapped_tier in tier_mapping:
                                 equivalent_tier = tier_mapping[mapped_tier].get(target_network)
                                 if equivalent_tier:
+                                    print(f"DEBUG: [Network Mapping] Mapped '{local_network}' from '{mapped_network}' {mapped_tier} to {target_network} {equivalent_tier}")
                                     return (target_network, equivalent_tier)
                             
                             # Fallback: use the tier name directly if it exists in target network
@@ -693,7 +764,7 @@ class NetworkMappingService:
                 return get_default_tier_for_claim_admin(claim_administrator)
             
             if local_network and claim_administrator:
-                local_net_normalized = self.normalize_local_network(local_network)
+                local_net_normalized = self.normalize_local_network(local_network, provider_name)
                 claim_admin_normalized = self.normalize_provider_name(claim_administrator)
                 target_network = claim_admin_normalized.upper() if claim_admin_normalized in ["nas", "neuron", "mednet"] else None
                 
@@ -781,7 +852,7 @@ class NetworkMappingService:
             # If no local network specified, default to claim administrator's tier 1
             return get_default_tier_for_claim_admin(claim_administrator)
         
-        local_net_normalized = self.normalize_local_network(local_network)
+        local_net_normalized = self.normalize_local_network(local_network, provider_name)
         
         # Try exact match first
         if local_net_normalized in provider_mapping:
@@ -803,6 +874,66 @@ class NetworkMappingService:
                     print(f"DEBUG: [Network Mapping] Sukoon local network '{local_network}' not found in Sukoon mapping, using Oman Insurance mapping: '{mapped_local}' -> {mapped_result}")
                     return mapped_result
         
+        # FALLBACK: If provider mapping found but local network not matched, search ALL provider mappings by local network name
+        # This handles cases like GIG GULF with "AXA 3" - even if GIG mapping exists, if "AXA 3" is not in it, search all mappings
+        if local_network and claim_administrator:
+            local_net_normalized = self.normalize_local_network(local_network, provider_name)
+            claim_admin_normalized = self.normalize_provider_name(claim_administrator)
+            target_network = claim_admin_normalized.upper() if claim_admin_normalized in ["nas", "neuron", "mednet"] else None
+            
+            if target_network:
+                print(f"DEBUG: [Network Mapping] Local network '{local_network}' not found in '{provider_name}' mapping. Searching all provider mappings by local network name...")
+                mapped_tier = None
+                mapped_network = None
+                
+                for provider_key, provider_mapping in self.NETWORK_MAPPING.items():
+                    # Skip the current provider since we already checked it
+                    if provider_key == provider_normalized:
+                        continue
+                    
+                    # Try exact match
+                    if local_net_normalized in provider_mapping:
+                        mapped_net, tier = provider_mapping[local_net_normalized]
+                        print(f"DEBUG: [Network Mapping] Found '{local_network}' in '{provider_key}' provider mapping: {mapped_net} -> {tier}")
+                        mapped_tier = tier
+                        mapped_network = mapped_net
+                        break
+                    # Try fuzzy match
+                    for mapped_local, (mapped_net, tier) in provider_mapping.items():
+                        if local_net_normalized in mapped_local or mapped_local in local_net_normalized:
+                            print(f"DEBUG: [Network Mapping] Found '{local_network}' (fuzzy match '{mapped_local}') in '{provider_key}' provider mapping: {mapped_net} -> {tier}")
+                            mapped_tier = tier
+                            mapped_network = mapped_net
+                            break
+                    if mapped_tier:
+                        break
+                
+                # If found a tier, map to equivalent tier in claim administrator's network
+                if mapped_tier and mapped_network:
+                    if mapped_network == target_network:
+                        # Already matches target network
+                        print(f"DEBUG: [Network Mapping] Mapped '{local_network}' to {target_network} {mapped_tier}")
+                        return (target_network, mapped_tier)
+                    else:
+                        # Cross-network tier mapping
+                        tier_mapping = {
+                            "CN": {"NAS": "CN", "NEURON": "CN", "MEDNET": "Gold"},
+                            "GN": {"NAS": "GN", "NEURON": "GN+", "MEDNET": "Silver Premium"},
+                            "GN+": {"NAS": "GN", "NEURON": "GN+", "MEDNET": "Silver Premium"},
+                            "RN": {"NAS": "RN", "NEURON": "RN", "MEDNET": "Silver Classic"},
+                            "SRN": {"NAS": "SRN", "NEURON": "RN", "MEDNET": "Green"},
+                            "Gold": {"NAS": "CN", "NEURON": "CN", "MEDNET": "Gold"},
+                            "Silver Premium": {"NAS": "GN", "NEURON": "GN+", "MEDNET": "Silver Premium"},
+                            "Silver Classic": {"NAS": "RN", "NEURON": "RN", "MEDNET": "Silver Classic"},
+                            "Green": {"NAS": "RN", "NEURON": "RN", "MEDNET": "Green"},
+                            "Emerald": {"NAS": "SRN", "NEURON": "RN", "MEDNET": "Emerald"},
+                        }
+                        if mapped_tier in tier_mapping:
+                            equivalent_tier = tier_mapping[mapped_tier].get(target_network)
+                            if equivalent_tier:
+                                print(f"DEBUG: [Network Mapping] Mapped '{local_network}' from '{mapped_network}' {mapped_tier} to {target_network} {equivalent_tier}")
+                                return (target_network, equivalent_tier)
+        
         # If no match found and local network was provided but doesn't match,
         # default to claim administrator's tier 1
         return get_default_tier_for_claim_admin(claim_administrator)
@@ -812,7 +943,8 @@ class NetworkMappingService:
         plan_network_id: int,
         plan_local_network: Optional[str],
         target_network: Optional[str],
-        target_tier: Optional[str]
+        target_tier: Optional[str],
+        provider_name: Optional[str] = None
     ) -> float:
         """
         Calculate priority boost score for a plan based on network matching
@@ -849,8 +981,8 @@ class NetworkMappingService:
         
         # Tier match: +0.7 boost (more important)
         if plan_local_network:
-            plan_tier_normalized = self.normalize_local_network(plan_local_network)
-            target_tier_normalized = self.normalize_local_network(target_tier)
+            plan_tier_normalized = self.normalize_local_network(plan_local_network, provider_name)
+            target_tier_normalized = self.normalize_local_network(target_tier, provider_name)
             
             if plan_tier_normalized == target_tier_normalized:
                 boost += 0.7

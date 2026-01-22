@@ -462,7 +462,7 @@ class TOBBenefitExtractionService:
         except Exception as e:
             raise ValueError(f"Failed to extract text from PDF pages as images: {str(e)}")
     
-    def extract_benefit_pointers(self, file_path: str, insurer: Optional[str] = None, category: Optional[str] = None) -> Dict[str, Any]:
+    def extract_benefit_pointers(self, file_path: str, insurer: Optional[str] = None, category: Optional[str] = None, location: Optional[str] = None) -> Dict[str, Any]:
         """
         Extract specific benefit pointers from TOB PDF using LLM
         
@@ -470,6 +470,7 @@ class TOBBenefitExtractionService:
             file_path: Path to TOB PDF file
             insurer: Optional insurer name (e.g., "BUPA", "Bupa") - used to conditionally extract certain pointers
             category: Optional category (A, B, C, etc.) - used for CIGNA SC to map CAT 1/2/3 to categories
+            location: Optional location (e.g., "Abu Dhabi", "Dubai") - used for GIG PDFs to extract DHA vs DOH compliant benefits
             
         Returns:
             Dictionary with extracted benefit pointers
@@ -477,7 +478,15 @@ class TOBBenefitExtractionService:
         # Extract text from PDF
         pdf_text = self.extract_text_from_pdf(file_path)
         
+        # Detect if this is a GIG PDF and filter text based on location (DHA vs DOH)
+        is_gig_pdf = self._detect_gig_pdf(pdf_text, file_path)
+        filtered_pdf_text = pdf_text
+        if is_gig_pdf and location:
+            filtered_pdf_text = self._filter_gig_text_by_location(pdf_text, location)
+            print(f"DEBUG: [GIG PDF] Detected GIG PDF. Filtered text based on location '{location}' (DOH for Abu Dhabi, DHA for others)")
+        
         # Detect ADNIC format first to avoid misclassifying ADNIC as CIGNA SC
+        # Use original pdf_text for detection (before filtering)
         is_adnic = self._detect_adnic_format(pdf_text, file_path)
         
         # Detect CIGNA SmartCare (SC) format only if not ADNIC
@@ -489,16 +498,19 @@ class TOBBenefitExtractionService:
         cigna_sc_plan = None
         mapped_network = None
         if is_cigna_sc:
+            # Use filtered text for GIG PDFs, otherwise use original
+            text_for_extraction = filtered_pdf_text if is_gig_pdf and location else pdf_text
+            
             # Extract category-specific section (CAT 1 -> A, CAT 2 -> B, CAT 3 -> C) first
             if category:
                 # Map category to CAT label for plan detection
                 cat_mapping = {"A": "CAT 1", "B": "CAT 2", "C": "CAT 3"}
                 cat_label = cat_mapping.get(category.upper().strip(), "")
                 
-                text_sample = self._extract_cigna_sc_category_section(pdf_text, category)
+                text_sample = self._extract_cigna_sc_category_section(text_for_extraction, category)
                 if not text_sample:
                     # Fallback to general benefits section if category section not found
-                    text_sample = self._extract_benefits_section(pdf_text)
+                    text_sample = self._extract_benefits_section(text_for_extraction)
                     is_cigna_sc = False  # Reset flag if section not found
                 else:
                     # Detect plan from the category-specific section
@@ -521,7 +533,7 @@ class TOBBenefitExtractionService:
                     
                     # If still not found, try full PDF as fallback
                     if not cigna_sc_plan:
-                        cigna_sc_plan = self._detect_cigna_sc_plan(pdf_text)
+                        cigna_sc_plan = self._detect_cigna_sc_plan(text_for_extraction)
                     
                     if cigna_sc_plan:
                         # Map plan to network
@@ -529,31 +541,37 @@ class TOBBenefitExtractionService:
                         print(f"DEBUG: [CIGNA SC] Detected plan from category {category} ({cat_label}) section: '{cigna_sc_plan}' → Mapped network: '{mapped_network}'")
             else:
                 # No category provided, detect plan from full PDF
-                cigna_sc_plan = self._detect_cigna_sc_plan(pdf_text)
+                cigna_sc_plan = self._detect_cigna_sc_plan(text_for_extraction)
                 if cigna_sc_plan:
                     mapped_network = self._map_cigna_sc_plan_to_network(cigna_sc_plan)
                     print(f"DEBUG: [CIGNA SC] Detected plan: '{cigna_sc_plan}' → Mapped network: '{mapped_network}'")
-                text_sample = self._extract_benefits_section(pdf_text)
+                text_sample = self._extract_benefits_section(text_for_extraction)
         elif is_adnic and category:
             # For ADNIC, extract class/category-specific section if category is provided
-            text_sample = self._extract_adnic_class_section(pdf_text, category)
+            # Use filtered text for GIG PDFs, otherwise use original
+            text_for_extraction = filtered_pdf_text if is_gig_pdf and location else pdf_text
+            text_sample = self._extract_adnic_class_section(text_for_extraction, category)
             if not text_sample:
                 # Fallback to general benefits section if class section not found
                 print(f"DEBUG: [ADNIC] Class {category} section not found in PDF. Using general extraction.")
-                text_sample = self._extract_benefits_section(pdf_text)
+                text_sample = self._extract_benefits_section(text_for_extraction)
             else:
                 print(f"DEBUG: [ADNIC] Extracted Class {category} section from PDF.")
         else:
             # Smart text extraction: prioritize benefits section
-            text_sample = self._extract_benefits_section(pdf_text)
+            # Use filtered text for GIG PDFs, otherwise use original
+            text_for_extraction = filtered_pdf_text if is_gig_pdf and location else pdf_text
+            text_sample = self._extract_benefits_section(text_for_extraction)
         
         # Detect general CIGNA format (for network co-insurance extraction)
         # IMPORTANT: Skip CIGNA detection if insurer is explicitly BUPA/Bupa to avoid false positives
+        # Use filtered text for GIG PDFs, otherwise use original
+        text_for_detection = filtered_pdf_text if is_gig_pdf and location else pdf_text
         is_cigna = False
         if insurer and insurer.lower() in ['bupa', 'bupa health', 'bupa insurance']:
             print(f"DEBUG: Skipping CIGNA detection - insurer explicitly set to '{insurer}'")
         else:
-            is_cigna = self._detect_cigna_format(pdf_text, file_path)
+            is_cigna = self._detect_cigna_format(text_for_detection, file_path)
             if is_cigna:
                 print(f"DEBUG: [CIGNA] Detected CIGNA format (insurer param: {insurer})")
         
@@ -562,9 +580,9 @@ class TOBBenefitExtractionService:
         
         if is_cigna and not is_cigna_sc:
             # For general CIGNA TOBs (not SC), detect network plan and extract co-insurance
-            cigna_network_plan = self._detect_cigna_network_plan(pdf_text)
+            cigna_network_plan = self._detect_cigna_network_plan(text_for_detection)
             if cigna_network_plan:
-                cigna_network_co_insurance = self._extract_cigna_network_co_insurance(pdf_text, cigna_network_plan)
+                cigna_network_co_insurance = self._extract_cigna_network_co_insurance(text_for_detection, cigna_network_plan)
                 if cigna_network_co_insurance:
                     print(f"DEBUG: [CIGNA] Detected network plan: '{cigna_network_plan}' → Network co-insurance: '{cigna_network_co_insurance}'")
                 else:
@@ -573,23 +591,28 @@ class TOBBenefitExtractionService:
                 print(f"DEBUG: [CIGNA] CIGNA format detected but network plan not found")
         
         # Detect CIGNA Flex format
-        is_cigna_flex = self._detect_cigna_flex_format(pdf_text)
+        is_cigna_flex = self._detect_cigna_flex_format(text_for_detection)
         
         # Detect BUPA from PDF text if insurer parameter not provided
         detected_insurer = insurer
         if not detected_insurer:
-            pdf_text_lower = pdf_text.lower()
+            pdf_text_lower = text_for_detection.lower()
             if "bupa" in pdf_text_lower and pdf_text_lower.count("bupa") > pdf_text_lower.count("cigna"):
                 detected_insurer = "BUPA"
                 print(f"DEBUG: [BUPA Detection] Detected BUPA from PDF text (insurer parameter not provided)")
         
         # Use LLM to extract benefit pointers - pass category info and mapped network for CIGNA SC and ADNIC
+        # Detect if this is a GIG PDF
+        is_gig_pdf = self._detect_gig_pdf(pdf_text, file_path)
+        
         llm_result = self._extract_with_llm(
             text_sample, 
             insurer=detected_insurer, 
             is_cigna_sc=is_cigna_sc,
             is_adnic=is_adnic,
             category=category,
+            location=location,
+            is_gig=is_gig_pdf,
             cigna_sc_plan=cigna_sc_plan,
             mapped_network=mapped_network
         )
@@ -749,7 +772,7 @@ class TOBBenefitExtractionService:
             middle = text[middle_start:middle_end]
             return beginning + "\n\n--- MIDDLE SECTION ---\n\n" + middle
     
-    def _extract_with_llm(self, text: str, insurer: Optional[str] = None, is_cigna_sc: bool = False, is_adnic: bool = False, category: Optional[str] = None, cigna_sc_plan: Optional[str] = None, mapped_network: Optional[str] = None) -> Dict[str, Any]:
+    def _extract_with_llm(self, text: str, insurer: Optional[str] = None, is_cigna_sc: bool = False, is_adnic: bool = False, category: Optional[str] = None, cigna_sc_plan: Optional[str] = None, mapped_network: Optional[str] = None, location: Optional[str] = None, is_gig: bool = False) -> Dict[str, Any]:
         """
         Use LLM to extract specific benefit pointers from TOB text
         
@@ -759,6 +782,8 @@ class TOBBenefitExtractionService:
             is_cigna_sc: Whether this is a CIGNA SC document
             is_adnic: Whether this is an ADNIC document
             category: Optional category (A, B, C) for category-specific extraction
+            location: Optional location (e.g., "Abu Dhabi", "Dubai") - used for GIG PDFs
+            is_gig: Whether this is a GIG PDF document
             
         Returns:
             Dictionary with extracted benefit pointers
@@ -775,7 +800,7 @@ class TOBBenefitExtractionService:
         text = self._truncate_text_for_llm(text, max_chars=400000)
         
         # Build prompt for LLM
-        prompt = self._build_extraction_prompt(text, insurer=insurer, is_cigna_sc=is_cigna_sc, is_adnic=is_adnic, category=category, cigna_sc_plan=cigna_sc_plan, mapped_network=mapped_network)
+        prompt = self._build_extraction_prompt(text, insurer=insurer, is_cigna_sc=is_cigna_sc, is_adnic=is_adnic, category=category, cigna_sc_plan=cigna_sc_plan, mapped_network=mapped_network, location=location, is_gig=is_gig)
         
         try:
             if llm_provider == 'openai':
@@ -785,11 +810,142 @@ class TOBBenefitExtractionService:
             else:
                 raise ValueError(f"LLM provider {llm_provider} not supported")
             
-            return self._normalize_result(result, insurer=insurer)
+            return self._normalize_result(result, insurer=insurer, is_gig=is_gig)
         except Exception as e:
             raise ValueError(f"LLM extraction failed: {str(e)}")
     
-    def _build_extraction_prompt(self, text: str, insurer: Optional[str] = None, is_cigna_sc: bool = False, is_adnic: bool = False, category: Optional[str] = None, cigna_sc_plan: Optional[str] = None, mapped_network: Optional[str] = None) -> str:
+    def _detect_gig_pdf(self, pdf_text: str, file_path: str) -> bool:
+        """
+        Detect if this is a GIG PDF by checking for DHA/DOH compliant sections
+        
+        Args:
+            pdf_text: Extracted text from PDF
+            file_path: Path to PDF file
+            
+        Returns:
+            True if this appears to be a GIG PDF (has both DHA and DOH sections)
+        """
+        pdf_text_lower = pdf_text.lower()
+        
+        # Check for GIG indicators: both DHA and DOH compliant sections
+        has_dha_compliant = "dha compliant" in pdf_text_lower or "dha compliant plans" in pdf_text_lower
+        has_doh_compliant = "doh compliant" in pdf_text_lower or "doh compliant plans" in pdf_text_lower or "department of health" in pdf_text_lower
+        
+        # Also check filename for GIG folder
+        is_gig_folder = "gig" in file_path.lower()
+        
+        # GIG PDFs typically have both DHA and DOH sections
+        is_gig = (has_dha_compliant and has_doh_compliant) or is_gig_folder
+        
+        if is_gig:
+            print(f"DEBUG: [GIG Detection] Detected GIG PDF (has DHA: {has_dha_compliant}, has DOH: {has_doh_compliant}, folder: {is_gig_folder})")
+        
+        return is_gig
+    
+    def _filter_gig_text_by_location(self, pdf_text: str, location: Optional[str]) -> str:
+        """
+        Filter GIG PDF text to only include DHA or DOH compliant sections based on location
+        
+        Args:
+            pdf_text: Full extracted text from PDF
+            location: Location string (e.g., "Abu Dhabi", "Dubai")
+            
+        Returns:
+            Filtered text containing only the relevant section (DOH for Abu Dhabi, DHA for others)
+        """
+        if not location:
+            # If no location provided, return original text
+            return pdf_text
+        
+        location_lower = location.lower().strip()
+        is_abu_dhabi = location_lower in ["abu dhabi", "abudhabi", "abu dhabi emirate", "al ain"]
+        
+        pdf_text_lower = pdf_text.lower()
+        
+        # Find section boundaries more accurately
+        # Look for clear section headers like "DOH compliant plans" or "DHA compliant plans"
+        doh_section_start = -1
+        doh_section_end = -1
+        dha_section_start = -1
+        dha_section_end = -1
+        
+        # Find DOH section boundaries
+        doh_patterns = [
+            r"doh\s+compliant\s+plans",
+            r"department\s+of\s+health\s+compliant",
+            r"doh\s+compliant\s+plans\s+sold\s+to\s+abu\s+dhabi",
+        ]
+        for pattern in doh_patterns:
+            import re
+            match = re.search(pattern, pdf_text_lower, re.IGNORECASE)
+            if match:
+                doh_section_start = match.start()
+                print(f"DEBUG: [GIG Filter] Found DOH section start at position {doh_section_start}")
+                break
+        
+        # Find DHA section boundaries
+        dha_patterns = [
+            r"dha\s+compliant\s+plans",
+            r"dubai\s+health\s+authority\s+compliant",
+            r"dha\s+compliant\s+plans\s+sold\s+to\s+dubai",
+        ]
+        for pattern in dha_patterns:
+            import re
+            match = re.search(pattern, pdf_text_lower, re.IGNORECASE)
+            if match:
+                dha_section_start = match.start()
+                print(f"DEBUG: [GIG Filter] Found DHA section start at position {dha_section_start}")
+                break
+        
+        # Determine section boundaries
+        # For GIG PDFs, we want to include the entire relevant section with all benefit data
+        # The sections might overlap or have shared content, so we'll be less aggressive with filtering
+        if is_abu_dhabi:
+            # Extract DOH section
+            if doh_section_start >= 0:
+                # Include everything from DOH section start to end of document
+                # Even if DHA section comes after, we include it all and let LLM filter via prompt
+                section_end = len(pdf_text)
+                
+                # Include context before the section marker (include from start if needed)
+                # For GIG PDFs, the benefit tables might be in shared sections before the marker
+                context_before = max(0, doh_section_start - 10000)  # 10000 chars before for shared headers/tables
+                
+                # If DOH section is very early in the document, include from start
+                if doh_section_start < len(pdf_text) * 0.1:  # If DOH marker is in first 10% of doc
+                    context_before = 0  # Include from start
+                
+                filtered_text = pdf_text[context_before:section_end]
+                
+                print(f"DEBUG: [GIG Filter] Extracted DOH section: positions {context_before} to {section_end} ({len(filtered_text)} chars, {len(filtered_text)/len(pdf_text)*100:.1f}% of original)")
+                return filtered_text
+            else:
+                print(f"DEBUG: [GIG Filter] DOH section not found, using original text")
+                return pdf_text
+        else:
+            # Extract DHA section
+            if dha_section_start >= 0:
+                # Include everything from DHA section start to end of document
+                # Even if DOH section comes after, we include it all and let LLM filter via prompt
+                section_end = len(pdf_text)
+                
+                # Include context before the section marker (include from start if needed)
+                # For GIG PDFs, the benefit tables might be in shared sections before the marker
+                context_before = max(0, dha_section_start - 10000)  # 10000 chars before for shared headers/tables
+                
+                # If DHA section is very early in the document, include from start
+                if dha_section_start < len(pdf_text) * 0.1:  # If DHA marker is in first 10% of doc
+                    context_before = 0  # Include from start
+                
+                filtered_text = pdf_text[context_before:section_end]
+                
+                print(f"DEBUG: [GIG Filter] Extracted DHA section: positions {context_before} to {section_end} ({len(filtered_text)} chars, {len(filtered_text)/len(pdf_text)*100:.1f}% of original)")
+                return filtered_text
+            else:
+                print(f"DEBUG: [GIG Filter] DHA section not found, using original text")
+                return pdf_text
+    
+    def _build_extraction_prompt(self, text: str, insurer: Optional[str] = None, is_cigna_sc: bool = False, is_adnic: bool = False, category: Optional[str] = None, cigna_sc_plan: Optional[str] = None, mapped_network: Optional[str] = None, location: Optional[str] = None, is_gig: bool = False) -> str:
         """Build prompt for LLM to extract specific benefit pointers"""
         
         # Extract all benefit pointers (no filtering based on insurer)
@@ -871,6 +1027,39 @@ This document contains multiple benefit categories in table format (Category 1, 
 - If you see the same benefit with different values in different Category columns, use ONLY the value from {category_label}
 """
         
+        # Add GIG PDF location-specific instructions (DHA vs DOH)
+        gig_note = ""
+        if is_gig and location:
+            location_lower = location.lower().strip()
+            is_abu_dhabi = location_lower in ["abu dhabi", "abudhabi", "abu dhabi emirate", "al ain"]
+            
+            if is_abu_dhabi:
+                gig_note = f"""
+                
+CRITICAL - GIG PDF DOH COMPLIANT EXTRACTION:
+This is a GIG PDF document that contains BOTH DHA compliant and DOH compliant sections. 
+You MUST extract benefits ONLY from the DOH (Department of Health) compliant section because the location is "{location}".
+- Look for sections marked with "DOH compliant", "Department of Health", "DOH compliant plans", "Abu Dhabi", or "Al Ain"
+- Extract ALL benefit pointers (Annual Limit, Network, Area of Coverage, etc.) ONLY from the DOH compliant section
+- DO NOT extract benefits from DHA (Dubai Health Authority) compliant sections
+- If you see "DHA compliant plans sold to Dubai" or similar, IGNORE those sections
+- If you see "DOH compliant plans sold to Abu Dhabi and Al Ain" or similar, extract from THOSE sections
+- The text has been pre-filtered to include only DOH sections, but ensure you're extracting from DOH-compliant content
+"""
+            else:
+                gig_note = f"""
+                
+CRITICAL - GIG PDF DHA COMPLIANT EXTRACTION:
+This is a GIG PDF document that contains BOTH DHA compliant and DOH compliant sections.
+You MUST extract benefits ONLY from the DHA (Dubai Health Authority) compliant section because the location is "{location}" (not Abu Dhabi).
+- Look for sections marked with "DHA compliant", "Dubai Health Authority", "DHA compliant plans", "Dubai", or "Northern Emirate"
+- Extract ALL benefit pointers (Annual Limit, Network, Area of Coverage, etc.) ONLY from the DHA compliant section
+- DO NOT extract benefits from DOH (Department of Health) compliant sections
+- If you see "DOH compliant plans sold to Abu Dhabi and Al Ain" or similar, IGNORE those sections
+- If you see "DHA compliant plans sold to Dubai and Northern Emirate" or similar, extract from THOSE sections
+- The text has been pre-filtered to include only DHA sections, but ensure you're extracting from DHA-compliant content
+"""
+        
         # Add BUPA-specific instructions
         bupa_note = ""
         if insurer_upper == "BUPA":
@@ -891,7 +1080,7 @@ This is a BUPA TOB document. For BUPA TOBs, there are SPECIAL EXTRACTION RULES:
 """
         
         prompt = f"""You are an expert at extracting structured benefit information from health insurance Terms of Business (TOB) documents.
-{cigna_sc_note}{adnic_note}{category_note}{bupa_note}
+{cigna_sc_note}{adnic_note}{category_note}{gig_note}{bupa_note}
 CRITICAL EXTRACTION PRINCIPLES:
 1. EXHAUSTIVE SEARCH: Search the ENTIRE document thoroughly. Do not miss any benefits that exist.
 2. EXTRACT EXACT VALUES: When extracting benefits, include the EXACT values, amounts, percentages, limits, and conditions mentioned. Do NOT just say "Covered" - extract the specific details like "AED 2,500,000", "10% Co-pay", "15 sessions per year", "Up to AED 10,000", etc.
@@ -1151,8 +1340,9 @@ DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
       * DO NOT include any co-insurance, co-payment, or coverage percentage information
 
 13. DENTAL - CO-PAYMENT:
-    - Look for: "Dental Co-pay", "Dental Co-insurance", "Dental Cost Share", "Dental Co-payment", "Dental Cost Sharing", "Class one", "Class 1", "Class I", or percentage coverage statements like "X% covered" (where X% covered means (100-X)% co-payment)
+    - Look for: "Dental Co-pay", "Dental Co-insurance", "Dental Cost Share", "Dental Co-payment", "Dental Cost Sharing", "Class one", "Class 1", "Class I", "co-insurance of X% applies", "coinsurance of X% applies", or percentage coverage statements like "X% covered" (where X% covered means (100-X)% co-payment)
     - Check: Co-payment for dental services
+    - CRITICAL: Extract co-insurance/co-payment EVEN IF the Dental benefit is "No benefit" or "Not Covered". If the TOB mentions co-insurance in the dental section (e.g., "Routine dental care (co-insurance of 20% applies) - No benefit"), extract the co-insurance percentage (e.g., "20% co-insurance")
     - CRITICAL: Extract ONLY co-payment for CLASS ONE (Class 1) dental treatment. DO NOT include Class two (Class 2) or Class three (Class 3) information.
     - CRITICAL: If the TOB mentions multiple classes like "0% co-insurance for Class one and Class two treatments" → Extract ONLY "0% co-insurance for Class one" (exclude Class two)
     - EXCLUDE: Any mention of "Class two", "Class 2", "Class II", "Class three", "Class 3", "Class III", "major", "major restorative", "orthodontic", "crowns", "bridges", "implants", "major dental", "complex dental", "dental surgery" - Class 2 and Class 3 belong in "Dental - Major" field, NOT here
@@ -1162,7 +1352,7 @@ DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
       * "70% covered" → Extract as "30%" or "30% co-payment" (user pays 30%)
     - CRITICAL: If the TOB says "We pay: 100% of preventive treatment" or "100% of routine treatment" or similar phrases like "100% of [treatment type]", this means the insurance pays 100%, so there is NO co-payment. Extract as "Nil" (NOT the descriptive text like "100% of preventive treatment").
     - CRITICAL: DO NOT extract descriptive coverage text like "100% of preventive treatment (check ups, X-rays, scale and polish)" - this is NOT a co-payment value. If you see "100% of" or "We pay 100% of", extract "Nil" because there's no co-payment.
-    - If explicit co-payment is mentioned for Class one treatment (e.g., "20% co-payment", "10% co-insurance", "0% co-insurance for Class one"), extract that value directly
+    - If explicit co-payment is mentioned for Class one treatment (e.g., "20% co-payment", "10% co-insurance", "0% co-insurance for Class one", "co-insurance of 20% applies"), extract that value directly
     - If the TOB shows multiple classes like "0% co-insurance for Class one and Class two treatments" → Extract ONLY the Class one part: "0% co-insurance for Class one"
     - BUPA-SPECIFIC: If you see "We pay: 100% of preventive treatment... 100% of routine treatment", extract as "Nil" (no co-payment, insurance pays 100%)
 
@@ -1286,8 +1476,9 @@ DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
       * IMPORTANT: Extract amounts from tables even if they appear highlighted or formatted differently
 
 25. OPTICAL - CO-PAYMENT:
-    - Look for: "Optical Co-pay", "Vision Co-pay", "Eye Care Co-pay", "Optical Co-insurance", "Vision Co-insurance", "Optical Cost Share", "Co-insurance", "Coinsurance"
+    - Look for: "Optical Co-pay", "Vision Co-pay", "Eye Care Co-pay", "Optical Co-insurance", "Vision Co-insurance", "Optical Cost Share", "Co-insurance", "Coinsurance", "co-insurance of X% applies", "coinsurance of X% applies"
     - Check: Co-payment/co-insurance for optical services, lenses, and frames
+    - CRITICAL: Extract co-insurance/co-payment EVEN IF the Optical benefit is "No benefit" or "Not Covered". If the TOB mentions co-insurance in the optical section (e.g., "Optical (co-insurance of 20% applies) - No benefit"), extract the co-insurance percentage (e.g., "20% co-insurance")
     - CRITICAL EXTRACTION: Extract the co-insurance percentage for lenses and frames. If you see "20% Co-insurance" or "20% Coinsurance" mentioned for lenses/frames, extract that value.
     - CRITICAL: If the TOB shows "Co-insurance: NIL" for eye examination but "20% Co-insurance" for lenses/frames, extract "20% Co-insurance" (NOT "NIL")
     - CRITICAL TABLE EXTRACTION: If you see a table with lenses/frames in one column and "20% Co-insurance" or similar in the adjacent column, extract that co-insurance value. Even if highlighted or formatted differently, STILL EXTRACT IT.
@@ -1741,7 +1932,7 @@ EXAMPLES OF GOOD EXTRACTIONS:
         result = str(value)
         return result
     
-    def _normalize_result(self, result: Dict[str, Any], insurer: Optional[str] = None, pdf_text: Optional[str] = None) -> Dict[str, Any]:
+    def _normalize_result(self, result: Dict[str, Any], insurer: Optional[str] = None, pdf_text: Optional[str] = None, is_gig: bool = False) -> Dict[str, Any]:
         """
         Normalize LLM result to ensure all pointers are present
         
@@ -1941,12 +2132,26 @@ EXAMPLES OF GOOD EXTRACTIONS:
             if co_payment_lower in ["paid in full", "covered"]:
                 normalized["co_payment_on_out_patient"] = "100% covered"
                 print(f"DEBUG: Normalized Co-Payment on Out Patient: '{co_payment_out_patient}' → '100% covered'")
-            # If it contains co-insurance text or consultation-related text, this is likely wrong
-            elif "coinsurance" in co_payment_lower or "co-insurance" in co_payment_lower or "consultation" in co_payment_lower or "consultants" in co_payment_lower or "for consultations only" in co_payment_lower:
+            # If it contains co-insurance text or consultation-related text, this might be wrong
+            # BUT: For GIG PDFs, preserve the extracted value as it might be correct
+            # Only override for non-GIG PDFs where we know this is likely wrong (e.g., BUPA)
+            elif ("coinsurance" in co_payment_lower or "co-insurance" in co_payment_lower) and not is_gig:
                 # This might be the co-insurance text from consultations, not the diagnostics coverage
-                print(f"WARNING: Co-Payment on Out Patient contains co-insurance/consultation text instead of coverage percentage: {co_payment_out_patient}")
-                print(f"WARNING: Correcting to '100% covered' based on 'Pathology, X-rays and diagnostic tests Paid in full' from table.")
-                # Correct it to "100% covered" since Pathology shows "Paid in full" in BUPA tables
+                # Only correct for non-GIG PDFs (e.g., BUPA) where this is known to be wrong
+                if "consultation" in co_payment_lower or "consultants" in co_payment_lower or "for consultations only" in co_payment_lower:
+                    print(f"WARNING: Co-Payment on Out Patient contains consultation-specific co-insurance text: {co_payment_out_patient}")
+                    print(f"WARNING: This appears to be from consultations section, not diagnostics. Correcting to '100% covered'.")
+                    normalized["co_payment_on_out_patient"] = "100% covered"
+                    print(f"DEBUG: Corrected Co-Payment on Out Patient: '{co_payment_out_patient}' → '100% covered'")
+                else:
+                    # Contains co-insurance but not consultation-specific - might be valid for diagnostics
+                    # For GIG PDFs, preserve it; for others, log warning but don't override
+                    print(f"INFO: Co-Payment on Out Patient contains co-insurance text: {co_payment_out_patient}")
+                    print(f"INFO: Preserving extracted value (may be valid co-insurance for diagnostics)")
+            elif ("consultation" in co_payment_lower or "consultants" in co_payment_lower or "for consultations only" in co_payment_lower) and not is_gig:
+                # Consultation-specific text in non-GIG PDFs - likely wrong
+                print(f"WARNING: Co-Payment on Out Patient contains consultation-specific text: {co_payment_out_patient}")
+                print(f"WARNING: Correcting to '100% covered' based on diagnostics section.")
                 normalized["co_payment_on_out_patient"] = "100% covered"
                 print(f"DEBUG: Corrected Co-Payment on Out Patient: '{co_payment_out_patient}' → '100% covered'")
             # Otherwise, keep the value as extracted (should be coverage percentage like "100% covered")
@@ -2171,6 +2376,59 @@ EXAMPLES OF GOOD EXTRACTIONS:
                     if extracted_co_pay and (not normalized.get("dental_co_payment") or normalized.get("dental_co_payment") in [None, "null", "", "None"]):
                         normalized["dental_co_payment"] = extracted_co_pay
                         print(f"DEBUG: Extracted co-payment from Dental field to co-payment: '{extracted_co_pay}'")
+        
+        # POST-PROCESSING: Extract co-insurance from Dental benefit text if co-payment is missing
+        # Even if benefit is "No benefit", co-insurance might be mentioned (e.g., "Routine dental care (co-insurance of 20% applies) - No benefit")
+        if (not normalized.get("dental_co_payment") or normalized.get("dental_co_payment") in [None, "null", "", "None"]) and normalized.get("dental"):
+            dental_benefit = normalized.get("dental")
+            if isinstance(dental_benefit, str):
+                # Look for co-insurance patterns in the benefit text
+                co_insurance_patterns = [
+                    r'co-insurance\s+of\s+(\d+)%\s+applies',
+                    r'coinsurance\s+of\s+(\d+)%\s+applies',
+                    r'(\d+)%\s+co-insurance\s+applies',
+                    r'(\d+)%\s+coinsurance\s+applies',
+                    r'\(co-insurance\s+of\s+(\d+)%\)',
+                    r'\(coinsurance\s+of\s+(\d+)%\)',
+                    r'\((\d+)%\s+co-insurance\)',
+                    r'\((\d+)%\s+coinsurance\)',
+                ]
+                for pattern in co_insurance_patterns:
+                    match = re.search(pattern, dental_benefit, re.IGNORECASE)
+                    if match:
+                        co_insurance_pct = match.group(1)
+                        normalized["dental_co_payment"] = f"{co_insurance_pct}% co-insurance"
+                        print(f"DEBUG: Extracted co-insurance from Dental benefit text: '{dental_benefit}' → '{normalized['dental_co_payment']}'")
+                        break
+        
+        # POST-PROCESSING: Extract co-insurance from Optical benefit text if co-payment is missing
+        # Even if benefit is "No benefit", co-insurance might be mentioned (e.g., "Optical (co-insurance of 20% applies) - No benefit")
+        if (not normalized.get("optical_co_payment") or normalized.get("optical_co_payment") in [None, "null", "", "None"]):
+            # Check all optical fields for co-insurance mentions
+            optical_fields = ["optical", "optical_lenses", "optical_frames_contact_lenses"]
+            for field in optical_fields:
+                optical_benefit = normalized.get(field)
+                if isinstance(optical_benefit, str):
+                    # Look for co-insurance patterns in the benefit text
+                    co_insurance_patterns = [
+                        r'co-insurance\s+of\s+(\d+)%\s+applies',
+                        r'coinsurance\s+of\s+(\d+)%\s+applies',
+                        r'(\d+)%\s+co-insurance\s+applies',
+                        r'(\d+)%\s+coinsurance\s+applies',
+                        r'\(co-insurance\s+of\s+(\d+)%\)',
+                        r'\(coinsurance\s+of\s+(\d+)%\)',
+                        r'\((\d+)%\s+co-insurance\)',
+                        r'\((\d+)%\s+coinsurance\)',
+                    ]
+                    for pattern in co_insurance_patterns:
+                        match = re.search(pattern, optical_benefit, re.IGNORECASE)
+                        if match:
+                            co_insurance_pct = match.group(1)
+                            normalized["optical_co_payment"] = f"{co_insurance_pct}% co-insurance"
+                            print(f"DEBUG: Extracted co-insurance from {field} benefit text: '{optical_benefit}' → '{normalized['optical_co_payment']}'")
+                            break
+                    if normalized.get("optical_co_payment"):
+                        break
         
         # Clean up Health Check field
         if normalized.get("health_check"):

@@ -56,6 +56,7 @@ class TOBFileData(BaseModel):
     gender: Optional[str] = "male"  # Gender: 'male' or 'female' - determines which benefits to extract for this TOB
     base64_data: Optional[str] = None  # Base64 encoded file content (alternative to preview)
     local_network: Optional[str] = None  # Optional local network tier override per TOB/category
+    location: Optional[str] = None  # Location: 'Abu Dhabi' for DOH, other locations for DHA (for GIG PDFs)
 
 
 class ProductsWithRecommendationJSONRequest(BaseModel):
@@ -3750,6 +3751,7 @@ class TOBFileWithCategory(BaseModel):
     base64_data: Optional[str] = None  # direct base64 data
     category: str  # Category: A, B, C, etc.
     gender: Optional[str] = "male"  # Gender: 'male' or 'female'
+    location: Optional[str] = None  # Location: 'Abu Dhabi' for DOH, other locations for DHA (for GIG PDFs)
 
 
 class ExtractTOBBenefitsRequest(BaseModel):
@@ -3905,7 +3907,8 @@ async def extract_tob_benefits(
                 preview=tob_data.preview,
                 category=tob_data.category,
                 gender=tob_data.gender,
-                base64_data=tob_data.base64_data
+                base64_data=tob_data.base64_data,
+                location=getattr(tob_data, 'location', None)  # Pass location if provided
             )
             current_tobs_list.append(file_data)
         
@@ -3916,7 +3919,8 @@ async def extract_tob_benefits(
                 preview=tob_data.preview,
                 category=tob_data.category,
                 gender=tob_data.gender,
-                base64_data=tob_data.base64_data
+                base64_data=tob_data.base64_data,
+                location=getattr(tob_data, 'location', None)  # Pass location if provided
             )
             other_tobs_list.append(file_data)
     else:
@@ -3925,7 +3929,7 @@ async def extract_tob_benefits(
         other_tobs_list = json_request.otherTobs or []
     
     # Helper function to process a single TOB file
-    async def process_single_tob(file_data: TOBFileData, is_current: bool, insurer: Optional[str] = None) -> TOBBenefitExtractionItem:
+    async def process_single_tob(file_data: TOBFileData, is_current: bool, insurer: Optional[str] = None, location: Optional[str] = None) -> TOBBenefitExtractionItem:
         """Process a single TOB file and extract benefit pointers"""
         filename = file_data.path
         
@@ -4007,13 +4011,23 @@ async def extract_tob_benefits(
             if category:
                 print(f"DEBUG: Using category '{category}' for benefit extraction (CIGNA SC mapping: CAT 1->A, CAT 2->B, CAT 3->C)")
             
+            # Get location from file_data or parameter (for GIG PDFs - DHA vs DOH extraction)
+            file_location = file_data.location if hasattr(file_data, 'location') and file_data.location else location
+            if file_location:
+                print(f"DEBUG: Using location '{file_location}' for benefit extraction (GIG PDFs: DOH for Abu Dhabi, DHA for others)")
+            
             loop = asyncio.get_event_loop()
             with ThreadPoolExecutor() as executor:
                 # Use lambda to properly bind the instance method with arguments
-                # Capture category in closure for CIGNA SC mapping
+                # Capture category and location in closure
                 benefit_pointers = await loop.run_in_executor(
                     executor,
-                    lambda cat=category: file_extraction_service.extract_benefit_pointers(temp_file_path, insurer=insurer, category=cat)
+                    lambda cat=category, loc=file_location: file_extraction_service.extract_benefit_pointers(
+                        temp_file_path, 
+                        insurer=insurer, 
+                        category=cat,
+                        location=loc
+                    )
                 )
             
             return TOBBenefitExtractionItem(
@@ -4040,11 +4054,15 @@ async def extract_tob_benefits(
     
     # Add current TOBs tasks
     for file_data in current_tobs_list:
-        all_tasks.append(process_single_tob(file_data, is_current=True, insurer=insurer))
+        # Get location from file_data if available
+        file_location = file_data.location if hasattr(file_data, 'location') and file_data.location else None
+        all_tasks.append(process_single_tob(file_data, is_current=True, insurer=insurer, location=file_location))
     
     # Add other TOBs tasks
     for file_data in other_tobs_list:
-        all_tasks.append(process_single_tob(file_data, is_current=False, insurer=insurer))
+        # Get location from file_data if available
+        file_location = file_data.location if hasattr(file_data, 'location') and file_data.location else None
+        all_tasks.append(process_single_tob(file_data, is_current=False, insurer=insurer, location=file_location))
     
     # Execute all tasks in parallel
     results = await asyncio.gather(*all_tasks, return_exceptions=True)
