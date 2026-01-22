@@ -1649,13 +1649,21 @@ def _filter_external_api_items(
     
     for item in items:
         item_id = item.get("id", "N/A")
+        network_name = item.get("networkName", "")
+        
+        # Log all plans, especially those with "SILVER CLASSIC" in the name
+        if "silver classic" in network_name.lower():
+            print(f"DEBUG: [SILVER CLASSIC PLAN] Found plan {item_id} with networkName '{network_name}' - checking filters...")
+            print(f"DEBUG: [SILVER CLASSIC PLAN] isArchived={item.get('isArchived')}, planAccessCategory={item.get('planAccessCategory')}, effectiveToDate={item.get('effectiveToDate')}")
+            print(f"DEBUG: [SILVER CLASSIC PLAN] targetGroupCategory={item.get('targetGroupCategory')}, productID={item.get('productID')}, networkID={item.get('networkID')}")
+        
         if item.get("isArchived", True):
-            if category:  # Only log if category filtering is active
-                print(f"DEBUG: Filtering out plan {item_id} - isArchived=True")
+            if "silver classic" in network_name.lower() or category:
+                print(f"DEBUG: Filtering out plan {item_id} ({network_name}) - isArchived=True")
             continue
         if item.get("planAccessCategory") != "Public":
-            if category:
-                print(f"DEBUG: Filtering out plan {item_id} - planAccessCategory != 'Public'")
+            if "silver classic" in network_name.lower() or category:
+                print(f"DEBUG: Filtering out plan {item_id} ({network_name}) - planAccessCategory != 'Public'")
             continue
         
         effective_to_date_str = item.get("effectiveToDate")
@@ -1663,20 +1671,20 @@ def _filter_external_api_items(
             try:
                 effective_to_date = datetime.strptime(effective_to_date_str, "%d-%b-%Y").date()
                 if effective_to_date < today:
-                    if category:
-                        print(f"DEBUG: Filtering out plan {item_id} - expired (effectiveToDate: {effective_to_date_str})")
+                    if "silver classic" in network_name.lower() or category:
+                        print(f"DEBUG: Filtering out plan {item_id} ({network_name}) - expired (effectiveToDate: {effective_to_date_str})")
                     continue
             except (ValueError, TypeError):
                 continue
         
         if target_group_category and item.get("targetGroupCategory") != target_group_category:
-            if category:
-                print(f"DEBUG: Filtering out plan {item_id} - targetGroupCategory mismatch: '{item.get('targetGroupCategory')}' != '{target_group_category}'")
+            if "silver classic" in network_name.lower() or category:
+                print(f"DEBUG: Filtering out plan {item_id} ({network_name}) - targetGroupCategory mismatch: '{item.get('targetGroupCategory')}' != '{target_group_category}'")
             continue
         
         if item.get("productID") != product_id or item.get("networkID") != claim_handler_id:
-            if category:
-                print(f"DEBUG: Filtering out plan {item_id} - productID/networkID mismatch: productID={item.get('productID')} (expected {product_id}), networkID={item.get('networkID')} (expected {claim_handler_id})")
+            if "silver classic" in network_name.lower() or category:
+                print(f"DEBUG: Filtering out plan {item_id} ({network_name}) - productID/networkID mismatch: productID={item.get('productID')} (expected {product_id}), networkID={item.get('networkID')} (expected {claim_handler_id})")
             continue
         
         # Filter by planCategoryID if category is provided
@@ -1687,19 +1695,32 @@ def _filter_external_api_items(
                 continue
         
         category = item.get("category", "")
+        network_name = item.get("networkName", "")
+        
+        # Location filter
+        # When location is provided, filter strictly by DHA/DOH
+        # When location is NOT provided, allow both DHA and DOH plans (be more lenient)
         if location:
             location_lower = location.lower().strip()
             if location_lower in ["abu dhabi", "abudhabi", "abu dhabi emirate"]:
+                # Abu Dhabi requires DOH plans (not DHA)
                 if "DOH" not in category or "DHA" in category:
+                    if "silver classic" in network_name.lower():
+                        print(f"DEBUG: Filtering out plan {item_id} ({network_name}) - location filter (Abu Dhabi): category='{category}' doesn't match DOH requirement")
                     continue
             else:
+                # Non-Abu Dhabi locations require DHA plans (not DOH)
                 if "DHA" not in category or "DOH" in category:
+                    if "silver classic" in network_name.lower():
+                        print(f"DEBUG: Filtering out plan {item_id} ({network_name}) - location filter (non-Abu Dhabi): category='{category}' doesn't match DHA requirement")
                     continue
         else:
-            if "DHA" not in category or "DOH" in category:
+            # No location provided - allow both DHA and DOH plans
+            # Only filter out if category doesn't contain either DHA or DOH
+            if "DHA" not in category and "DOH" not in category:
+                if "silver classic" in network_name.lower():
+                    print(f"DEBUG: Filtering out plan {item_id} ({network_name}) - location filter (no location): category='{category}' doesn't contain DHA or DOH")
                 continue
-        
-        network_name = item.get("networkName", "")
         if mapped_network_tier_names:
             matches_network = False
             network_name_lower = network_name.lower()
@@ -1725,6 +1746,32 @@ def _filter_external_api_items(
                 
                 # PRIORITY 2: Enhanced keyword matching (more precise than substring)
                 # For NAS network tiers:
+                # PRIORITY 2.1: MEDNET tier matching (Gold, Silver Premium, Silver Classic, Green, Emerald)
+                # Handle multi-word MEDNET tier names - check this BEFORE NAS/NEURON keyword matching
+                mednet_tiers = {
+                    "gold": ["gold"],
+                    "silver premium": ["silver premium"],
+                    "silver classic": ["silver classic"],
+                    "green": ["green"],
+                    "emerald": ["emerald"]
+                }
+                
+                tier_name_lower_normalized = tier_name_lower.strip()
+                print(f"DEBUG: Checking MEDNET tier match - tier_name_lower_normalized: '{tier_name_lower_normalized}', network_name_lower: '{network_name_lower}'")
+                if tier_name_lower_normalized in mednet_tiers:
+                    keywords = mednet_tiers[tier_name_lower_normalized]
+                    print(f"DEBUG: Found MEDNET tier '{tier_name_lower_normalized}' in mednet_tiers, keywords: {keywords}")
+                    # Check if any keyword appears in the network name (case-insensitive)
+                    keyword_match = any(keyword in network_name_lower for keyword in keywords)
+                    print(f"DEBUG: Keyword match result: {keyword_match} (checking if any of {keywords} is in '{network_name_lower}')")
+                    if keyword_match:
+                        matches_network = True
+                        print(f"DEBUG: Plan {item.get('id', 'N/A')} matched tier '{tier_name}' in networkName '{network_name}' (MEDNET tier keyword match: {keywords})")
+                        break
+                else:
+                    print(f"DEBUG: Tier '{tier_name_lower_normalized}' not found in mednet_tiers. Available keys: {list(mednet_tiers.keys())}")
+                
+                # PRIORITY 2.2: Enhanced keyword matching for NAS/NEURON network tiers
                 tier_keywords = {
                     "cn": ["comprehensive", "platinum"],  # CN does NOT include "comprehensive plus" (that's CN+)
                     "cn+": ["comprehensive plus"],  # CN+ (Comprehensive Plus) is a separate tier
@@ -1828,21 +1875,28 @@ def _derive_tier_filters(
     claim_handler_name: Optional[str],
     tier_mapping_service: NetworkTierMappingService,
     product_name: Optional[str] = None,
-    network_mapping_service: Optional[NetworkMappingService] = None
+    network_mapping_service: Optional[NetworkMappingService] = None,
+    insurer_name: Optional[str] = None
 ) -> Dict[str, List[Any]]:
     """Return tier name and tier number filters from a local network string."""
     filters = {"names": [], "numbers": []}
     if not local_network_value:
         return filters
     
-    if product_name and network_mapping_service and claim_handler_name:
+    # Use insurer_name for network mapping if available, otherwise fall back to product_name
+    # The network_mapping_service.map_network expects provider/insurer name (e.g., "sukoon"), not product name (e.g., "maxmed")
+    provider_name_for_mapping = insurer_name if insurer_name else product_name
+    print(f"DEBUG: [_derive_tier_filters] Using provider_name='{provider_name_for_mapping}' (insurer_name='{insurer_name}', product_name='{product_name}') for network mapping")
+    
+    if provider_name_for_mapping and network_mapping_service and claim_handler_name:
         try:
             mapped_result = network_mapping_service.map_network(
-                provider_name=product_name,
+                provider_name=provider_name_for_mapping,
                 local_network=local_network_value,
                 claim_administrator=claim_handler_name
             )
             if mapped_result:
+                print(f"DEBUG: [_derive_tier_filters] Network mapping result: {mapped_result} (network: {mapped_result[0]}, tier: {mapped_result[1]})")
                 mapped_network, mapped_tier = mapped_result
                 maxhealth_network = tier_mapping_service.get_maxhealth_network(mapped_network)
                 if maxhealth_network:
@@ -1951,7 +2005,8 @@ async def _get_plan_recommendation_for_category(
     location: Optional[str],
     product_name: Optional[str],
     sql_server_db: Session,
-    tpa: Optional[str] = None
+    tpa: Optional[str] = None,
+    insurer_name: Optional[str] = None
 ) -> Optional[Dict[str, Any]]:
     """Get plan recommendation for a single category."""
     try:
@@ -2088,14 +2143,15 @@ async def _get_plan_recommendation_for_category(
             else:
                 # For non-MAXGLOBAL products, use old logic
                 network_mapping_service = NetworkMappingService()
-                print(f"DEBUG: Getting plan recommendation - local_network: '{local_network}', claim_handler: '{claim_handler_name}', product: '{product_name}'")
+                print(f"DEBUG: Getting plan recommendation - local_network: '{local_network}', claim_handler: '{claim_handler_name}', product: '{product_name}', insurer: '{insurer_name}'")
                 
                 filters = _derive_tier_filters(
                     local_network,
                     claim_handler_name,
                     tier_mapping_service,
                     product_name=product_name,
-                    network_mapping_service=network_mapping_service
+                    network_mapping_service=network_mapping_service,
+                    insurer_name=insurer_name
                 )
                 
                 mapped_tier_names = filters["names"]
@@ -4818,7 +4874,7 @@ async def analyze_tob(
                 target_group_category_label = PolicyHolderTypeService.CATEGORY_LABELS.get(target_group_category_id)
                 print(f"DEBUG: target_group_category_id: {target_group_category_id}, label: {target_group_category_label}")
                 if target_group_category_label:
-                    print(f"DEBUG: Calling _get_plan_recommendation_for_category with local_network: '{network_result.local_network}'")
+                    print(f"DEBUG: Calling _get_plan_recommendation_for_category with local_network: '{network_result.local_network}', insurer: '{final_insurer}'")
                     plan_recommendation = await _get_plan_recommendation_for_category(
                         category=category or "",
                         claim_handler_id=claim_handler_id,
@@ -4828,7 +4884,8 @@ async def analyze_tob(
                         location=location,  # Use form parameter if provided
                         product_name=product_name,
                         sql_server_db=sql_server_db,
-                        tpa=network_result.tpa  # Pass TPA from network_result
+                        tpa=network_result.tpa,  # Pass TPA from network_result
+                        insurer_name=final_insurer  # Pass insurer name for network mapping
                     )
                     print(f"DEBUG: plan_recommendation result: {plan_recommendation is not None}")
                 else:

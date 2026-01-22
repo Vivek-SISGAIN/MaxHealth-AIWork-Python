@@ -217,6 +217,18 @@ class NetworkMappingService:
             "advance": ("MEDNET", "Emerald"),  # Tier-5 -> Emerald
         },
         
+        # Sukoon mappings (same as Oman Insurance - Tier-1: Premium/Comprehensive Plus, Tier-2: Edge, Tier-3: Standard/Signature, Tier-4: Basic, Tier-5: Advance)
+        "sukoon": {
+            "premium": ("MEDNET", "Gold"),  # Tier-1 -> Gold
+            "comprehensive plus": ("MEDNET", "Gold"),  # Tier-1 -> Gold
+            "edge": ("MEDNET", "Silver Premium"),  # Tier-2 -> Silver Premium
+            "standard": ("MEDNET", "Silver Classic"),  # Tier-3 -> Silver Classic
+            "signature": ("MEDNET", "Silver Classic"),  # Tier-3 -> Silver Classic
+            "signature network": ("MEDNET", "Silver Classic"),  # Tier-3 -> Silver Classic (Signature Network)
+            "basic": ("MEDNET", "Green"),  # Tier-4 -> Green
+            "advance": ("MEDNET", "Emerald"),  # Tier-5 -> Emerald
+        },
+        
         # AXA Insurance mappings (Tier-1: Star Plus/AXA 1/Star/AXA 2, Tier-2: Star/AXA 3/AXA 4, Tier-3: Diamond/AXA 5, Tier-4: Pearl/AXA 6)
         "axa": {
             "star plus": ("MEDNET", "Gold"),  # Tier-1 -> Gold
@@ -779,6 +791,17 @@ class NetworkMappingService:
         for mapped_local, mapped_result in provider_mapping.items():
             if local_net_normalized in mapped_local or mapped_local in local_net_normalized:
                 return mapped_result
+        
+        # FALLBACK: For Sukoon, if no match found, try using Oman Insurance mappings
+        if provider_normalized == "sukoon":
+            oman_mapping = self.NETWORK_MAPPING.get("oman insurance", {})
+            if local_net_normalized in oman_mapping:
+                return oman_mapping[local_net_normalized]
+            # Try fuzzy match in Oman Insurance mappings
+            for mapped_local, mapped_result in oman_mapping.items():
+                if local_net_normalized in mapped_local or mapped_local in local_net_normalized:
+                    print(f"DEBUG: [Network Mapping] Sukoon local network '{local_network}' not found in Sukoon mapping, using Oman Insurance mapping: '{mapped_local}' -> {mapped_result}")
+                    return mapped_result
         
         # If no match found and local network was provided but doesn't match,
         # default to claim administrator's tier 1
