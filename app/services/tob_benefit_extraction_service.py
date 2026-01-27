@@ -1981,18 +1981,25 @@ EXAMPLES OF GOOD EXTRACTIONS:
         # The LLM should extract the exact text/value, not simplified versions
         
         # POST-PROCESSING: Calculate Co-Payment on Pharmacy from Pharmaceuticals coverage percentage
-        # If Pharmaceuticals has coverage percentage (e.g., "90% covered") or "Covered" status, calculate co-payment as remaining percentage
+        # If Pharmaceuticals has coverage percentage (e.g., "90% covered") or a 100%-coverage status,
+        # calculate co-payment as the remaining percentage. Phrases like "Covered in full",
+        # "Full Refund at Network Hospitals (Fully covered)", or "Fully covered" all mean 100% covered → Nil co-pay.
         pharmaceuticals = normalized.get("pharmaceuticals_drugs_sublimit")
         if pharmaceuticals and isinstance(pharmaceuticals, str):
             pharmaceuticals_lower = pharmaceuticals.lower().strip()
             calculated_co_pay = None
             coverage_pct = None
             
-            # Check if Pharmaceuticals is just "Covered" (without percentage) - treat as 100% covered
-            if pharmaceuticals_lower == "covered":
+            # Treat generic 100%-coverage phrases as 100% covered
+            if (
+                pharmaceuticals_lower == "covered"
+                or pharmaceuticals_lower == "covered in full"
+                or "full refund" in pharmaceuticals_lower
+                or "fully covered" in pharmaceuticals_lower
+            ):
                 calculated_co_pay = "Nil"
                 coverage_pct = 100
-                print(f"DEBUG: Pharmaceuticals status is 'Covered' (100% covered) → Co-Payment on Pharmacy = 'Nil'")
+                print(f"DEBUG: Pharmaceuticals status is '{pharmaceuticals}' (100% covered) → Co-Payment on Pharmacy = 'Nil'")
             # Check if Pharmaceuticals contains coverage percentage
             else:
                 coverage_match = re.search(r'(\d+)%\s*covered', pharmaceuticals, re.IGNORECASE)
@@ -2020,6 +2027,35 @@ EXAMPLES OF GOOD EXTRACTIONS:
                     normalized["co_payment_on_pharmacy"] = calculated_co_pay
                     if coverage_pct:
                         print(f"DEBUG: Replaced provider-specific Co-Payment on Pharmacy with calculated value from Pharmaceuticals: {coverage_pct}% covered → {calculated_co_pay} co-payment")
+
+        # POST-PROCESSING: Derive Pharmaceuticals coverage from explicit pharmacy co-pay (reverse inference)
+        # Some TOBs state Medications with an explicit co-pay (e.g., "20% Copay") without separately stating a % covered.
+        # If we have an explicit pharmacy co-pay percentage and pharmaceuticals is a generic "Covered in full" style string,
+        # correct pharmaceuticals to the remaining coverage percentage (e.g., 20% copay → 80% covered).
+        current_pharmacy_co_pay = normalized.get("co_payment_on_pharmacy")
+        pharmaceuticals = normalized.get("pharmaceuticals_drugs_sublimit")
+        if (
+            isinstance(current_pharmacy_co_pay, str)
+            and isinstance(pharmaceuticals, str)
+            and current_pharmacy_co_pay.strip()
+            and pharmaceuticals.strip()
+        ):
+            copay_match = re.search(r'(\d{1,3})\s*%\s*(?:co-?\s*pay|copay|co-?\s*payment|coinsurance|co-?\s*insurance)?', current_pharmacy_co_pay, re.IGNORECASE)
+            if copay_match:
+                copay_pct = int(copay_match.group(1))
+                if 0 <= copay_pct <= 100:
+                    pharm_lower = pharmaceuticals.lower().strip()
+                    is_generic_full_coverage = (
+                        pharm_lower in ["covered", "covered in full", "100% covered"]
+                        or "full refund" in pharm_lower
+                        or "fully covered" in pharm_lower
+                    )
+                    if is_generic_full_coverage and copay_pct > 0:
+                        derived_cov = 100 - copay_pct
+                        normalized["pharmaceuticals_drugs_sublimit"] = f"{derived_cov}% covered"
+                        print(
+                            f"DEBUG: Derived Pharmaceuticals coverage from pharmacy co-pay: {copay_pct}% copay → {derived_cov}% covered (was '{pharmaceuticals}')"
+                        )
         
         # POST-PROCESSING: Clean up Deductible/Excess on Consultation
         # BUPA TOBs: Extract CO-INSURANCE DETAILS (e.g., "20% co-insurance up to AED 50")
@@ -2068,7 +2104,7 @@ EXAMPLES OF GOOD EXTRACTIONS:
                     else:
                         print(f"DEBUG: [BUPA] No co-insurance pattern found in: '{deductible_excess}'")
             else:
-                # Non-BUPA: Extract deductible amount if present, otherwise extract coverage percentage
+                # Non-BUPA: Extract deductible/copay amount if present, otherwise extract coverage percentage
                 # Pattern 1: Check if it contains deductible amounts (e.g., "AED 50", "AED 50 deductible") - PRIORITY
                 deductible_match = re.search(r'(?:deductible|excess)\s*(?:of\s*)?(AED\s*\d+)|(AED\s*\d+)\s*(?:deductible|excess)', deductible_excess, re.IGNORECASE)
                 if deductible_match:
@@ -2077,6 +2113,12 @@ EXAMPLES OF GOOD EXTRACTIONS:
                     if deductible_amount:
                         normalized["deductible_excess_on_consultation"] = deductible_amount.strip()
                         print(f"DEBUG: Extracted deductible amount: '{deductible_excess}' → '{normalized['deductible_excess_on_consultation']}'")
+                # Pattern 1b: Check for copay patterns (e.g., "20% copay subject to a maximum of AED 50")
+                elif re.search(r'\d+%\s*copay|copay.*?AED\s*\d+|maximum.*?AED\s*\d+|subject\s+to.*?AED\s*\d+', deductible_excess, re.IGNORECASE):
+                    # Extract the complete copay/deductible text (e.g., "20% copay subject to a maximum of AED 50 per claim")
+                    # This is valid deductible/excess information, so keep it as-is
+                    normalized["deductible_excess_on_consultation"] = deductible_excess.strip()
+                    print(f"DEBUG: Extracted copay/deductible pattern: '{deductible_excess}' → '{normalized['deductible_excess_on_consultation']}'")
                 # Pattern 2: "X% paid (Y% co-insurance...)" -> Extract "X% covered"
                 elif re.search(r'(\d+)%\s*paid\s*\([^)]*co-?insurance', deductible_excess, re.IGNORECASE):
                     paid_pattern = re.search(r'(\d+)%\s*paid\s*\([^)]*co-?insurance', deductible_excess, re.IGNORECASE)
@@ -2084,8 +2126,8 @@ EXAMPLES OF GOOD EXTRACTIONS:
                         coverage_pct = paid_pattern.group(1)
                         normalized["deductible_excess_on_consultation"] = f"{coverage_pct}% covered"
                         print(f"DEBUG: Extracted coverage percentage from 'X% paid' pattern: '{deductible_excess}' → '{normalized['deductible_excess_on_consultation']}'")
-                # Pattern 3: Check if it contains deductible amounts (e.g., "AED 50", "AED 50 deductible")
-                elif re.search(r'AED\s*\d+|deductible\s*of\s*AED\s*\d+', deductible_excess, re.IGNORECASE):
+                # Pattern 3: Check if it contains deductible amounts (e.g., "AED 50", "AED 50 deductible", "maximum of AED 50")
+                elif re.search(r'AED\s*\d+|deductible\s*of\s*AED\s*\d+|maximum\s+(?:of\s+)?AED\s*\d+|subject\s+to\s+(?:a\s+)?maximum\s+(?:of\s+)?AED\s*\d+', deductible_excess, re.IGNORECASE):
                     # Check if it also contains coverage percentage
                     coverage_match = re.search(r'(\d+)%\s*covered|within\s+.*?(\d+)%\s*covered|outside\s+.*?(\d+)%\s*covered', deductible_excess, re.IGNORECASE)
                     if coverage_match:
@@ -2106,10 +2148,11 @@ EXAMPLES OF GOOD EXTRACTIONS:
                                 normalized["deductible_excess_on_consultation"] = f"{simple_coverage.group(1)}% covered"
                                 print(f"DEBUG: Extracted coverage percentage from Deductible/Excess on Consultation: {normalized['deductible_excess_on_consultation']}")
                     else:
-                        # Contains deductible but no coverage percentage - this is wrong, log warning
-                        print(f"WARNING: Deductible/Excess on Consultation contains deductible amount but no coverage percentage: {deductible_excess}")
-                        print(f"WARNING: The LLM should have extracted a coverage percentage (e.g., '100% covered') from the 'Physician Consultation' section instead of the deductible amount. Please check the PDF to ensure the coverage percentage exists in the same row/section as 'Physician Consultation'.")
-                # Pattern 3: If it contains co-insurance text but no "X% paid" pattern, try to extract coverage percentage
+                        # Contains deductible/copay but no coverage percentage - extract the deductible/copay amount as-is
+                        # This is valid deductible/excess information, so keep it
+                        normalized["deductible_excess_on_consultation"] = deductible_excess.strip()
+                        print(f"DEBUG: Extracted deductible/copay amount (no coverage percentage found): '{deductible_excess}' → '{normalized['deductible_excess_on_consultation']}'")
+                # Pattern 4: If it contains co-insurance text but no "X% paid" pattern, try to extract coverage percentage
                 elif "co-insurance" in deductible_lower or "coinsurance" in deductible_lower:
                     # Try to find "X% paid" or "X% covered" in the text
                     paid_match = re.search(r'(\d+)%\s*paid', deductible_excess, re.IGNORECASE)
@@ -2118,8 +2161,15 @@ EXAMPLES OF GOOD EXTRACTIONS:
                         normalized["deductible_excess_on_consultation"] = f"{coverage_pct}% covered"
                         print(f"DEBUG: Extracted coverage percentage from co-insurance text: '{deductible_excess}' → '{normalized['deductible_excess_on_consultation']}'")
                     else:
-                        print(f"WARNING: Deductible/Excess on Consultation contains co-insurance text but no 'X% paid' pattern: {deductible_excess}")
-                        print(f"WARNING: This pointer should show coverage percentage (e.g., '80% covered'), not co-insurance details.")
+                        # If co-insurance text contains deductible amounts, extract those
+                        co_insurance_with_amount = re.search(r'(\d+%\s*(?:co-?insurance|coinsurance).*?(?:up\s+to|maximum|subject\s+to).*?AED\s*\d+|\d+%\s*(?:co-?insurance|coinsurance).*?AED\s*\d+)', deductible_excess, re.IGNORECASE)
+                        if co_insurance_with_amount:
+                            normalized["deductible_excess_on_consultation"] = co_insurance_with_amount.group(0).strip()
+                            print(f"DEBUG: Extracted co-insurance with amount: '{deductible_excess}' → '{normalized['deductible_excess_on_consultation']}'")
+                        else:
+                            # Keep the co-insurance text as-is if it's the only information available
+                            normalized["deductible_excess_on_consultation"] = deductible_excess.strip()
+                            print(f"DEBUG: Keeping co-insurance text as-is: '{deductible_excess}' → '{normalized['deductible_excess_on_consultation']}'")
         
         # POST-PROCESSING: Co-Payment on Out Patient - This is an EXCEPTIONAL pointer
         # We extract the COVERAGE PERCENTAGE (e.g., "100% covered", "90% covered") from Diagnostics/Laboratory section
@@ -2156,14 +2206,32 @@ EXAMPLES OF GOOD EXTRACTIONS:
                 print(f"DEBUG: Corrected Co-Payment on Out Patient: '{co_payment_out_patient}' → '100% covered'")
             # Otherwise, keep the value as extracted (should be coverage percentage like "100% covered")
         
-        # Normalize Co-Payment on Pharmacy: "Paid in full", "Covered", "100% covered", "Nil", "NIL" should be converted to "Nil"
+        # Normalize Co-Payment on Pharmacy: "Paid in full", "Covered", "Covered in full",
+        # "Full Refund at Network Hospitals (Fully covered)", "Fully covered", "100% covered",
+        # "Nil", "NIL" should all be converted to "Nil"
         # Also check if the value was incorrectly inferred from general rules
         if normalized.get("co_payment_on_pharmacy"):
             pharmacy_co_pay = normalized["co_payment_on_pharmacy"]
             if isinstance(pharmacy_co_pay, str):
                 pharmacy_co_pay_lower = pharmacy_co_pay.lower().strip()
-                # If it says "Paid in full", "Covered", "100% covered", or "Nil", it means no co-payment
-                if pharmacy_co_pay_lower in ["paid in full", "covered", "100% covered", "nil", "nil co-insurance", "nil co-pay", "nil co-payment", "no co-payment", "no co-pay"]:
+                # If it says "Paid in full", "Covered", "Covered in full", "Full Refund", "Fully covered",
+                # "100% covered", or "Nil", it means no co-payment
+                if (
+                    pharmacy_co_pay_lower in [
+                        "paid in full",
+                        "covered",
+                        "covered in full",
+                        "100% covered",
+                        "nil",
+                        "nil co-insurance",
+                        "nil co-pay",
+                        "nil co-payment",
+                        "no co-payment",
+                        "no co-pay",
+                    ]
+                    or "full refund" in pharmacy_co_pay_lower
+                    or "fully covered" in pharmacy_co_pay_lower
+                ):
                     normalized["co_payment_on_pharmacy"] = "Nil"
                     print(f"DEBUG: Normalized Co-Payment on Pharmacy: '{pharmacy_co_pay}' → 'Nil' (no co-payment when 100% covered)")
                 # Check if the value contains "for consultations only" - this suggests it was incorrectly extracted from a consultation-specific rule

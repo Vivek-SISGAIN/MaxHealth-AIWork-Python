@@ -959,6 +959,7 @@ async def get_annual_limit_variation(
 @router.post("/plans/variations", response_model=PlanVariationsByBenefitPointersResponse)
 async def get_plan_variations_by_benefit_pointers(
     request: PlanVariationsByBenefitPointersRequest,
+    female: Optional[bool] = Query(None, description="Whether the policy holder is female; if False, maternity variations are removed from the response"),
     sql_server_db: Session = Depends(get_sql_server_db)
 ):
     """
@@ -3834,6 +3835,20 @@ async def get_plan_variations_by_benefit_pointers(
                         comparison_reason=comparison_reason[:100] if comparison_reason else None  # Truncate to 100 chars
                     )
                 )
+    
+    # If female flag is explicitly False, remove all maternity-related variations
+    # from the response (Maternity Limit, Maternity Co-Pay OP, Maternity Co-Pay IP).
+    # When female is True or not provided, keep all variations as-is.
+    if female is False:
+        maternity_variation_names = {
+            "Maternity Limit",
+            "Maternity Co-Pay OP",
+            "Maternity Co-Pay IP",
+        }
+        results = [
+            r for r in results
+            if r.variation_category_name not in maternity_variation_names
+        ]
     
     # Sort results by category (A first, then B), then by plan_id
     def sort_key(result: PlanVariationMatchResponse) -> tuple:
