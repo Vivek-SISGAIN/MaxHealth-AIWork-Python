@@ -1593,6 +1593,26 @@ async def get_plan_variations_by_benefit_pointers(
                 var_note_lower = (variation_note or "").lower()
                 tob_lower = str(benefit_value).lower()
                 
+                # Check for "not covered" matching first (before other checks)
+                # If TOB says "not covered", match variations with "not covered" in description
+                exclusion_phrases_tob = ["not covered", "not covered", "excluded", "remove", "nil", "n/a", "na"]
+                exclusion_phrases_var = ["not covered", "excluded", "remove", "nil", "n/a", "na"]
+                
+                tob_indicates_exclusion = any(phrase in tob_lower for phrase in exclusion_phrases_tob)
+                var_indicates_exclusion = any(phrase in var_desc_lower or phrase in var_note_lower for phrase in exclusion_phrases_var)
+                
+                # If both TOB and variation indicate exclusion, it's a match
+                if tob_indicates_exclusion and var_indicates_exclusion:
+                    return True
+                
+                # If TOB indicates exclusion but variation doesn't, it's not a match
+                if tob_indicates_exclusion and not var_indicates_exclusion:
+                    return False
+                
+                # If variation indicates exclusion but TOB doesn't, it's not a match (unless TOB explicitly says covered)
+                if var_indicates_exclusion and not tob_indicates_exclusion:
+                    return False
+                
                 # For percentage comparisons
                 if is_percentage_comparison or tob_percentage_value is not None:
                     # Extract percentage from variation description or note
@@ -1809,9 +1829,29 @@ async def get_plan_variations_by_benefit_pointers(
                 
                 # Helper function to check if TOB text matches a variation (for finding better matches)
                 def text_matches_variation(tob_text: str, var_text: str) -> bool:
-                    """Check if TOB text matches a variation text (more lenient than default matching)"""
+                    """Check if TOB text matches a variation text (more lenient than default matching)
+                    Now checks benefit_description (var_text) instead of benefit_name"""
                     tob_lower = (tob_text or "").lower().strip()
                     var_lower = (var_text or "").lower().strip()
+                    
+                    # Check for "not covered" matching first
+                    exclusion_phrases_tob = ["not covered", "not covered", "excluded", "remove", "nil", "n/a", "na"]
+                    exclusion_phrases_var = ["not covered", "excluded", "remove", "nil", "n/a", "na"]
+                    
+                    tob_indicates_exclusion = any(phrase in tob_lower for phrase in exclusion_phrases_tob)
+                    var_indicates_exclusion = any(phrase in var_lower for phrase in exclusion_phrases_var)
+                    
+                    # If both TOB and variation indicate exclusion, it's a match
+                    if tob_indicates_exclusion and var_indicates_exclusion:
+                        return True
+                    
+                    # If TOB indicates exclusion but variation doesn't, it's not a match
+                    if tob_indicates_exclusion and not var_indicates_exclusion:
+                        return False
+                    
+                    # If variation indicates exclusion but TOB doesn't, it's not a match
+                    if var_indicates_exclusion and not tob_indicates_exclusion:
+                        return False
                     
                     # Exact match
                     if tob_lower == var_lower:
@@ -2155,6 +2195,7 @@ async def get_plan_variations_by_benefit_pointers(
                 # For other variation categories, query HealthInsurancePlanBenefit directly
                 # (same pattern as Annual Limit and get_plan_variations)
                 # This ensures we get all variations stored in HealthInsurancePlanBenefit table
+                # IMPORTANT: Use the same query as PlanVariationService.get_plan_variations to get ALL variations
                 variation_query = text("""
                     SELECT 
                         a.ID AS AddOnID,
@@ -2176,7 +2217,7 @@ async def get_plan_variations_by_benefit_pointers(
                       AND c.IsVariation = 1
                       AND a.IsObsolete = 0
                       AND b.IsAvailable = 1
-                    ORDER BY b.AdditionalPremium, b.ID
+                    ORDER BY b.AdditionalPremium, a.Name, b.ID
                 """)
                 
                 variation_result = sql_server_db.execute(variation_query, {
@@ -2187,6 +2228,11 @@ async def get_plan_variations_by_benefit_pointers(
                 # Initialize empty list - we'll add result even if no variations found
                 all_variations = []
                 
+                # Debug: Log all variations fetched from database
+                if variation_category_id == 10:  # Optical category
+                    print(f"DEBUG: [OPTICAL VARIATIONS DB] Fetching variations from HealthInsurancePlanBenefit for plan_id={plan_id}, category_id={variation_category_id}")
+                
+                variations_from_benefit_count = 0
                 for row in variation_result:
                     addon_id = row[0]
                     plan_id_db = row[1]
@@ -2198,6 +2244,11 @@ async def get_plan_variations_by_benefit_pointers(
                     is_percentage = bool(row[7]) if row[7] is not None else None
                     is_reduction = bool(row[8]) if row[8] is not None else None
                     plan_benefit_id = row[9]
+                    
+                    # Debug: Log Optical variations
+                    if variation_category_id == 10:  # Optical category
+                        print(f"DEBUG: [OPTICAL VARIATIONS DB] Found variation from HealthInsurancePlanBenefit: ID={addon_id}, Name='{name}', Description='{description}', Premium={additional_premium}")
+                        variations_from_benefit_count += 1
                     
                     # Extract numeric value from description for display
                     variation_limit_value = _extract_numeric_value(description)
@@ -2221,43 +2272,74 @@ async def get_plan_variations_by_benefit_pointers(
                         )
                     )
                 
-                # If no variations found from HealthInsurancePlanBenefit, also check get_variation_details_for_plan
-                # (which checks HealthInsurancePlanCoverage)
-                if not all_variations:
-                    variation_details = PlanVariationService.get_variation_details_for_plan(
-                        sql_server_db, plan_id, variation_category_id
-                    )
+                # ALSO check HealthInsurancePlanCoverage for variations (some variations like "Remove" might be stored there)
+                # This is especially important for Optical category which might have "Remove Optical Benefit" in Coverage table
+                # Always check Coverage table and merge results, not just when all_variations is empty
+                variation_details = PlanVariationService.get_variation_details_for_plan(
+                    sql_server_db, plan_id, variation_category_id
+                )
+                
+                if variation_details:
+                    benefits = variation_details.get("benefits", [])
                     
-                    if variation_details:
-                        benefits = variation_details.get("benefits", [])
+                    # Track which variations we already have from HealthInsurancePlanBenefit to avoid duplicates
+                    # Use benefit_name + benefit_description as key since IDs might differ between tables
+                    existing_variation_keys = set()
+                    for v in all_variations:
+                        # Create a unique key from name and description
+                        key = (
+                            (v.benefit_name or "").lower().strip(),
+                            (v.benefit_description or "").lower().strip()
+                        )
+                        existing_variation_keys.add(key)
+                    
+                    for benefit in benefits:
+                        benefit_desc = benefit.get("benefit_description") or benefit.get("benefit_name") or ""
+                        benefit_note = benefit.get("note") or ""
+                        benefit_name = benefit.get("benefit_name") or ""
                         
-                        for benefit in benefits:
-                            benefit_desc = benefit.get("benefit_description") or benefit.get("benefit_name") or ""
-                            benefit_note = benefit.get("note") or ""
-                            
-                            # Extract numeric value for display
-                            variation_value = _extract_numeric_value(benefit_desc)
-                            if variation_value is None:
-                                variation_value = _extract_numeric_value(benefit_note)
-                            
-                            # Create variation with ai_recommended=False initially
-                            # Use plan_benefit_id if available (from HealthInsurancePlanBenefit), otherwise plan_coverage_id
-                            plan_coverage_id = benefit.get("plan_benefit_id") or benefit.get("plan_coverage_id", 0)
-                            all_variations.append(
-                                VariationBenefitResponse(
-                                    plan_coverage_id=plan_coverage_id,
-                                    benefit_id=benefit.get("benefit_id", 0),
-                                    benefit_name=benefit.get("benefit_name"),
-                                    benefit_description=benefit.get("benefit_description"),
-                                    category_name=benefit.get("category_name"),
-                                    is_covered=benefit.get("is_covered", True),
-                                    note=benefit.get("note"),
-                                    sequence=benefit.get("sequence", 0),
-                                    limit_value=variation_value or benefit.get("limit_value"),
-                                    additional_premium=benefit.get("additional_premium"),
-                                    ai_recommended=False
-                                )
+                        # Check if this variation already exists (avoid duplicates by name+description)
+                        variation_key = (
+                            (benefit_name or "").lower().strip(),
+                            (benefit_desc or "").lower().strip()
+                        )
+                        if variation_key in existing_variation_keys:
+                            print(f"DEBUG: [OPTICAL VARIATIONS DB] Skipping duplicate variation from Coverage: '{benefit_name}' - '{benefit_desc}'")
+                            continue
+                        
+                        # Extract numeric value for display
+                        variation_value = _extract_numeric_value(benefit_desc)
+                        if variation_value is None:
+                            variation_value = _extract_numeric_value(benefit_note)
+                        
+                        # Use plan_benefit_id if available (from HealthInsurancePlanBenefit), otherwise plan_coverage_id
+                        plan_coverage_id = benefit.get("plan_benefit_id") or benefit.get("plan_coverage_id", 0)
+                        benefit_id_from_coverage = benefit.get("benefit_id", 0)
+                        
+                        # Create variation with ai_recommended=False initially
+                        print(f"DEBUG: [OPTICAL VARIATIONS DB] Adding variation from Coverage table: '{benefit_name}' - '{benefit_desc}'")
+                        all_variations.append(
+                            VariationBenefitResponse(
+                                plan_coverage_id=plan_coverage_id,
+                                benefit_id=benefit_id_from_coverage,
+                                benefit_name=benefit_name,
+                                benefit_description=benefit.get("benefit_description"),
+                                category_name=benefit.get("category_name"),
+                                is_covered=benefit.get("is_covered", True),
+                                note=benefit.get("note"),
+                                sequence=benefit.get("sequence", 0),
+                                limit_value=variation_value or benefit.get("limit_value"),
+                                additional_premium=benefit.get("additional_premium"),
+                                ai_recommended=False
                             )
+                        )
+                
+                # Debug: Log summary of variations fetched
+                if variation_category_id == 10:  # Optical category
+                    print(f"DEBUG: [OPTICAL VARIATIONS DB] Total variations from HealthInsurancePlanBenefit: {variations_from_benefit_count}")
+                    print(f"DEBUG: [OPTICAL VARIATIONS DB] Total variations after merging with Coverage: {len(all_variations)}")
+                    for idx, v in enumerate(all_variations):
+                        print(f"DEBUG: [OPTICAL VARIATIONS DB] Variation {idx+1}: Name='{v.benefit_name}', Description='{v.benefit_description}'")
                 
                 # Sort by limit_value ascending, then by additional_premium ascending
                 # Default plan values (additional_premium = 0 or null) should come first
@@ -2266,17 +2348,110 @@ async def get_plan_variations_by_benefit_pointers(
                     x.additional_premium if x.additional_premium is not None else 0.0
                 ))
                 
-                # Extract numeric value from TOB first (needed for numeric matching before full coverage check)
-                tob_numeric_value_for_matching = _extract_numeric_value_from_benefit_pointer(benefit_value)
-                
-                # Initialize flags to track if numeric match was found (for use in later comparison logic)
+                # Initialize flags to track if match was found early (for use in later comparison logic)
                 numeric_match_found_early = False
                 comparison_reason_early = ""
                 meets_requirement_early = False
                 
+                # EARLY CHECK: If TOB indicates exclusion (not covered, remove, etc.), handle it immediately
+                # This should happen BEFORE any other comparison logic
+                tob_lower_early = str(benefit_value).lower() if benefit_value else ""
+                exclusion_phrases_early = ["not covered", "excluded", "remove", "nil"]
+                tob_indicates_exclusion_early = any(phrase in tob_lower_early for phrase in exclusion_phrases_early)
+                
+                if tob_indicates_exclusion_early:
+                    endpoint_logger.info(f"[EARLY EXCLUSION CHECK] TOB indicates exclusion: '{benefit_value}', checking {len(all_variations)} variations")
+                    
+                    # Determine which exclusion phrase TOB uses
+                    tob_exclusion_phrase_early = None
+                    for phrase in exclusion_phrases_early:
+                        if phrase in tob_lower_early:
+                            tob_exclusion_phrase_early = phrase
+                            break
+                    
+                    # Find exact matches first
+                    exact_exclusion_matches_early = []
+                    partial_exclusion_matches_early = []
+                    
+                    for v in all_variations:
+                        var_desc_lower = (v.benefit_description or "").lower().strip()
+                        var_name_lower = (v.benefit_name or "").lower().strip()
+                        
+                        if tob_exclusion_phrase_early:
+                            if tob_exclusion_phrase_early in var_desc_lower:
+                                exact_exclusion_matches_early.append(v)
+                                endpoint_logger.info(f"[EARLY EXCLUSION] Found EXACT match in description: '{v.benefit_name}' - '{v.benefit_description}'")
+                            elif tob_exclusion_phrase_early in var_name_lower:
+                                exact_exclusion_matches_early.append(v)
+                                endpoint_logger.info(f"[EARLY EXCLUSION] Found EXACT match in name: '{v.benefit_name}' - '{v.benefit_description}'")
+                        
+                        # Check for partial matches
+                        is_exact_match_early = tob_exclusion_phrase_early and (
+                            (tob_exclusion_phrase_early in var_desc_lower) or
+                            (tob_exclusion_phrase_early in var_name_lower)
+                        )
+                        
+                        if not is_exact_match_early:
+                            var_indicates_exclusion_early = any(phrase in var_desc_lower or phrase in var_name_lower for phrase in exclusion_phrases_early)
+                            if var_indicates_exclusion_early:
+                                partial_exclusion_matches_early.append(v)
+                    
+                    # Select best match
+                    exclusion_variation_early = None
+                    if exact_exclusion_matches_early:
+                        desc_matches_early = [v for v in exact_exclusion_matches_early if tob_exclusion_phrase_early in (v.benefit_description or "").lower()]
+                        exclusion_variation_early = desc_matches_early[0] if desc_matches_early else exact_exclusion_matches_early[0]
+                        endpoint_logger.info(f"[EARLY EXCLUSION] Selected EXACT match: '{exclusion_variation_early.benefit_name}' - '{exclusion_variation_early.benefit_description}'")
+                    elif partial_exclusion_matches_early:
+                        exclusion_variation_early = partial_exclusion_matches_early[0]
+                        endpoint_logger.info(f"[EARLY EXCLUSION] Selected PARTIAL match: '{exclusion_variation_early.benefit_name}' - '{exclusion_variation_early.benefit_description}'")
+                    
+                    # If we found an exclusion match, mark it and skip other comparison logic
+                    if exclusion_variation_early:
+                        for i, var in enumerate(all_variations):
+                            if (var.plan_coverage_id == exclusion_variation_early.plan_coverage_id and 
+                                var.benefit_id == exclusion_variation_early.benefit_id):
+                                all_variations[i] = VariationBenefitResponse(
+                                    plan_coverage_id=var.plan_coverage_id,
+                                    benefit_id=var.benefit_id,
+                                    benefit_name=var.benefit_name,
+                                    benefit_description=var.benefit_description,
+                                    category_name=var.category_name,
+                                    is_covered=var.is_covered,
+                                    note=var.note,
+                                    sequence=var.sequence,
+                                    limit_value=var.limit_value,
+                                    additional_premium=var.additional_premium,
+                                    ai_recommended=True  # Mark as recommended
+                                )
+                                break
+                        # Set flags to skip other comparison logic
+                        numeric_match_found_early = True
+                        meets_requirement_early = True
+                        comparison_reason_early = f"TOB indicates exclusion ({benefit_value}) - matched variation: {exclusion_variation_early.benefit_name}"
+                        endpoint_logger.info(f"[EARLY EXCLUSION] Set early match flags - variation: '{exclusion_variation_early.benefit_name}' - '{exclusion_variation_early.benefit_description}', will skip other comparison logic")
+                        
+                        # Store the early exclusion variation for later use (use a unique key to avoid scope issues)
+                        # Store in a way that's accessible in response building
+                        early_exclusion_variation_stored = {
+                            'plan_coverage_id': exclusion_variation_early.plan_coverage_id,
+                            'benefit_id': exclusion_variation_early.benefit_id,
+                            'benefit_name': exclusion_variation_early.benefit_name,
+                            'benefit_description': exclusion_variation_early.benefit_description
+                        }
+                        # Also store the actual variation object reference if possible
+                        early_exclusion_variation_object = exclusion_variation_early
+                
+                # Extract numeric value from TOB first (needed for numeric matching before full coverage check)
+                tob_numeric_value_for_matching = _extract_numeric_value_from_benefit_pointer(benefit_value)
+                
                 # Check if TOB indicates full coverage (100% covered, fully covered, paid in full, etc.)
                 # If so, filter out all variations with co-payments and only keep Nil/default variations
+                # IMPORTANT: Exclude "not covered" and other exclusion phrases from matching "covered"
                 tob_value_lower = str(benefit_value).lower() if benefit_value else ""
+                exclusion_phrases_for_full_coverage_check = ["not covered", "excluded", "remove", "not"]
+                tob_indicates_exclusion_for_full_coverage = any(phrase in tob_value_lower for phrase in exclusion_phrases_for_full_coverage_check)
+                
                 full_coverage_indicators = [
                     "100% covered",
                     "fully covered",
@@ -2285,11 +2460,17 @@ async def get_plan_variations_by_benefit_pointers(
                     "100% paid",
                     "fully paid",
                     "100%",
-                    "covered",
                     "in full"
                 ]
                 
-                tob_indicates_full_coverage = any(indicator in tob_value_lower for indicator in full_coverage_indicators)
+                # Only check for full coverage if TOB doesn't indicate exclusion
+                # Also check for "covered" separately, but only if it's not part of "not covered"
+                tob_indicates_full_coverage = False
+                if not tob_indicates_exclusion_for_full_coverage:
+                    tob_indicates_full_coverage = any(indicator in tob_value_lower for indicator in full_coverage_indicators)
+                    # Check for "covered" separately, but make sure it's not "not covered"
+                    if "covered" in tob_value_lower and "not covered" not in tob_value_lower:
+                        tob_indicates_full_coverage = True
                 
                 # If TOB indicates full coverage AND has a numeric value (e.g., "paid in full up to 30 visits"),
                 # prioritize matching the numeric value over full coverage matching
@@ -2416,9 +2597,29 @@ async def get_plan_variations_by_benefit_pointers(
                 
                 # Helper function to check if TOB text matches a variation (for finding better matches)
                 def text_matches_variation(tob_text: str, var_text: str) -> bool:
-                    """Check if TOB text matches a variation text (more lenient than default matching)"""
+                    """Check if TOB text matches a variation text (more lenient than default matching)
+                    Now checks benefit_description (var_text) instead of benefit_name"""
                     tob_lower = (tob_text or "").lower().strip()
                     var_lower = (var_text or "").lower().strip()
+                    
+                    # Check for "not covered" matching first
+                    exclusion_phrases_tob = ["not covered", "not covered", "excluded", "remove", "nil", "n/a", "na"]
+                    exclusion_phrases_var = ["not covered", "excluded", "remove", "nil", "n/a", "na"]
+                    
+                    tob_indicates_exclusion = any(phrase in tob_lower for phrase in exclusion_phrases_tob)
+                    var_indicates_exclusion = any(phrase in var_lower for phrase in exclusion_phrases_var)
+                    
+                    # If both TOB and variation indicate exclusion, it's a match
+                    if tob_indicates_exclusion and var_indicates_exclusion:
+                        return True
+                    
+                    # If TOB indicates exclusion but variation doesn't, it's not a match
+                    if tob_indicates_exclusion and not var_indicates_exclusion:
+                        return False
+                    
+                    # If variation indicates exclusion but TOB doesn't, it's not a match
+                    if var_indicates_exclusion and not tob_indicates_exclusion:
+                        return False
                     
                     # Exact match
                     if tob_lower == var_lower:
@@ -2797,6 +2998,8 @@ async def get_plan_variations_by_benefit_pointers(
                 comparison_reason = comparison_reason_early if 'comparison_reason_early' in locals() else f"Matched variation with numeric value"
                 meets_requirement = meets_requirement_early if 'meets_requirement_early' in locals() else True
                 print(f"DEBUG: Using early numeric match results. comparison_reason: {comparison_reason}, meets_requirement: {meets_requirement}")
+                # CRITICAL: Store that we have an early exclusion match to prevent overwriting
+                has_early_exclusion_in_comparison_reason = comparison_reason and ("exclusion" in comparison_reason.lower() or "not covered" in comparison_reason.lower() or "remove" in comparison_reason.lower())
                 # Skip all the recommendation logic below since we already found a match
                 # Continue to the response building section
             else:
@@ -2807,7 +3010,11 @@ async def get_plan_variations_by_benefit_pointers(
                 tob_numeric_value = _extract_numeric_value_from_benefit_pointer(benefit_value)
                 
                 # Check if TOB indicates full coverage - if so, only return default/Nil variation
+                # IMPORTANT: Exclude "not covered" and other exclusion phrases from matching "covered"
                 tob_value_lower = str(benefit_value).lower() if benefit_value else ""
+                exclusion_phrases_for_full_coverage_check = ["not covered", "excluded", "remove", "not"]
+                tob_indicates_exclusion_for_full_coverage = any(phrase in tob_value_lower for phrase in exclusion_phrases_for_full_coverage_check)
+                
                 full_coverage_indicators = [
                     "100% covered",
                     "fully covered",
@@ -2816,10 +3023,17 @@ async def get_plan_variations_by_benefit_pointers(
                     "100% paid",
                     "fully paid",
                     "100%",
-                    "covered",
                     "in full"
                 ]
-                tob_indicates_full_coverage = any(indicator in tob_value_lower for indicator in full_coverage_indicators)
+                
+                # Only check for full coverage if TOB doesn't indicate exclusion
+                # Also check for "covered" separately, but only if it's not part of "not covered"
+                tob_indicates_full_coverage = False
+                if not tob_indicates_exclusion_for_full_coverage:
+                    tob_indicates_full_coverage = any(indicator in tob_value_lower for indicator in full_coverage_indicators)
+                    # Check for "covered" separately, but make sure it's not "not covered"
+                    if "covered" in tob_value_lower and "not covered" not in tob_value_lower:
+                        tob_indicates_full_coverage = True
                 
                 # If TOB indicates full coverage, check if it also has a numeric value (e.g., "paid in full up to 30 visits")
                 # In such cases, prioritize matching the numeric value over full coverage matching
@@ -3271,7 +3485,8 @@ async def get_plan_variations_by_benefit_pointers(
                             else:
                                 # No percentage detected in TOB
                                 # For text-based variations (tob_numeric_value is None), use text matching fallback
-                                if tob_numeric_value is None:
+                                # BUT: Skip if we already found an early exclusion match
+                                if tob_numeric_value is None and not already_found_numeric_match:
                                     # Use text matching fallback for text-based variations
                                     matching_variations_fallback = []
                                     actual_variations = [v for v in all_variations if v.additional_premium is not None and v.additional_premium > 0.0]
@@ -3302,11 +3517,25 @@ async def get_plan_variations_by_benefit_pointers(
                                                 )
                                                 recommended_variation = all_variations[i]
                                                 break
-                                        comparison_reason = f"Found matching variation using text matching: {recommended_variation.benefit_name if recommended_variation else 'Unknown'}"
+                                        # Only overwrite comparison_reason if we don't already have an early exclusion match
+                                        # Check comparison_reason directly to see if it contains exclusion keywords
+                                        current_reason_has_exclusion = comparison_reason and ("exclusion" in comparison_reason.lower() or "not covered" in comparison_reason.lower() or "remove" in comparison_reason.lower())
+                                        if not current_reason_has_exclusion:
+                                            comparison_reason = f"Found matching variation using text matching: {recommended_variation.benefit_name if recommended_variation else 'Unknown'}"
+                                            print(f"DEBUG: [TEXT MATCHING] Overwriting comparison_reason: {comparison_reason}")
+                                        else:
+                                            print(f"DEBUG: [TEXT MATCHING] Preserving early exclusion comparison_reason: {comparison_reason}")
                                         meets_requirement = True
                                         is_complex_variation = True  # Skip simple comparison
                                     else:
-                                        comparison_reason = llm_result.get("reasoning", "") or f"Found {len(all_variations)} variation(s) available, but none match the requirement"
+                                        # Only overwrite comparison_reason if we don't already have an early exclusion match
+                                        # Check comparison_reason directly to see if it contains exclusion keywords
+                                        current_reason_has_exclusion = comparison_reason and ("exclusion" in comparison_reason.lower() or "not covered" in comparison_reason.lower() or "remove" in comparison_reason.lower())
+                                        if not current_reason_has_exclusion:
+                                            comparison_reason = llm_result.get("reasoning", "") or f"Found {len(all_variations)} variation(s) available, but none match the requirement"
+                                            print(f"DEBUG: [TEXT MATCHING] Overwriting comparison_reason: {comparison_reason}")
+                                        else:
+                                            print(f"DEBUG: [TEXT MATCHING] Preserving early exclusion comparison_reason: {comparison_reason}")
                                         meets_requirement = False
                                         is_complex_variation = True  # Skip simple comparison
                                 else:
@@ -3636,29 +3865,322 @@ async def get_plan_variations_by_benefit_pointers(
             
             matched_variations_list = []
             
-            # Add default value if exists
-            default_variations = [
-                v for v in all_variations 
-                if (v.additional_premium is None or v.additional_premium == 0.0)
-            ]
-            if default_variations:
-                matched_variations_list.append(default_variations[0])  # Add first default value
+            # Check if TOB indicates exclusion (not covered, remove, etc.) - check this early
+            tob_lower = str(benefit_value).lower()
+            exclusion_phrases = ["not covered", "excluded", "remove", "nil"]
+            tob_indicates_exclusion = any(phrase in tob_lower for phrase in exclusion_phrases)
             
-            # Only add recommended variation if TOB does NOT match default value
-            if not tob_matches_default:
+            # Check if early exclusion match was already found
+            early_exclusion_match_found = False
+            
+            # Check if we have an early exclusion match stored
+            has_early_exclusion_stored = 'early_exclusion_variation_stored' in locals()
+            print(f"DEBUG: [RESPONSE BUILDING] Starting - already_found_numeric_match: {already_found_numeric_match}, comparison_reason: '{comparison_reason}', has_early_exclusion_stored: {has_early_exclusion_stored}")
+            endpoint_logger.info(f"[RESPONSE BUILDING] Starting response building - already_found_numeric_match: {already_found_numeric_match}, comparison_reason: '{comparison_reason}', has_early_exclusion_stored: {has_early_exclusion_stored}")
+            
+            # Check if comparison_reason indicates an exclusion match
+            is_exclusion_reason = comparison_reason and ("exclusion" in comparison_reason.lower() or "not covered" in comparison_reason.lower() or "remove" in comparison_reason.lower())
+            print(f"DEBUG: [RESPONSE BUILDING] is_exclusion_reason: {is_exclusion_reason}")
+            
+            # CRITICAL: If comparison_reason indicates exclusion, set early_exclusion_match_found IMMEDIATELY
+            # This prevents defaults and later exclusion check from running
+            if is_exclusion_reason:
+                early_exclusion_match_found = True
+                print(f"DEBUG: [RESPONSE BUILDING] Setting early_exclusion_match_found=True immediately based on comparison_reason")
+            
+            if already_found_numeric_match or has_early_exclusion_stored or is_exclusion_reason:
+                print(f"DEBUG: [RESPONSE BUILDING] Entering early exclusion check block")
+                print(f"DEBUG: [RESPONSE BUILDING] all_variations count at start of block: {len(all_variations)}")
+                # Check if the early match was an exclusion match by checking comparison_reason
+                if comparison_reason and ("exclusion" in comparison_reason.lower() or "not covered" in comparison_reason.lower() or "remove" in comparison_reason.lower() or "matched variation: remove" in comparison_reason.lower()):
+                    print(f"DEBUG: [RESPONSE BUILDING] Early exclusion match confirmed from comparison_reason")
+                    # CRITICAL: Set this flag IMMEDIATELY to prevent defaults and later exclusion check
+                    early_exclusion_match_found = True
+                    endpoint_logger.info(f"[RESPONSE BUILDING] Early exclusion match detected: {comparison_reason}")
+                    
+                    # Try to extract variation name from comparison_reason to find it
+                    # Format: "TOB indicates exclusion (Not Covered) - matched variation: Remove Optical Benefit"
+                    if "matched variation:" in comparison_reason.lower():
+                        try:
+                            variation_name_from_reason = comparison_reason.split("matched variation:")[-1].strip()
+                            print(f"DEBUG: [RESPONSE BUILDING] Extracted variation name from comparison_reason: '{variation_name_from_reason}'")
+                            # Try to find variation by name (flexible matching)
+                            variation_name_lower = variation_name_from_reason.lower()
+                            print(f"DEBUG: [RESPONSE BUILDING] Searching for variation with name containing: '{variation_name_lower}'")
+                            print(f"DEBUG: [RESPONSE BUILDING] Total variations to search: {len(all_variations)}")
+                            # Debug: List all variations
+                            for idx, v in enumerate(all_variations):
+                                print(f"DEBUG: [RESPONSE BUILDING] Variation {idx+1}: Name='{v.benefit_name}', Description='{v.benefit_description}'")
+                            for v in all_variations:
+                                v_name_lower = (v.benefit_name or "").lower()
+                                v_desc_lower = (v.benefit_description or "").lower()
+                                print(f"DEBUG: [RESPONSE BUILDING] Checking variation: name='{v.benefit_name}', desc='{v.benefit_description}'")
+                                # Check if variation name contains the extracted name, or vice versa
+                                name_match = (variation_name_lower in v_name_lower or v_name_lower in variation_name_lower or
+                                             variation_name_lower in v_desc_lower or v_desc_lower in variation_name_lower)
+                                # Also check if it's an exclusion variation
+                                var_indicates_exclusion = any(phrase in v_desc_lower or phrase in v_name_lower for phrase in exclusion_phrases)
+                                print(f"DEBUG: [RESPONSE BUILDING] name_match={name_match}, var_indicates_exclusion={var_indicates_exclusion}")
+                                if name_match and var_indicates_exclusion:
+                                    found_exclusion_variation = v
+                                    print(f"DEBUG: [RESPONSE BUILDING] Found variation by name from comparison_reason: '{v.benefit_name}' - '{v.benefit_description}'")
+                                    break
+                                # Also check if name contains "remove" or "not covered" even if name doesn't match exactly
+                                elif var_indicates_exclusion and ("remove" in v_name_lower or "not covered" in v_desc_lower):
+                                    if not found_exclusion_variation:  # Only set if we haven't found a better match
+                                        found_exclusion_variation = v
+                                        print(f"DEBUG: [RESPONSE BUILDING] Found exclusion variation by exclusion phrases: '{v.benefit_name}' - '{v.benefit_description}'")
+                        except Exception as e:
+                            print(f"DEBUG: [RESPONSE BUILDING] Error extracting variation name from comparison_reason: {e}")
+                    
+                    # Try to find the early exclusion variation by ID first (if stored)
+                    found_exclusion_variation = None
+                    # First, try to use the stored variation object directly
+                    if 'early_exclusion_variation_object' in locals():
+                        stored_obj = early_exclusion_variation_object
+                        # Try to find it in all_variations by ID
+                        for v in all_variations:
+                            if v.plan_coverage_id == stored_obj.plan_coverage_id and v.benefit_id == stored_obj.benefit_id:
+                                found_exclusion_variation = v
+                                print(f"DEBUG: [RESPONSE BUILDING] Found early exclusion variation by stored object ID: '{v.benefit_name}' - '{v.benefit_description}'")
+                                endpoint_logger.info(f"[RESPONSE BUILDING] Found early exclusion variation by stored object ID: '{v.benefit_name}' - '{v.benefit_description}'")
+                                break
+                    # If not found, try using stored dict
+                    if not found_exclusion_variation and 'early_exclusion_variation_stored' in locals():
+                        stored = early_exclusion_variation_stored
+                        for v in all_variations:
+                            if v.plan_coverage_id == stored['plan_coverage_id'] and v.benefit_id == stored['benefit_id']:
+                                found_exclusion_variation = v
+                                print(f"DEBUG: [RESPONSE BUILDING] Found early exclusion variation by stored dict ID: '{v.benefit_name}' - '{v.benefit_description}'")
+                                endpoint_logger.info(f"[RESPONSE BUILDING] Found early exclusion variation by stored dict ID: '{v.benefit_name}' - '{v.benefit_description}'")
+                                break
+                    
+                    # If not found by ID, find by ai_recommended=True and exclusion phrases
+                    # ALSO: Search ALL variations for exclusion matches (in case ai_recommended wasn't set correctly)
+                    if not found_exclusion_variation:
+                        print(f"DEBUG: [RESPONSE BUILDING] Searching for exclusion variations. Total variations: {len(all_variations)}")
+                        # Find the variation that was marked as recommended from early exclusion check
+                        # Prioritize variations with "not covered" or "remove" in description
+                        recommended_vars = [v for v in all_variations if v.ai_recommended == True]
+                        print(f"DEBUG: [RESPONSE BUILDING] Found {len(recommended_vars)} variations with ai_recommended=True: {[(v.benefit_name, v.benefit_description) for v in recommended_vars]}")
+                        
+                        # First, try to find by ai_recommended=True
+                        for v in all_variations:
+                            if v.ai_recommended == True:
+                                var_desc_lower = (v.benefit_description or "").lower()
+                                var_name_lower = (v.benefit_name or "").lower()
+                                var_indicates_exclusion = any(phrase in var_desc_lower or phrase in var_name_lower for phrase in exclusion_phrases)
+                                print(f"DEBUG: [RESPONSE BUILDING] Checking ai_recommended variation: name='{v.benefit_name}', desc='{v.benefit_description}', indicates_exclusion={var_indicates_exclusion}")
+                                if var_indicates_exclusion:
+                                    # Prefer "not covered" over "nil", and "remove" over "nil"
+                                    if "not covered" in var_desc_lower or "remove" in var_name_lower:
+                                        found_exclusion_variation = v
+                                        print(f"DEBUG: [RESPONSE BUILDING] Found EXACT exclusion match (ai_recommended): '{v.benefit_name}' - '{v.benefit_description}'")
+                                        endpoint_logger.info(f"[RESPONSE BUILDING] Found EXACT exclusion match: '{v.benefit_name}' - '{v.benefit_description}'")
+                                        break
+                                    elif not found_exclusion_variation:
+                                        found_exclusion_variation = v
+                                        print(f"DEBUG: [RESPONSE BUILDING] Found PARTIAL exclusion match (ai_recommended): '{v.benefit_name}' - '{v.benefit_description}'")
+                                        endpoint_logger.info(f"[RESPONSE BUILDING] Found PARTIAL exclusion match: '{v.benefit_name}' - '{v.benefit_description}'")
+                        
+                        # If still not found, search ALL variations for exclusion matches (fallback)
+                        if not found_exclusion_variation:
+                            print(f"DEBUG: [RESPONSE BUILDING] Not found by ai_recommended, searching ALL variations for exclusion matches")
+                            for v in all_variations:
+                                var_desc_lower = (v.benefit_description or "").lower()
+                                var_name_lower = (v.benefit_name or "").lower()
+                                var_indicates_exclusion = any(phrase in var_desc_lower or phrase in var_name_lower for phrase in exclusion_phrases)
+                                if var_indicates_exclusion:
+                                    # Prefer "not covered" or "remove" over "nil"
+                                    if "not covered" in var_desc_lower or "remove" in var_name_lower:
+                                        found_exclusion_variation = v
+                                        print(f"DEBUG: [RESPONSE BUILDING] Found EXACT exclusion match (all variations): '{v.benefit_name}' - '{v.benefit_description}'")
+                                        endpoint_logger.info(f"[RESPONSE BUILDING] Found EXACT exclusion match (all variations): '{v.benefit_name}' - '{v.benefit_description}'")
+                                        break
+                                    elif not found_exclusion_variation:
+                                        found_exclusion_variation = v
+                                        print(f"DEBUG: [RESPONSE BUILDING] Found PARTIAL exclusion match (all variations): '{v.benefit_name}' - '{v.benefit_description}'")
+                                        endpoint_logger.info(f"[RESPONSE BUILDING] Found PARTIAL exclusion match (all variations): '{v.benefit_name}' - '{v.benefit_description}'")
+                    
+                    if found_exclusion_variation:
+                        matched_variations_list = []  # Clear any defaults
+                        matched_variations_list.append(found_exclusion_variation)
+                        early_exclusion_match_found = True  # CRITICAL: Set this flag to prevent later exclusion check
+                        exclusion_match_found = True
+                        meets_requirement = True
+                        # comparison_reason already set from early match
+                        print(f"DEBUG: [RESPONSE BUILDING] Using early exclusion match: '{found_exclusion_variation.benefit_name}' - '{found_exclusion_variation.benefit_description}', early_exclusion_match_found set to True")
+                        endpoint_logger.info(f"[RESPONSE BUILDING] Using early exclusion match: '{found_exclusion_variation.benefit_name}' - '{found_exclusion_variation.benefit_description}'")
+                    else:
+                        print(f"DEBUG: [RESPONSE BUILDING] Early exclusion match detected but found_exclusion_variation is None")
+                        endpoint_logger.warning(f"[RESPONSE BUILDING] Early exclusion match detected but no matching variation found")
+                        # List all variations with ai_recommended=True for debugging
+                        recommended_vars = [v for v in all_variations if v.ai_recommended == True]
+                        print(f"DEBUG: [RESPONSE BUILDING] Variations with ai_recommended=True: {[(v.benefit_name, v.benefit_description) for v in recommended_vars]}")
+                        endpoint_logger.info(f"[RESPONSE BUILDING] Variations with ai_recommended=True: {[(v.benefit_name, v.benefit_description) for v in recommended_vars]}")
+                        # CRITICAL: Even if variation not found, set early_exclusion_match_found to prevent later exclusion check
+                        # The comparison_reason already indicates we found an exclusion match
+                        if comparison_reason and ("exclusion" in comparison_reason.lower() or "not covered" in comparison_reason.lower() or "remove" in comparison_reason.lower()):
+                            early_exclusion_match_found = True
+                            # Clear any defaults that might have been added
+                            matched_variations_list = []
+                            print(f"DEBUG: [RESPONSE BUILDING] Setting early_exclusion_match_found=True based on comparison_reason, cleared matched_variations_list to prevent later exclusion check")
+                            endpoint_logger.info(f"[RESPONSE BUILDING] Setting early_exclusion_match_found=True based on comparison_reason")
+                else:
+                    endpoint_logger.info(f"[RESPONSE BUILDING] Early match found but not an exclusion match: '{comparison_reason}'")
+            
+            # Add default value if exists (but skip if we already have an exclusion match)
+            # DOUBLE CHECK: Also verify comparison_reason doesn't indicate exclusion
+            comparison_reason_indicates_exclusion_check = comparison_reason and ("exclusion" in comparison_reason.lower() or "not covered" in comparison_reason.lower() or "remove" in comparison_reason.lower())
+            if not early_exclusion_match_found and not comparison_reason_indicates_exclusion_check:
+                endpoint_logger.info(f"[RESPONSE BUILDING] No early exclusion match found, proceeding with normal logic")
+                default_variations = [
+                    v for v in all_variations 
+                    if (v.additional_premium is None or v.additional_premium == 0.0)
+                ]
+                if default_variations:
+                    matched_variations_list.append(default_variations[0])  # Add first default value
+            else:
+                default_variations = []
+                if early_exclusion_match_found or comparison_reason_indicates_exclusion_check:
+                    print(f"DEBUG: [RESPONSE BUILDING] Skipping defaults - early_exclusion_match_found: {early_exclusion_match_found}, comparison_reason_indicates_exclusion: {comparison_reason_indicates_exclusion_check}")
+            
+            # If TOB indicates exclusion AND no early exclusion match was found, find matching exclusion variations
+            # Priority: exact phrase match > partial match
+            # IMPORTANT: Only run this if early exclusion match was NOT found
+            # DOUBLE CHECK: Also verify comparison_reason doesn't already indicate an exclusion match
+            comparison_reason_indicates_exclusion = comparison_reason and ("exclusion" in comparison_reason.lower() or "not covered" in comparison_reason.lower() or "remove" in comparison_reason.lower())
+            if tob_indicates_exclusion and not early_exclusion_match_found and not comparison_reason_indicates_exclusion:
+                print(f"DEBUG: [RESPONSE BUILDING] Running later exclusion check - early_exclusion_match_found: {early_exclusion_match_found}, tob_indicates_exclusion: {tob_indicates_exclusion}")
+                endpoint_logger.info(f"[RESPONSE BUILDING] Running later exclusion check - early_exclusion_match_found: {early_exclusion_match_found}, tob_indicates_exclusion: {tob_indicates_exclusion}")
+                
+                exclusion_match_found = False
+                # Determine which exclusion phrase TOB uses (for exact matching)
+                tob_exclusion_phrase = None
+                for phrase in exclusion_phrases:
+                    if phrase in tob_lower:
+                        tob_exclusion_phrase = phrase
+                        break
+                
+                # Collect all exact matches first (prioritize description over name)
+                exact_exclusion_matches = []
+                partial_exclusion_matches = []
+                
+                # Debug: Log what we're looking for
+                endpoint_logger.info(f"[EXCLUSION MATCH] TOB exclusion phrase: '{tob_exclusion_phrase}', TOB value: '{benefit_value}'")
+                endpoint_logger.info(f"[EXCLUSION MATCH] Checking {len(all_variations)} variations")
+                
+                for v in all_variations:
+                    var_desc_lower = (v.benefit_description or "").lower().strip()
+                    var_name_lower = (v.benefit_name or "").lower().strip()
+                    
+                    # Debug: Log variation details
+                    if "not covered" in var_desc_lower or "not covered" in var_name_lower or "nil" in var_desc_lower:
+                        endpoint_logger.info(f"[EXCLUSION MATCH] Variation: name='{v.benefit_name}', desc='{v.benefit_description}'")
+                    
+                    # Check for exact phrase match in description first (more reliable)
+                    if tob_exclusion_phrase:
+                        # Exact match: TOB says "not covered" and variation description says "not covered"
+                        # Check if the exact phrase appears (case-insensitive)
+                        exact_desc_match = tob_exclusion_phrase in var_desc_lower
+                        exact_name_match = tob_exclusion_phrase in var_name_lower
+                        
+                        if exact_desc_match:
+                            exact_exclusion_matches.append(v)
+                            endpoint_logger.info(f"[EXCLUSION MATCH] Found EXACT match in description: '{v.benefit_name}' - '{v.benefit_description}'")
+                        # Also check name if description doesn't match
+                        elif exact_name_match:
+                            exact_exclusion_matches.append(v)
+                            endpoint_logger.info(f"[EXCLUSION MATCH] Found EXACT match in name: '{v.benefit_name}' - '{v.benefit_description}'")
+                    
+                    # Check for any exclusion phrase match (fallback for partial matches)
+                    # Only add to partial if it's not already an exact match
+                    is_exact_match = tob_exclusion_phrase and (
+                        (tob_exclusion_phrase in var_desc_lower) or
+                        (tob_exclusion_phrase in var_name_lower)
+                    )
+                    
+                    if not is_exact_match:
+                        var_indicates_exclusion = any(phrase in var_desc_lower or phrase in var_name_lower for phrase in exclusion_phrases)
+                        if var_indicates_exclusion:
+                            partial_exclusion_matches.append(v)
+                            endpoint_logger.info(f"[EXCLUSION MATCH] Found PARTIAL match: '{v.benefit_name}' - '{v.benefit_description}'")
+                
+                # Use exact match if found, otherwise use partial match
+                # Prefer variations with the exclusion phrase in description over name
+                exclusion_variation = None
+                endpoint_logger.info(f"[EXCLUSION MATCH] Found {len(exact_exclusion_matches)} exact matches, {len(partial_exclusion_matches)} partial matches")
+                
+                if exact_exclusion_matches:
+                    # Prefer variations where description matches (not just name)
+                    desc_matches = [v for v in exact_exclusion_matches if tob_exclusion_phrase in (v.benefit_description or "").lower()]
+                    exclusion_variation = desc_matches[0] if desc_matches else exact_exclusion_matches[0]
+                    endpoint_logger.info(f"[EXCLUSION MATCH] Selected EXACT match: '{exclusion_variation.benefit_name}' - '{exclusion_variation.benefit_description}'")
+                elif partial_exclusion_matches:
+                    exclusion_variation = partial_exclusion_matches[0]
+                    endpoint_logger.info(f"[EXCLUSION MATCH] Selected PARTIAL match: '{exclusion_variation.benefit_name}' - '{exclusion_variation.benefit_description}'")
+                else:
+                    endpoint_logger.warning(f"[EXCLUSION MATCH] No exclusion matches found for TOB: '{benefit_value}'")
+                
+                if exclusion_variation:
+                    # Skip if it's a duplicate of default value (but keep the default)
+                    if default_variations and exclusion_variation.plan_coverage_id == default_variations[0].plan_coverage_id and exclusion_variation.benefit_id == default_variations[0].benefit_id:
+                        # Default is already an exclusion match, use it
+                        exclusion_match_found = True
+                    else:
+                        # Remove default if we found a better exclusion match (unless default is the exact match)
+                        if default_variations and exact_exclusion_matches and exclusion_variation.plan_coverage_id != default_variations[0].plan_coverage_id:
+                            matched_variations_list = []  # Clear default, use exact match instead
+                        
+                        # Add exclusion match to matched_variations_list
+                        # CRITICAL: Only add if we don't already have an early exclusion match
+                        # Check comparison_reason to see if it already indicates an exclusion match
+                        comparison_reason_already_has_exclusion = comparison_reason and ("exclusion" in comparison_reason.lower() or "not covered" in comparison_reason.lower() or "remove" in comparison_reason.lower())
+                        if not comparison_reason_already_has_exclusion:
+                            matched_variations_list.append(exclusion_variation)
+                            exclusion_match_found = True
+                            meets_requirement = True
+                            match_type = "exact" if exact_exclusion_matches else "partial"
+                            comparison_reason = f"TOB indicates exclusion ({benefit_value}) - matched {match_type} variation: {exclusion_variation.benefit_name}"
+                        else:
+                            print(f"DEBUG: [EXCLUSION MATCH] Skipping later exclusion match '{exclusion_variation.benefit_name}' because comparison_reason already indicates exclusion: '{comparison_reason}'")
+                            endpoint_logger.warning(f"[EXCLUSION MATCH] Skipping later exclusion match because early exclusion match already found")
+            else:
+                exclusion_match_found = False
+                if tob_indicates_exclusion:
+                    print(f"DEBUG: [RESPONSE BUILDING] Skipping later exclusion check - early_exclusion_match_found: {early_exclusion_match_found}, comparison_reason_indicates_exclusion: {comparison_reason_indicates_exclusion}, tob_indicates_exclusion: {tob_indicates_exclusion}")
+                    endpoint_logger.info(f"[RESPONSE BUILDING] Skipping later exclusion check - early_exclusion_match_found: {early_exclusion_match_found}")
+            
+            # Only add recommended variation if TOB does NOT match default value AND no exclusion match was found
+            if not tob_matches_default and not exclusion_match_found:
                 # Add recommended variation if exists
-                # Only add variations with additional_premium > 0 (actual variations, not defaults)
+                # Include variations with additional_premium > 0 OR "Not Covered"/"Remove" variations (even if additional_premium = 0)
                 # Also ensure it's not a duplicate of the default value
                 # CRITICAL: Filter by percentage if TOB has percentage requirement
                 recommended_variations = []
+                
                 for v in all_variations:
-                    if v.ai_recommended == True and (v.additional_premium is not None and v.additional_premium > 0.0):
+                    if v.ai_recommended == True:
+                        # Check if this is a "Not Covered" or "Remove" variation
+                        var_desc_lower = (v.benefit_description or v.benefit_name or "").lower()
+                        var_indicates_exclusion = any(phrase in var_desc_lower for phrase in exclusion_phrases)
+                        
+                        # Include if:
+                        # 1. It's an actual variation (additional_premium > 0), OR
+                        # 2. It's an exclusion match (TOB says "not covered" and variation says "not covered")
+                        is_actual_variation = v.additional_premium is not None and v.additional_premium > 0.0
+                        is_exclusion_match = tob_indicates_exclusion and var_indicates_exclusion
+                        
+                        if not (is_actual_variation or is_exclusion_match):
+                            continue  # Skip variations that don't meet criteria
+                        
                         # Skip if it's a duplicate of default value
                         if default_variations and v.plan_coverage_id == default_variations[0].plan_coverage_id and v.benefit_id == default_variations[0].benefit_id:
                             continue
                         
                         # CRITICAL: If TOB has percentage, only include variations that match the percentage
-                        if tob_percentage_value is not None:
+                        # BUT: Skip percentage check for exclusion matches (e.g., "Not Covered" doesn't have percentage)
+                        if tob_percentage_value is not None and not is_exclusion_match:
                             desc = v.benefit_description or v.benefit_name or ""
                             var_pct_match = re.search(r'(\d+(?:\.\d+)?)\s*%', desc)
                             if var_pct_match:
@@ -3672,13 +4194,68 @@ async def get_plan_variations_by_benefit_pointers(
                                 continue
                         
                         recommended_variations.append(v)
+                
                 if recommended_variations:
                     matched_variations_list.append(recommended_variations[0])  # Add recommended variation
             
-            # Always add result, whether TOB matches default or not
+            # CRITICAL: If comparison_reason indicates exclusion but matched_variations_list contains "Nil" variations,
+            # clear them and try to find the correct exclusion variation
+            if comparison_reason and ("exclusion" in comparison_reason.lower() or "not covered" in comparison_reason.lower() or "remove" in comparison_reason.lower()):
+                # Check if matched_variations_list contains "Nil" variations (but NOT "Remove" or "Not Covered")
+                nil_variations = []
+                remove_variations = []
+                for v in matched_variations_list:
+                    v_name_lower = (v.benefit_name or "").lower()
+                    v_desc_lower = (v.benefit_description or "").lower()
+                    if "nil" in v_name_lower or "nil" in v_desc_lower:
+                        if "remove" not in v_name_lower and "not covered" not in v_desc_lower:
+                            nil_variations.append(v)
+                    if "remove" in v_name_lower or "not covered" in v_desc_lower:
+                        remove_variations.append(v)
+                
+                # If we have Nil variations but no Remove/Not Covered variations, clear and search
+                if nil_variations and not remove_variations:
+                    print(f"DEBUG: [RESPONSE BUILDING] Found {len(nil_variations)} Nil variation(s) but comparison_reason indicates exclusion. Clearing and searching for correct variation.")
+                    matched_variations_list = []  # Clear Nil variations
+                    # Try one more time to find the exclusion variation - search ALL variations
+                    print(f"DEBUG: [RESPONSE BUILDING] Searching all {len(all_variations)} variations for Remove/Not Covered")
+                    for v in all_variations:
+                        v_name_lower = (v.benefit_name or "").lower()
+                        v_desc_lower = (v.benefit_description or "").lower()
+                        print(f"DEBUG: [RESPONSE BUILDING] Checking: name='{v.benefit_name}', desc='{v.benefit_description}'")
+                        # Look for "remove" or "not covered" variations
+                        if ("remove" in v_name_lower or "not covered" in v_desc_lower) and any(phrase in v_desc_lower or phrase in v_name_lower for phrase in exclusion_phrases):
+                            matched_variations_list.append(v)
+                            found_exclusion_variation = v
+                            print(f"DEBUG: [RESPONSE BUILDING] Found exclusion variation after clearing Nil: '{v.benefit_name}' - '{v.benefit_description}'")
+                            break
+                    if not found_exclusion_variation:
+                        print(f"DEBUG: [RESPONSE BUILDING] WARNING: Could not find Remove/Not Covered variation after clearing Nil. All variations: {[(v.benefit_name, v.benefit_description) for v in all_variations]}")
+            
+            # Deduplicate matched_variations_list by (plan_coverage_id, benefit_id) to prevent duplicates
+            seen_variation_keys = set()
+            deduplicated_matched_variations = []
+            for v in matched_variations_list:
+                variation_key = (v.plan_coverage_id, v.benefit_id)
+                if variation_key not in seen_variation_keys:
+                    seen_variation_keys.add(variation_key)
+                    deduplicated_matched_variations.append(v)
+                else:
+                    print(f"DEBUG: [RESPONSE BUILDING] Skipping duplicate variation: '{v.benefit_name}' (plan_coverage_id={v.plan_coverage_id}, benefit_id={v.benefit_id})")
+            
+            # Update matched_variations_list with deduplicated list
+            matched_variations_list = deduplicated_matched_variations
+            
+            # Always add result if we have matched variations OR if TOB indicates exclusion (even if no match found)
             # If TOB matches default, matched_variations_list will only contain the default variation
             # If TOB doesn't match default, matched_variations_list will contain default + recommended variation
-            if matched_variations_list:
+            # If TOB indicates exclusion, matched_variations_list will contain the exclusion match
+            if matched_variations_list or tob_indicates_exclusion:
+                # If exclusion match was attempted but no variation found, set appropriate reason
+                if tob_indicates_exclusion and not matched_variations_list:
+                    comparison_reason = f"TOB indicates exclusion ({benefit_value}) but no matching exclusion variation found"
+                    meets_requirement = False
+                
                 results.append(
                     PlanVariationMatchResponse(
                         plan_id=plan_id,
@@ -3807,6 +4384,17 @@ async def get_plan_variations_by_benefit_pointers(
                 # Only add recommended variation if TOB does NOT match default value
                 if not tob_matches_default and recommended_variation:
                     matched_variations.append(recommended_variation)
+                
+                # Deduplicate matched_variations by (plan_coverage_id, benefit_id) to prevent duplicates
+                # (in case default and recommended are the same variation)
+                seen_variation_keys = set()
+                deduplicated_matched_variations = []
+                for v in matched_variations:
+                    variation_key = (v.plan_coverage_id, v.benefit_id)
+                    if variation_key not in seen_variation_keys:
+                        seen_variation_keys.add(variation_key)
+                        deduplicated_matched_variations.append(v)
+                matched_variations = deduplicated_matched_variations
                 
                 meets_requirement = llm_result.get("meets_requirement", False)
                 comparison_reason = llm_result.get("reasoning", "") or "LLM comparison completed"
