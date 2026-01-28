@@ -1595,8 +1595,8 @@ async def get_plan_variations_by_benefit_pointers(
                 
                 # Check for "not covered" matching first (before other checks)
                 # If TOB says "not covered", match variations with "not covered" in description
-                exclusion_phrases_tob = ["not covered", "not covered", "excluded", "remove", "nil", "n/a", "na"]
-                exclusion_phrases_var = ["not covered", "excluded", "remove", "nil", "n/a", "na"]
+                exclusion_phrases_tob = ["not covered", "excluded", "remove", "nil", "n/a", "na", "no benefit", "no benefits"]
+                exclusion_phrases_var = ["not covered", "excluded", "remove", "nil", "n/a", "na", "no benefit", "no benefits", "reduction / remove option"]
                 
                 tob_indicates_exclusion = any(phrase in tob_lower for phrase in exclusion_phrases_tob)
                 var_indicates_exclusion = any(phrase in var_desc_lower or phrase in var_note_lower for phrase in exclusion_phrases_var)
@@ -1819,7 +1819,7 @@ async def get_plan_variations_by_benefit_pointers(
                         return True
                     
                     # Check if both are "nil", "not covered", or similar exclusions
-                    exclusion_phrases = ["nil", "not covered", "excluded", "n/a", "na"]
+                    exclusion_phrases = ["nil", "not covered", "excluded", "n/a", "na", "no benefit", "no benefits"]
                     tob_is_excluded = any(phrase in tob_lower for phrase in exclusion_phrases)
                     default_is_excluded = any(phrase in default_lower for phrase in exclusion_phrases)
                     if tob_is_excluded and default_is_excluded:
@@ -2356,7 +2356,7 @@ async def get_plan_variations_by_benefit_pointers(
                 # EARLY CHECK: If TOB indicates exclusion (not covered, remove, etc.), handle it immediately
                 # This should happen BEFORE any other comparison logic
                 tob_lower_early = str(benefit_value).lower() if benefit_value else ""
-                exclusion_phrases_early = ["not covered", "excluded", "remove", "nil"]
+                exclusion_phrases_early = ["not covered", "excluded", "remove", "nil", "no benefit", "no benefits"]
                 tob_indicates_exclusion_early = any(phrase in tob_lower_early for phrase in exclusion_phrases_early)
                 
                 if tob_indicates_exclusion_early:
@@ -2369,6 +2369,15 @@ async def get_plan_variations_by_benefit_pointers(
                             tob_exclusion_phrase_early = phrase
                             break
                     
+                    # Map semantically equivalent phrases for matching
+                    # "no benefit" and "no benefits" are equivalent to "not covered"
+                    equivalent_phrases_map = {
+                        "no benefit": "not covered",
+                        "no benefits": "not covered"
+                    }
+                    # Get equivalent phrase if TOB uses "no benefit"
+                    equivalent_phrase_early = equivalent_phrases_map.get(tob_exclusion_phrase_early)
+                    
                     # Find exact matches first
                     exact_exclusion_matches_early = []
                     partial_exclusion_matches_early = []
@@ -2378,17 +2387,27 @@ async def get_plan_variations_by_benefit_pointers(
                         var_name_lower = (v.benefit_name or "").lower().strip()
                         
                         if tob_exclusion_phrase_early:
+                            # Check for exact match with original phrase
                             if tob_exclusion_phrase_early in var_desc_lower:
                                 exact_exclusion_matches_early.append(v)
                                 endpoint_logger.info(f"[EARLY EXCLUSION] Found EXACT match in description: '{v.benefit_name}' - '{v.benefit_description}'")
                             elif tob_exclusion_phrase_early in var_name_lower:
                                 exact_exclusion_matches_early.append(v)
                                 endpoint_logger.info(f"[EARLY EXCLUSION] Found EXACT match in name: '{v.benefit_name}' - '{v.benefit_description}'")
+                            # Also check for equivalent phrase match (e.g., "no benefit" -> "not covered")
+                            elif equivalent_phrase_early:
+                                if equivalent_phrase_early in var_desc_lower:
+                                    exact_exclusion_matches_early.append(v)
+                                    endpoint_logger.info(f"[EARLY EXCLUSION] Found EXACT match (equivalent phrase) in description: '{v.benefit_name}' - '{v.benefit_description}'")
+                                elif equivalent_phrase_early in var_name_lower:
+                                    exact_exclusion_matches_early.append(v)
+                                    endpoint_logger.info(f"[EARLY EXCLUSION] Found EXACT match (equivalent phrase) in name: '{v.benefit_name}' - '{v.benefit_description}'")
                         
                         # Check for partial matches
                         is_exact_match_early = tob_exclusion_phrase_early and (
                             (tob_exclusion_phrase_early in var_desc_lower) or
-                            (tob_exclusion_phrase_early in var_name_lower)
+                            (tob_exclusion_phrase_early in var_name_lower) or
+                            (equivalent_phrase_early and (equivalent_phrase_early in var_desc_lower or equivalent_phrase_early in var_name_lower))
                         )
                         
                         if not is_exact_match_early:
@@ -2403,7 +2422,21 @@ async def get_plan_variations_by_benefit_pointers(
                         exclusion_variation_early = desc_matches_early[0] if desc_matches_early else exact_exclusion_matches_early[0]
                         endpoint_logger.info(f"[EARLY EXCLUSION] Selected EXACT match: '{exclusion_variation_early.benefit_name}' - '{exclusion_variation_early.benefit_description}'")
                     elif partial_exclusion_matches_early:
-                        exclusion_variation_early = partial_exclusion_matches_early[0]
+                        # Prioritize variations with "not covered" in description when TOB says "no benefit" or similar
+                        # Also prioritize "remove" variations over "nil" variations
+                        prioritized_matches = []
+                        other_matches = []
+                        for v in partial_exclusion_matches_early:
+                            var_desc_lower = (v.benefit_description or "").lower()
+                            var_name_lower = (v.benefit_name or "").lower()
+                            # Prioritize "not covered" or "remove" variations
+                            if "not covered" in var_desc_lower or "remove" in var_name_lower or "remove" in var_desc_lower:
+                                prioritized_matches.append(v)
+                            else:
+                                other_matches.append(v)
+                        
+                        # Use prioritized matches first, then others
+                        exclusion_variation_early = prioritized_matches[0] if prioritized_matches else (other_matches[0] if other_matches else partial_exclusion_matches_early[0])
                         endpoint_logger.info(f"[EARLY EXCLUSION] Selected PARTIAL match: '{exclusion_variation_early.benefit_name}' - '{exclusion_variation_early.benefit_description}'")
                     
                     # If we found an exclusion match, mark it and skip other comparison logic
@@ -2449,7 +2482,7 @@ async def get_plan_variations_by_benefit_pointers(
                 # If so, filter out all variations with co-payments and only keep Nil/default variations
                 # IMPORTANT: Exclude "not covered" and other exclusion phrases from matching "covered"
                 tob_value_lower = str(benefit_value).lower() if benefit_value else ""
-                exclusion_phrases_for_full_coverage_check = ["not covered", "excluded", "remove", "not"]
+                exclusion_phrases_for_full_coverage_check = ["not covered", "excluded", "remove", "not", "no benefit", "no benefits"]
                 tob_indicates_exclusion_for_full_coverage = any(phrase in tob_value_lower for phrase in exclusion_phrases_for_full_coverage_check)
                 
                 full_coverage_indicators = [
@@ -2587,7 +2620,7 @@ async def get_plan_variations_by_benefit_pointers(
                         return True
                     
                     # Check if both are "nil", "not covered", or similar exclusions
-                    exclusion_phrases = ["nil", "not covered", "excluded", "n/a", "na"]
+                    exclusion_phrases = ["nil", "not covered", "excluded", "n/a", "na", "no benefit", "no benefits"]
                     tob_is_excluded = any(phrase in tob_lower for phrase in exclusion_phrases)
                     default_is_excluded = any(phrase in default_lower for phrase in exclusion_phrases)
                     if tob_is_excluded and default_is_excluded:
@@ -3012,7 +3045,7 @@ async def get_plan_variations_by_benefit_pointers(
                 # Check if TOB indicates full coverage - if so, only return default/Nil variation
                 # IMPORTANT: Exclude "not covered" and other exclusion phrases from matching "covered"
                 tob_value_lower = str(benefit_value).lower() if benefit_value else ""
-                exclusion_phrases_for_full_coverage_check = ["not covered", "excluded", "remove", "not"]
+                exclusion_phrases_for_full_coverage_check = ["not covered", "excluded", "remove", "not", "no benefit", "no benefits"]
                 tob_indicates_exclusion_for_full_coverage = any(phrase in tob_value_lower for phrase in exclusion_phrases_for_full_coverage_check)
                 
                 full_coverage_indicators = [
@@ -3867,7 +3900,7 @@ async def get_plan_variations_by_benefit_pointers(
             
             # Check if TOB indicates exclusion (not covered, remove, etc.) - check this early
             tob_lower = str(benefit_value).lower()
-            exclusion_phrases = ["not covered", "excluded", "remove", "nil"]
+            exclusion_phrases = ["not covered", "excluded", "remove", "nil", "no benefit", "no benefits"]
             tob_indicates_exclusion = any(phrase in tob_lower for phrase in exclusion_phrases)
             
             # Check if early exclusion match was already found

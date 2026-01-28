@@ -10,12 +10,14 @@
     "NAS": [
       "CN",
       "GN",
+      "CN",
       "RN",
       "SRN"
     ],
     "Neuron": [
       "CN",
       "GN+",
+      "GN",
       "GN",
       "RN"
     ]
@@ -34,7 +36,7 @@
       },
       "N2": {
         "Mednet": "Silver Classic",
-        "NAS": "GN",
+        "NAS": "CN",
         "Neuron": "GN"
       },
       "N3": {
@@ -59,9 +61,14 @@
         "NAS": "GN",
         "Neuron": "GN+"
       },
-      "RNE/RN": {
+      "RNE": {
         "Mednet": "Silver Classic",
-        "NAS": "GN",
+        "NAS": "CN",
+        "Neuron": "GN"
+      },
+      "RN": {
+        "Mednet": "Silver Classic",
+        "NAS": "CN",
         "Neuron": "GN"
       },
       "RN2": {
@@ -88,7 +95,7 @@
       },
       "Silver Classic": {
         "Mednet": "Silver Classic",
-        "NAS": "GN",
+        "NAS": "CN",
         "Neuron": "GN"
       },
       "Green ": {
@@ -149,7 +156,7 @@
     "Whealth": {
       "Diamond": {
         "Mednet": "Silver Classic",
-        "NAS": "GN",
+        "NAS": "CN",
         "Neuron": "GN"
       },
       "Ruby": {
@@ -164,22 +171,32 @@
       }
     },
     "Aafiya TPA": {
-      "Elite / Diamond": {
+      "Elite": {
+        "Mednet": "Gold",
+        "NAS": "CN",
+        "Neuron": "CN"
+      },
+      "Diamond": {
         "Mednet": "Gold",
         "NAS": "CN",
         "Neuron": "CN"
       },
       "Gold": {
         "Mednet": "Silver Classic",
-        "NAS": "GN",
+        "NAS": "CN",
         "Neuron": "GN"
       },
-      "-----": {
-        "Mednet": "Green",
-        "NAS": "RN",
-        "Neuron": "GN"
+      "Edge": {
+        "Mednet": "Emerald",
+        "NAS": "SRN",
+        "Neuron": "RN"
       },
-      "Edge / APN / APN Essential 2": {
+      "APN": {
+        "Mednet": "Emerald",
+        "NAS": "SRN",
+        "Neuron": "RN"
+      },
+      "APN Essential 2": {
         "Mednet": "Emerald",
         "NAS": "SRN",
         "Neuron": "RN"
@@ -193,7 +210,7 @@
       },
       "Farid GN2": {
         "Mednet": "Silver Classic",
-        "NAS": "GN",
+        "NAS": "CN",
         "Neuron": "GN"
       },
       "Farid GN3": {
@@ -208,36 +225,42 @@
       }
     },
     "Sehteq": {
-      "-----": {
-        "Mednet": "Gold",
-        "NAS": "CN",
-        "Neuron": "CN"
-      },
-      "-": {
-        "Mednet": "Silver Classic",
-        "NAS": "GN",
-        "Neuron": "GN"
-      },
-      "RN2 / RN3 / Basic (OP Restricted)": {
+      
+      "RN2": {
         "Mednet": "Green",
         "NAS": "RN",
         "Neuron": "GN"
       },
-      "RN3 / Basic (OP Restricted)": {
+      "RN3": {
+        "Mednet": "Emerald",
+        "NAS": "SRN",
+        "Neuron": "RN"
+      },
+      "Basic": {
         "Mednet": "Emerald",
         "NAS": "SRN",
         "Neuron": "RN"
       }
     },
     "MSH": {
-      "Platinum / Comprehensive": {
+      "Platinum": {
         "Mednet": "Gold",
         "NAS": "CN",
         "Neuron": "CN"
       },
-      "Premium / Enhanced": {
+      "Comprehensive": {
+        "Mednet": "Gold",
+        "NAS": "CN",
+        "Neuron": "CN"
+      },
+      "Premium": {
         "Mednet": "Silver Classic",
-        "NAS": "GN",
+        "NAS": "CN",
+        "Neuron": "GN"
+      },
+      "Enhanced": {
+        "Mednet": "Silver Classic",
+        "NAS": "CN",
         "Neuron": "GN"
       },
       "Regular": {
@@ -252,7 +275,12 @@
       }
     },
     "Oman Insurance": {
-      "Premium / Comprehensive Plus": {
+      "Premium": {
+        "Mednet": "Gold",
+        "NAS": "CN",
+        "Neuron": "CN"
+      },
+      "Comprehensive Plus": {
         "Mednet": "Gold",
         "NAS": "CN",
         "Neuron": "CN"
@@ -262,9 +290,14 @@
         "NAS": "GN",
         "Neuron": "GN+"
       },
-      "Standard / Signature": {
+      "Standard": {
         "Mednet": "Silver Classic",
-        "NAS": "GN",
+        "NAS": "CN",
+        "Neuron": "GN"
+      },
+      "Signature": {
+        "Mednet": "Silver Classic",
+        "NAS": "CN",
         "Neuron": "GN"
       },
       "Basic ": {
@@ -279,39 +312,384 @@
       }
     },
     "AXA Insurance": {
-      "Star Plus / AXA 1 / Star / AXA 2": {
+      "Star Plus": {
         "Mednet": "Gold",
         "NAS": "CN",
         "Neuron": "CN"
       },
-      "Star / AXA 3 / AXA 4": {
+      "AXA 2": {
+        "Mednet": "Gold",
+        "NAS": "CN",
+        "Neuron": "CN"
+      },
+      "AXA 1": {
+        "Mednet": "Gold",
+        "NAS": "CN",
+        "Neuron": "CN"
+      },
+      "A.2": {
+        "Mednet": "Gold",
+        "NAS": "CN",
+        "Neuron": "CN"
+      },
+      "A2": {
+        "Mednet": "Gold",
+        "NAS": "CN",
+        "Neuron": "CN"
+      },
+      "A.1": {
+        "Mednet": "Gold",
+        "NAS": "CN",
+        "Neuron": "CN"
+      },
+      "A1": {
+        "Mednet": "Gold",
+        "NAS": "CN",
+        "Neuron": "CN"
+      },
+      "Star": {
         "Mednet": "Silver Classic",
-        "NAS": "GN",
+        "NAS": "CN",
         "Neuron": "GN"
       },
-      "Diamond / AXA 5": {
+      "AXA 3": {
+        "Mednet": "Silver Classic",
+        "NAS": "CN",
+        "Neuron": "GN"
+      },
+      "AXA 4": {
+        "Mednet": "Silver Classic",
+        "NAS": "CN",
+        "Neuron": "GN"
+      },
+      "A.3": {
+        "Mednet": "Silver Classic",
+        "NAS": "CN",
+        "Neuron": "GN"
+      },
+      "A3": {
+        "Mednet": "Silver Classic",
+        "NAS": "CN",
+        "Neuron": "GN"
+      },
+      "A.4": {
+        "Mednet": "Silver Classic",
+        "NAS": "CN",
+        "Neuron": "GN"
+      },
+      "A4": {
+        "Mednet": "Silver Classic",
+        "NAS": "CN",
+        "Neuron": "GN"
+      },
+      
+
+      "Diamond": {
         "Mednet": "Green",
         "NAS": "RN",
         "Neuron": "GN"
       },
-      "Pearl / AXA 6": {
+      "AXA 5": {
+        "Mednet": "Green",
+        "NAS": "RN",
+        "Neuron": "GN"
+      },
+      "A 5": {
+        "Mednet": "Green",
+        "NAS": "RN",
+        "Neuron": "GN"
+      },
+      "A5": {
+        "Mednet": "Green",
+        "NAS": "RN",
+        "Neuron": "GN"
+      },
+      "Pearl": {
+        "Mednet": "Emerald",
+        "NAS": "SRN",
+        "Neuron": "RN"
+      },
+      "AXA 6": {
+        "Mednet": "Emerald",
+        "NAS": "SRN",
+        "Neuron": "RN"
+      },
+      "A 6": {
+        "Mednet": "Emerald",
+        "NAS": "SRN",
+        "Neuron": "RN"
+      },
+      "A6": {
+        "Mednet": "Emerald",
+        "NAS": "SRN",
+        "Neuron": "RN"
+      }
+    },
+    "GIG Gulf": {
+      "Star Plus": {
+        "Mednet": "Gold",
+        "NAS": "CN",
+        "Neuron": "CN"
+      },
+      "AXA 2": {
+        "Mednet": "Gold",
+        "NAS": "CN",
+        "Neuron": "CN"
+      },
+      "AXA 1": {
+        "Mednet": "Gold",
+        "NAS": "CN",
+        "Neuron": "CN"
+      },
+      "A.2": {
+        "Mednet": "Gold",
+        "NAS": "CN",
+        "Neuron": "CN"
+      },
+      "A2": {
+        "Mednet": "Gold",
+        "NAS": "CN",
+        "Neuron": "CN"
+      },
+      "A.1": {
+        "Mednet": "Gold",
+        "NAS": "CN",
+        "Neuron": "CN"
+      },
+      "A1": {
+        "Mednet": "Gold",
+        "NAS": "CN",
+        "Neuron": "CN"
+      },
+      "Star": {
+        "Mednet": "Silver Classic",
+        "NAS": "CN",
+        "Neuron": "GN"
+      },
+      "AXA 3": {
+        "Mednet": "Silver Classic",
+        "NAS": "CN",
+        "Neuron": "GN"
+      },
+      "AXA 4": {
+        "Mednet": "Silver Classic",
+        "NAS": "CN",
+        "Neuron": "GN"
+      },
+      "A.3": {
+        "Mednet": "Silver Classic",
+        "NAS": "CN",
+        "Neuron": "GN"
+      },
+      "A3": {
+        "Mednet": "Silver Classic",
+        "NAS": "CN",
+        "Neuron": "GN"
+      },
+      "A.4": {
+        "Mednet": "Silver Classic",
+        "NAS": "CN",
+        "Neuron": "GN"
+      },
+      "A4": {
+        "Mednet": "Silver Classic",
+        "NAS": "CN",
+        "Neuron": "GN"
+      },
+      
+
+      "Diamond": {
+        "Mednet": "Green",
+        "NAS": "RN",
+        "Neuron": "GN"
+      },
+      "AXA 5": {
+        "Mednet": "Green",
+        "NAS": "RN",
+        "Neuron": "GN"
+      },
+      "A 5": {
+        "Mednet": "Green",
+        "NAS": "RN",
+        "Neuron": "GN"
+      },
+      "A5": {
+        "Mednet": "Green",
+        "NAS": "RN",
+        "Neuron": "GN"
+      },
+      "Pearl": {
+        "Mednet": "Emerald",
+        "NAS": "SRN",
+        "Neuron": "RN"
+      },
+      "AXA 6": {
+        "Mednet": "Emerald",
+        "NAS": "SRN",
+        "Neuron": "RN"
+      },
+      "A 6": {
+        "Mednet": "Emerald",
+        "NAS": "SRN",
+        "Neuron": "RN"
+      },
+      "A6": {
+        "Mednet": "Emerald",
+        "NAS": "SRN",
+        "Neuron": "RN"
+      }
+    },
+    "GIG": {
+      "Star Plus": {
+        "Mednet": "Gold",
+        "NAS": "CN",
+        "Neuron": "CN"
+      },
+      "AXA 2": {
+        "Mednet": "Gold",
+        "NAS": "CN",
+        "Neuron": "CN"
+      },
+      "AXA 1": {
+        "Mednet": "Gold",
+        "NAS": "CN",
+        "Neuron": "CN"
+      },
+      "A.2": {
+        "Mednet": "Gold",
+        "NAS": "CN",
+        "Neuron": "CN"
+      },
+      "A2": {
+        "Mednet": "Gold",
+        "NAS": "CN",
+        "Neuron": "CN"
+      },
+      "A.1": {
+        "Mednet": "Gold",
+        "NAS": "CN",
+        "Neuron": "CN"
+      },
+      "A1": {
+        "Mednet": "Gold",
+        "NAS": "CN",
+        "Neuron": "CN"
+      },
+      "Star": {
+        "Mednet": "Silver Classic",
+        "NAS": "CN",
+        "Neuron": "GN"
+      },
+      "AXA 3": {
+        "Mednet": "Silver Classic",
+        "NAS": "CN",
+        "Neuron": "GN"
+      },
+      "AXA 4": {
+        "Mednet": "Silver Classic",
+        "NAS": "CN",
+        "Neuron": "GN"
+      },
+      "A.3": {
+        "Mednet": "Silver Classic",
+        "NAS": "CN",
+        "Neuron": "GN"
+      },
+      "A3": {
+        "Mednet": "Silver Classic",
+        "NAS": "CN",
+        "Neuron": "GN"
+      },
+      "A.4": {
+        "Mednet": "Silver Classic",
+        "NAS": "CN",
+        "Neuron": "GN"
+      },
+      "A4": {
+        "Mednet": "Silver Classic",
+        "NAS": "CN",
+        "Neuron": "GN"
+      },
+      
+
+      "Diamond": {
+        "Mednet": "Green",
+        "NAS": "RN",
+        "Neuron": "GN"
+      },
+      "AXA 5": {
+        "Mednet": "Green",
+        "NAS": "RN",
+        "Neuron": "GN"
+      },
+      "A 5": {
+        "Mednet": "Green",
+        "NAS": "RN",
+        "Neuron": "GN"
+      },
+      "A5": {
+        "Mednet": "Green",
+        "NAS": "RN",
+        "Neuron": "GN"
+      },
+      "Pearl": {
+        "Mednet": "Emerald",
+        "NAS": "SRN",
+        "Neuron": "RN"
+      },
+      "AXA 6": {
+        "Mednet": "Emerald",
+        "NAS": "SRN",
+        "Neuron": "RN"
+      },
+      "A 6": {
+        "Mednet": "Emerald",
+        "NAS": "SRN",
+        "Neuron": "RN"
+      },
+      "A6": {
         "Mednet": "Emerald",
         "NAS": "SRN",
         "Neuron": "RN"
       }
     },
     "Daman (Old Network)": {
-      "Exclusive 1 / Al Aman 3 / Comprehensive 2 & 3 / Standard 2": {
+      "Exclusive 1": {
         "Mednet": "Gold",
         "NAS": "CN",
         "Neuron": "CN"
       },
-      "Comprehensive 5 / Essential 5": {
+      "Al Aman 3": {
+        "Mednet": "Gold",
+        "NAS": "CN",
+        "Neuron": "CN"
+      },
+      "Comprehensive 2": {
+        "Mednet": "Gold",
+        "NAS": "CN",
+        "Neuron": "CN"
+      },
+      "Standard 2": {
+        "Mednet": "Gold",
+        "NAS": "CN",
+        "Neuron": "CN"
+      },
+      "Comprehensive 5": {
         "Mednet": "Silver Classic",
-        "NAS": "GN",
+        "NAS": "CN",
         "Neuron": "GN"
       },
-      "Essential 6 / Essential 8": {
+      "Essential 5": {
+        "Mednet": "Silver Classic",
+        "NAS": "CN",
+        "Neuron": "GN"
+      },
+      "Essential 6": {
+        "Mednet": "Green",
+        "NAS": "RN",
+        "Neuron": "GN"
+      },
+      "Essential 8": {
         "Mednet": "Green",
         "NAS": "RN",
         "Neuron": "GN"
@@ -328,14 +706,19 @@
         "NAS": "CN",
         "Neuron": "CN"
       },
-      "Supreme/Grand": {
+      "Supreme": {
+        "Mednet": "Silver Premium",
+        "NAS": "GN",
+        "Neuron": "GN+"
+      },
+      "Grand": {
         "Mednet": "Silver Premium",
         "NAS": "GN",
         "Neuron": "GN+"
       },
       "Key": {
         "Mednet": "Silver Classic",
-        "NAS": "GN",
+        "NAS": "CN",
         "Neuron": "GN"
       },
       "Advanced": {
@@ -362,7 +745,7 @@
       },
       "Standard": {
         "Mednet": "Silver Classic",
-        "NAS": "GN",
+        "NAS": "CN",
         "Neuron": "GN"
       },
       "Limited": {
@@ -390,7 +773,7 @@
       },
       "Silver": {
         "Mednet": "Silver Classic",
-        "NAS": "GN",
+        "NAS": "CN",
         "Neuron": "GN"
       },
       "Bronze": {
@@ -405,14 +788,19 @@
       }
     },
     "RAK Insrance": {
-      "Comprehensive / General": {
+      "Comprehensive": {
+        "Mednet": "Gold",
+        "NAS": "CN",
+        "Neuron": "CN"
+      },
+      "General": {
         "Mednet": "Gold",
         "NAS": "CN",
         "Neuron": "CN"
       },
       "Standard": {
         "Mednet": "Silver Classic",
-        "NAS": "GN",
+        "NAS": "CN",
         "Neuron": "GN"
       },
       "Basic": {
@@ -439,7 +827,7 @@
       },
       "RN": {
         "Mednet": "Silver Classic",
-        "NAS": "GN",
+        "NAS": "CN",
         "Neuron": "GN"
       },
       "RN2": {
@@ -454,14 +842,19 @@
       }
     },
     "Al Khazna": {
-      "Premium+ / Premium": {
+      "Premium+": {
+        "Mednet": "Gold",
+        "NAS": "CN",
+        "Neuron": "CN"
+      },
+      "Premium": {
         "Mednet": "Gold",
         "NAS": "CN",
         "Neuron": "CN"
       },
       "General": {
         "Mednet": "Silver Classic",
-        "NAS": "GN",
+        "NAS": "CN",
         "Neuron": "GN"
       },
       "Basic Plus": {
@@ -476,14 +869,19 @@
       }
     },
     "Metlife": {
-      "Executive / Standard": {
+      "Executive": {
+        "Mednet": "Gold",
+        "NAS": "CN",
+        "Neuron": "CN"
+      },
+      "Standard": {
         "Mednet": "Gold",
         "NAS": "CN",
         "Neuron": "CN"
       },
       "Limited": {
         "Mednet": "Silver Classic",
-        "NAS": "GN",
+        "NAS": "CN",
         "Neuron": "GN"
       },
       "Restricted": {
@@ -503,14 +901,19 @@
         "NAS": "CN",
         "Neuron": "CN"
       },
-      "Amber+ / Amber": {
+      "Amber+": {
+        "Mednet": "Silver Premium",
+        "NAS": "GN",
+        "Neuron": "GN+"
+      },
+      "Amber": {
         "Mednet": "Silver Premium",
         "NAS": "GN",
         "Neuron": "GN+"
       },
       "Bronze": {
         "Mednet": "Silver Classic",
-        "NAS": "GN",
+        "NAS": "CN",
         "Neuron": "GN"
       },
       "Emerald": {
@@ -537,7 +940,12 @@
       }
     },
     "NGI Healthnet": {
-      "HN Exclusive / HN Premier": {
+      "HN Exclusive": {
+        "Mednet": "Gold",
+        "NAS": "CN",
+        "Neuron": "CN"
+      },
+      "HN Premier": {
         "Mednet": "Gold",
         "NAS": "CN",
         "Neuron": "CN"
@@ -549,7 +957,7 @@
       },
       "-----": {
         "Mednet": "Silver Classic",
-        "NAS": "GN",
+        "NAS": "CN",
         "Neuron": "GN"
       },
       "HN Standard Plus": {
@@ -564,7 +972,12 @@
       }
     },
     "NLGI Inayah": {
-      "Platinum / Diamond": {
+      "Platinum": {
+        "Mednet": "Gold",
+        "NAS": "CN",
+        "Neuron": "CN"
+      },
+      "Diamond": {
         "Mednet": "Gold",
         "NAS": "CN",
         "Neuron": "CN"
@@ -583,19 +996,13 @@
     "Network Comparison (Maxglobal)": {},
     "Cigna Smarcare": {
       "SmartCare 1": {
-        "Mednet": "Gold",
-        "NAS": "CN",
-        "Neuron": "CN"
+        "Neuron": "Premium Plus CN"
       },
       "SmartCare 2": {
-        "Mednet": "Silver Premium",
-        "NAS": "GN",
-        "Neuron": "GN+"
+        "Neuron": "Premium GN+"
       },
       "SmartCare 3": {
-        "Mednet": "Silver Classic",
-        "NAS": "GN",
-        "Neuron": "RN"
+        "Neuron": "Enhanced RN"
       }
     },
     "Cigna SmartCare": {

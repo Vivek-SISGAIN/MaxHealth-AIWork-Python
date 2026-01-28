@@ -851,6 +851,119 @@ def _extract_text_from_first_two_pages(file_path: str, max_pages_for_image_pdf: 
         )
 
 
+def _map_insurer_to_tpa(insurer_name: Optional[str], local_network: Optional[str] = None) -> Optional[str]:
+    """
+    Map insurer name to TPA name for network mapping fallback.
+    When TPA is not found in PDF, use insurer name to find matching TPA in network_engine.json.
+    For Daman specifically, uses local_network to determine old vs new network.
+    
+    Args:
+        insurer_name: Insurer name from database (e.g., "GIG GULF", "AXA Insurance", "Daman")
+        local_network: Local network tier name (e.g., "Royal", "Exclusive 1") - used for Daman old/new detection
+        
+    Returns:
+        TPA name that matches network_engine.json keys, or None if no match found
+    """
+    if not insurer_name:
+        return None
+    
+    insurer_upper = insurer_name.upper().strip()
+    insurer_lower = insurer_name.lower().strip()
+    
+    # Special handling for Daman: determine old vs new network based on local_network
+    if "daman" in insurer_lower:
+        if local_network:
+            local_network_lower = local_network.lower().strip()
+            # Daman (New Network) tiers: Royal, Supreme, Grand, Key, Advanced, Primary
+            new_network_tiers = ["royal", "supreme", "grand", "key", "advanced", "primary"]
+            # Daman (Old Network) tiers: Exclusive 1, Al Aman 3, Comprehensive 2/5, Standard 2, Essential 5/6/8, Al Aseel 5
+            old_network_tiers = ["exclusive", "al aman", "comprehensive", "standard", "essential", "al aseel"]
+            
+            # Check if local_network matches new network tiers
+            if any(tier in local_network_lower for tier in new_network_tiers):
+                print(f"DEBUG: Detected Daman (New Network) based on local_network '{local_network}'")
+                return "Daman (New Network)"
+            
+            # Check if local_network matches old network tiers
+            if any(tier in local_network_lower for tier in old_network_tiers):
+                print(f"DEBUG: Detected Daman (Old Network) based on local_network '{local_network}'")
+                return "Daman (Old Network)"
+            
+            print(f"DEBUG: Daman insurer detected but local_network '{local_network}' doesn't match known tiers. Defaulting to Old Network.")
+            return "Daman (Old Network)"  # Default to old network if unclear
+        else:
+            # No local_network provided, default to old network
+            print(f"DEBUG: Daman insurer detected but no local_network provided. Defaulting to Old Network.")
+            return "Daman (Old Network)"
+    
+    # Load TPA names from network_engine.json dynamically
+    try:
+        import json
+        import os
+        from pathlib import Path
+        
+        # Get the path to network_engine.json
+        current_file = Path(__file__)
+        config_dir = current_file.parent.parent / "config" / "network_engine.json"
+        network_engine_path = config_dir
+        
+        if network_engine_path.exists():
+            with open(network_engine_path, 'r', encoding='utf-8') as f:
+                network_engine_data = json.load(f)
+            
+            # Get all TPA names from recommendation_map keys
+            available_tpa_names = list(network_engine_data.get("recommendation_map", {}).keys())
+            
+            # Try to match insurer name to TPA name (case-insensitive)
+            # First, try exact match (case-insensitive)
+            for tpa_name in available_tpa_names:
+                tpa_name_upper = tpa_name.upper()
+                tpa_name_lower = tpa_name.lower()
+                
+                # Skip Daman entries (already handled above)
+                if "daman" in tpa_name_lower:
+                    continue
+                
+                # Exact match (case-insensitive)
+                if insurer_upper == tpa_name_upper:
+                    print(f"DEBUG: Mapped insurer '{insurer_name}' to TPA '{tpa_name}' (exact match)")
+                    return tpa_name
+                
+                # Check if insurer name contains TPA name or vice versa
+                # Remove common words for better matching
+                insurer_words = set(re.findall(r'\b\w+\b', insurer_upper))
+                tpa_words = set(re.findall(r'\b\w+\b', tpa_name_upper))
+                common_words = {"INSURANCE", "COMPANY", "GROUP", "GULF", "OLD", "NEW", "NETWORK"}
+                insurer_key_words = insurer_words - common_words
+                tpa_key_words = tpa_words - common_words
+                
+                # If key words match, it's a good match
+                if insurer_key_words and tpa_key_words:
+                    if insurer_key_words == tpa_key_words or insurer_key_words.issubset(tpa_key_words) or tpa_key_words.issubset(insurer_key_words):
+                        print(f"DEBUG: Mapped insurer '{insurer_name}' to TPA '{tpa_name}' (keyword match)")
+                        return tpa_name
+                
+                # Partial substring match
+                if insurer_key_words:
+                    for key_word in insurer_key_words:
+                        if len(key_word) > 2 and key_word in tpa_name_upper:
+                            print(f"DEBUG: Mapped insurer '{insurer_name}' to TPA '{tpa_name}' (partial match: '{key_word}')")
+                            return tpa_name
+                
+                if tpa_key_words:
+                    for key_word in tpa_key_words:
+                        if len(key_word) > 2 and key_word in insurer_upper:
+                            print(f"DEBUG: Mapped insurer '{insurer_name}' to TPA '{tpa_name}' (partial match: '{key_word}')")
+                            return tpa_name
+        else:
+            print(f"DEBUG: network_engine.json not found at {network_engine_path}")
+    except Exception as e:
+        print(f"DEBUG: Error loading network_engine.json for TPA mapping: {e}")
+    
+    print(f"DEBUG: No TPA mapping found for insurer '{insurer_name}'")
+    return None
+
+
 def _match_insurer_name(sql_server_db: Session, extracted_insurer_name: Optional[str]) -> Dict[str, Any]:
     """
     Match extracted insurer name to database insurers
@@ -2769,6 +2882,10 @@ async def _process_file_for_network_detection(
         llm_result = None
         extracted_insurer_name = None
         extracted_tpa = None
+        # Precompute uppercase text once for simple claim-handler presence checks
+        extracted_text_upper = extracted_text.upper()
+        # Core claim handler names we care about (NAS, NEURON, MEDNET)
+        core_network_names_present = any(name in extracted_text_upper for name in ["NAS", "NEURON", "MEDNET"])
         try:
             # Run LLM extraction in thread pool to avoid blocking event loop
             llm_result = await asyncio.to_thread(_extract_network_info_with_llm, extracted_text, allowed_networks, all_local_networks)
@@ -3153,8 +3270,9 @@ async def _process_file_for_network_detection(
                 print(f"DEBUG: 'Gold' not found in database, using 'Gold' as fallback.")
         
         # Helper function to get default network
-        # DEFAULT RULE: 
+        # DEFAULT RULE:
         # - For MAXGLOBAL: Always default to NEURON (only maxglobal_neuron plans available in database)
+        # - For MAXFLEX: Always default to NEURON (per product design)
         # - For other products: Default to MEDNET if allowed, otherwise use first allowed network
         def get_default_network() -> str:
             # CRITICAL: For MAXGLOBAL, always default to NEURON
@@ -3167,6 +3285,18 @@ async def _process_file_for_network_detection(
                 if "NEURON" in allowed_networks:
                     return "NEURON"
                 return allowed_networks[0] if allowed_networks else "NEURON"
+
+            # SPECIAL RULE: For specific insurers, if NO NAS/NEURON/MEDNET is found in PDF text,
+            # default claim handler to NEURON instead of MEDNET.
+            # Applies when insurer is one of: Oman Insurance, AXA Insurance, GIG, Daman, SAICO, SUKOON.
+            special_insurers = ["OMAN", "AXA", "GIG", "DAMAN", "SAICO", "SUKOON"]
+            insurer_upper = (matched_insurer or "").upper() if 'matched_insurer' in locals() else ""
+            is_special_insurer = any(name in insurer_upper for name in special_insurers)
+            if is_special_insurer and not core_network_names_present:
+                # Prefer NEURON if it's an allowed network
+                if "NEURON" in allowed_networks:
+                    return "NEURON"
+
             # For other products, default to MEDNET if allowed
             if "MEDNET" in allowed_networks:
                 return "MEDNET"
@@ -4605,6 +4735,16 @@ async def analyze_tob(
                 target_group_category_id = policy_holder_suggestion.get("target_group_category")
                 target_group_category_label = PolicyHolderTypeService.CATEGORY_LABELS.get(target_group_category_id)
                 if target_group_category_label:
+                    # If TPA is null but insurer is available, try to map insurer to TPA
+                    effective_tpa = network_result.tpa
+                    if not effective_tpa and final_insurer:
+                        mapped_tpa = _map_insurer_to_tpa(final_insurer, network_result.local_network)
+                        if mapped_tpa:
+                            effective_tpa = mapped_tpa
+                            print(f"DEBUG: Using insurer '{final_insurer}' as TPA fallback: '{effective_tpa}'")
+                            # Update network_result.tpa for response
+                            network_result.tpa = effective_tpa
+                    
                     plan_recommendation = await _get_plan_recommendation_for_category(
                         category=category or "",
                         claim_handler_id=claim_handler_id,
@@ -4614,7 +4754,7 @@ async def analyze_tob(
                         location=location,  # Use form parameter if provided
                         product_name=product_name,
                         sql_server_db=sql_server_db,
-                        tpa=network_result.tpa  # Pass TPA from network_result
+                        tpa=effective_tpa  # Use effective TPA (from network_result or mapped from insurer)
                     )
             
             # Combine results
@@ -4640,7 +4780,7 @@ async def analyze_tob(
                 category=category or "",  # Use form parameter if provided
                 filename=file.filename if file else "unknown.pdf",
                 plan_recommendation=plan_recommendation,
-                tpa=network_result.tpa
+                tpa=network_result.tpa  # TPA already updated above if insurer mapping was used
             )
         else:
             # Existing flow for total_members > 1 or not provided
@@ -4682,6 +4822,23 @@ async def analyze_tob(
                 network_result.source = "default"
                 network_result.reason = f"Product is MAXGLOBAL. Claim handler forced to NEURON (only maxglobal_neuron plans available in database). {network_result.reason}"
                 print(f"DEBUG: Product is MAXGLOBAL. Forcing claim handler to NEURON.")
+            
+            # SPECIAL RULE: For specific insurers, if claim handler is not detected, default to NEURON
+            # Applies when insurer is one of: Oman Insurance, AXA Insurance, GIG Insurance, Daman, SAICO, SUKOON
+            if not network_result.detected_network or network_result.detected_network.upper() not in ["NAS", "NEURON", "MEDNET", "MAXNET"]:
+                special_insurers_for_neuron_default = ["OMAN", "AXA", "GIG", "DAMAN", "SAICO", "SUKOON"]
+                insurer_upper = (network_result.insurer or "").upper()
+                is_special_insurer = any(name in insurer_upper for name in special_insurers_for_neuron_default)
+                
+                if is_special_insurer:
+                    # Check if NEURON is an allowed network for this product
+                    if "NEURON" in allowed_networks:
+                        network_result.detected_network = "NEURON"
+                        network_result.source = "default"
+                        network_result.reason = f"Claim handler not detected. Defaulting to NEURON for insurer '{network_result.insurer}'. {network_result.reason}"
+                        print(f"DEBUG: Claim handler not detected for insurer '{network_result.insurer}'. Defaulting to NEURON.")
+                    else:
+                        print(f"DEBUG: Insurer '{network_result.insurer}' requires NEURON default, but NEURON is not in allowed networks {allowed_networks}. Using default network selection.")
             
             # Get claim handler ID
             claim_handler_id = None
@@ -4803,6 +4960,31 @@ async def analyze_tob(
                 else:
                     print(f"DEBUG: Product '{product_name}' (FolderName: {product_folder_name}) not found in database")
             
+            # SPECIAL RULE: For specific insurers, if claim handler is not detected, default to NEURON
+            # Applies when insurer is one of: Oman Insurance, AXA Insurance, GIG Insurance, Daman, SAICO, SUKOON
+            # Check again after final_insurer is determined (more accurate than network_result.insurer)
+            if not network_result.detected_network or network_result.detected_network.upper() not in ["NAS", "NEURON", "MEDNET", "MAXNET"]:
+                special_insurers_for_neuron_default = ["OMAN", "AXA", "GIG", "DAMAN", "SAICO", "SUKOON"]
+                # Use final_insurer if available (more accurate), otherwise fall back to network_result.insurer
+                insurer_to_check = final_insurer if final_insurer else network_result.insurer
+                insurer_upper = (insurer_to_check or "").upper()
+                is_special_insurer = any(name in insurer_upper for name in special_insurers_for_neuron_default)
+                
+                if is_special_insurer:
+                    # Check if NEURON is an allowed network for this product
+                    if "NEURON" in allowed_networks:
+                        network_result.detected_network = "NEURON"
+                        network_result.source = "default"
+                        network_result.reason = f"Claim handler not detected. Defaulting to NEURON for insurer '{insurer_to_check}'. {network_result.reason}"
+                        print(f"DEBUG: Claim handler not detected for insurer '{insurer_to_check}'. Defaulting to NEURON.")
+                        # Update claim_handler_id to NEURON
+                        neuron_id = ProductService.get_network_id_by_name(sql_server_db, "NEURON")
+                        if neuron_id:
+                            claim_handler_id = neuron_id
+                            print(f"DEBUG: Updated claim_handler_id to {claim_handler_id} (NEURON) for insurer '{insurer_to_check}'")
+                    else:
+                        print(f"DEBUG: Insurer '{insurer_to_check}' requires NEURON default, but NEURON is not in allowed networks {allowed_networks}. Using default network selection.")
+            
             # Look up claim handler (network) ID by name
             claim_handler_id = None
             if network_result.detected_network:
@@ -4894,7 +5076,17 @@ async def analyze_tob(
                 target_group_category_label = PolicyHolderTypeService.CATEGORY_LABELS.get(target_group_category_id)
                 print(f"DEBUG: target_group_category_id: {target_group_category_id}, label: {target_group_category_label}")
                 if target_group_category_label:
-                    print(f"DEBUG: Calling _get_plan_recommendation_for_category with local_network: '{network_result.local_network}', insurer: '{final_insurer}'")
+                    # If TPA is null but insurer is available, try to map insurer to TPA
+                    effective_tpa = network_result.tpa
+                    if not effective_tpa and final_insurer:
+                        mapped_tpa = _map_insurer_to_tpa(final_insurer, network_result.local_network)
+                        if mapped_tpa:
+                            effective_tpa = mapped_tpa
+                            print(f"DEBUG: Using insurer '{final_insurer}' as TPA fallback: '{effective_tpa}'")
+                            # Update network_result.tpa for response
+                            network_result.tpa = effective_tpa
+                    
+                    print(f"DEBUG: Calling _get_plan_recommendation_for_category with local_network: '{network_result.local_network}', insurer: '{final_insurer}', tpa: '{effective_tpa}'")
                     plan_recommendation = await _get_plan_recommendation_for_category(
                         category=category or "",
                         claim_handler_id=claim_handler_id,
@@ -4904,7 +5096,7 @@ async def analyze_tob(
                         location=location,  # Use form parameter if provided
                         product_name=product_name,
                         sql_server_db=sql_server_db,
-                        tpa=network_result.tpa,  # Pass TPA from network_result
+                        tpa=effective_tpa,  # Use effective TPA (from network_result or mapped from insurer)
                         insurer_name=final_insurer  # Pass insurer name for network mapping
                     )
                     print(f"DEBUG: plan_recommendation result: {plan_recommendation is not None}")
@@ -4912,6 +5104,16 @@ async def analyze_tob(
                     print(f"DEBUG: No label found for target_group_category_id: {target_group_category_id}")
             else:
                 print(f"DEBUG: Plan recommendation conditions not met - product_id: {product_id}, claim_handler_id: {claim_handler_id}, target_group_category: {policy_holder_suggestion.get('target_group_category')}")
+            
+            # If TPA is null but insurer is available, try to map insurer to TPA
+            effective_tpa_for_response = network_result.tpa
+            if not effective_tpa_for_response and final_insurer:
+                mapped_tpa = _map_insurer_to_tpa(final_insurer, network_result.local_network)
+                if mapped_tpa:
+                    effective_tpa_for_response = mapped_tpa
+                    print(f"DEBUG: Using insurer '{final_insurer}' as TPA fallback for response: '{effective_tpa_for_response}'")
+                    # Update network_result.tpa for response
+                    network_result.tpa = effective_tpa_for_response
             
             # Combine results (for backward compatibility, return as single result in array)
             combined_response = CombinedTOBAnalysisWithCategoryResponse(
@@ -4936,7 +5138,7 @@ async def analyze_tob(
                 category=category or "",  # Use form parameter if provided
                 filename=file.filename if file else "unknown.pdf",
                 plan_recommendation=plan_recommendation,
-                tpa=network_result.tpa
+                tpa=effective_tpa_for_response  # Use effective TPA (from network_result or mapped from insurer)
             )
         
         return MultipleTOBAnalysisWrapperResponse(

@@ -93,6 +93,16 @@ class NetworkEngineService:
             "cigna smartcare": "Cigna SmartCare",
             "cigna smart care": "Cigna SmartCare",
             "cigna": "Cigna Smarcare", # Default Cigna to Cigna Smarcare
+            "gig gulf": "GIG Gulf",  # GIG Gulf TPA mapping
+            "gig": "GIG",  # GIG TPA mapping
+            "axa insurance": "AXA Insurance",  # AXA Insurance TPA mapping
+            "axa": "AXA Insurance",
+            "oman insurance": "Oman Insurance",  # Oman Insurance TPA mapping
+            "oman": "Oman Insurance",
+            "daman (old network)": "Daman (Old Network)",  # Daman TPA mappings
+            "daman (new network)": "Daman (New Network)",
+            "daman": "Daman (Old Network)",  # Default to old network
+            "saico": "SAICO",  # SAICO TPA mapping
         }
         
         if tpa_lower in tpa_mappings:
