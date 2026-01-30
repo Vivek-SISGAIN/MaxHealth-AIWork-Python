@@ -2897,10 +2897,13 @@ async def _process_file_for_network_detection(
         except Exception as e:
             print(f"DEBUG: LLM extraction not available or failed: {e}. Using regex-based extraction.")
         
-        # Use insurer from logo if found, otherwise use LLM text extraction result
-        if insurer_from_logo:
+        # Use insurer from logo if found and it's a REAL insurer (not the generic "OTHER / NOT AVAILABLE").
+        # If logo only yields "OTHER / NOT AVAILABLE" (ID: 5) but LLM found a specific insurer (e.g. MEDGULF),
+        # prefer the LLM-based insurer instead of the generic fallback.
+        if insurer_from_logo and insurer_from_logo != "OTHER / NOT AVAILABLE" and matched_insurer_id not in (None, 5):
             matched_insurer = insurer_from_logo
-            print(f"DEBUG: Using insurer from logo: '{matched_insurer}'")
+            insurer_source = "logo"
+            print(f"DEBUG: Using insurer from logo: '{matched_insurer}' (ID: {matched_insurer_id})")
         elif extracted_insurer_name:
             # Match insurer name from text to database
             print(f"DEBUG: Extracted insurer name from LLM text: '{extracted_insurer_name}'")
@@ -2909,6 +2912,11 @@ async def _process_file_for_network_detection(
             matched_insurer_id = insurer_match.get('insurer_id')
             insurer_source = "text"
             print(f"DEBUG: [TEXT] Matched insurer from text: '{matched_insurer}', ID: {matched_insurer_id}")
+        elif insurer_from_logo:
+            # No specific insurer found from text; fall back to whatever logo gave (likely "OTHER / NOT AVAILABLE")
+            matched_insurer = insurer_from_logo
+            insurer_source = "logo"
+            print(f"DEBUG: Using fallback insurer from logo: '{matched_insurer}' (ID: {matched_insurer_id})")
         else:
             print(f"DEBUG: No insurer name extracted from logo or LLM text")
         
