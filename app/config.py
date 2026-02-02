@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     SQL_SERVER_USERNAME: Optional[str] = None
     SQL_SERVER_PASSWORD: Optional[str] = None
     SQL_SERVER_USE_WINDOWS_AUTH: bool = True
+    SQL_SERVER_PORT: str = "1433"
     
     @model_validator(mode='after')
     def validate_sql_server_config(self):
