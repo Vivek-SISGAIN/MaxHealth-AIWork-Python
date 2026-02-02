@@ -131,6 +131,72 @@
         "Neuron": "RN"
       }
     },
+    "QATAR INSURANCE COMPANY (QIC)" : {
+      "CN ": {
+        "Mednet": "Gold",
+        "NAS": "CN",
+        "Neuron": "CN"
+      },
+      "GN": {
+        "Mednet": "Silver Premium",
+        "NAS": "GN",
+        "Neuron": "GN+"
+      },
+      "RN": {
+        "Mednet": "Green",
+        "NAS": "RN",
+        "Neuron": "GN"
+      },
+      "SRN": {
+        "Mednet": "Emerald",
+        "NAS": "SRN",
+        "Neuron": "RN"
+      }
+    },
+    "QIC" : {
+      "CN ": {
+        "Mednet": "Gold",
+        "NAS": "CN",
+        "Neuron": "CN"
+      },
+      "GN": {
+        "Mednet": "Silver Premium",
+        "NAS": "GN",
+        "Neuron": "GN+"
+      },
+      "RN": {
+        "Mednet": "Green",
+        "NAS": "RN",
+        "Neuron": "GN"
+      },
+      "SRN": {
+        "Mednet": "Emerald",
+        "NAS": "SRN",
+        "Neuron": "RN"
+      }
+    },
+    "QATAR INSURANCE COMPANY" : {
+      "CN ": {
+        "Mednet": "Gold",
+        "NAS": "CN",
+        "Neuron": "CN"
+      },
+      "GN": {
+        "Mednet": "Silver Premium",
+        "NAS": "GN",
+        "Neuron": "GN+"
+      },
+      "RN": {
+        "Mednet": "Green",
+        "NAS": "RN",
+        "Neuron": "GN"
+      },
+      "SRN": {
+        "Mednet": "Emerald",
+        "NAS": "SRN",
+        "Neuron": "RN"
+      }
+    },
     "Neuron  (Other)": {
       "CN": {
         "Mednet": "Gold",

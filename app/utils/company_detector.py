@@ -17,7 +17,7 @@ class CompanyDetector:
         # Maxglobal companies (include all SmartCare variations)
         "maxglobal": ["cigna smarcare", "cigna smartcare", "smartcare by cigna", "smartcare", "smart care by cigna", "smart care", "april international"],
         # Maxmed companies (default for others)
-        "maxmed": ["hansemerkur", "adnic", "orient", "sukoon", "daman", "takaful emarat", "nextcare"],
+        "maxmed": ["hansemerkur", "adnic", "orient", "sukoon", "daman", "takaful emarat", "nextcare", "qic", "qatar insurance company"],
         # Maxwell for individual
         "maxwell": ["individual"]
     }

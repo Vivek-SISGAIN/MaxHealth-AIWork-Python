@@ -2923,6 +2923,11 @@ async def _process_file_for_network_detection(
         # Note: company_name from product detection will be used as fallback in the analyze-tob endpoint
         # after network_result is returned, if insurer is still not found
         
+        # SPECIAL CASE: If insurer is QIC (QATAR INSURANCE COMPANY), default claim handler to NAS
+        if matched_insurer and "QIC" in matched_insurer.upper():
+            print(f"DEBUG: Detected insurer is QIC (Qatar Insurance Company). Setting claim handler to NAS by default.")
+            # We will override detected_network to NAS below
+        
         # If LLM found claim handler, validate it exists in PDF text before using it
         # DEFAULT RULE: When no claim handler is found or unknown → default to MEDNET
         detected_network = None
@@ -3297,10 +3302,21 @@ async def _process_file_for_network_detection(
             # SPECIAL RULE: For specific insurers, if NO NAS/NEURON/MEDNET is found in PDF text,
             # default claim handler to NEURON instead of MEDNET.
             # Applies when insurer is one of: Oman Insurance, AXA Insurance, GIG, Daman, SAICO, SUKOON.
-            special_insurers = ["OMAN", "AXA", "GIG", "DAMAN", "SAICO", "SUKOON"]
+            # SPECIAL RULE: For QIC (QATAR INSURANCE COMPANY), default claim handler to NAS instead of MEDNET.
+            special_insurers_neuron = ["OMAN", "AXA", "GIG", "DAMAN", "SAICO", "SUKOON"]
+            special_insurers_nas = ["QIC"]
             insurer_upper = (matched_insurer or "").upper() if 'matched_insurer' in locals() else ""
-            is_special_insurer = any(name in insurer_upper for name in special_insurers)
-            if is_special_insurer and not core_network_names_present:
+            is_special_insurer_neuron = any(name in insurer_upper for name in special_insurers_neuron)
+            is_special_insurer_nas = any(name in insurer_upper for name in special_insurers_nas)
+            
+            if is_special_insurer_nas and not core_network_names_present:
+                # Prefer NAS for QIC if it's an allowed network
+                if "NAS" in allowed_networks:
+                    return "NAS"
+                # Fallback to NEURON if NAS not allowed
+                if "NEURON" in allowed_networks:
+                    return "NEURON"
+            elif is_special_insurer_neuron and not core_network_names_present:
                 # Prefer NEURON if it's an allowed network
                 if "NEURON" in allowed_networks:
                     return "NEURON"
@@ -4171,14 +4187,22 @@ async def analyze_tob(
                     detail="When manual=true, 'total_members' is required."
                 )
             
-            # Return default values: maxmed product, MEDNET claim handler, Gold local network
-            product_name = "maxmed"
-            claim_handler_name = "MEDNET"
+            # Determine product based on total_members
+            if total_members_value == 1:
+                # Single member: use Maxwell product and MEDNET claim handler
+                product_name = "maxwell"
+                claim_handler_name = "MEDNET"
+            else:
+                # Multiple members: use Maxmed product and MEDNET claim handler
+                product_name = "maxmed"
+                claim_handler_name = "MEDNET"
+            
             default_local_network = "Gold"  # Default local network when manual=true
             
             # Get product ID
             from app.services.product_service import ProductService
-            product_folder_name = "MAXMED"
+            # Map product name to folder name
+            product_folder_name = "MAXWELL" if product_name == "maxwell" else "MAXMED"
             product_obj = ProductService.get_product_by_folder_name(sql_server_db, product_folder_name)
             product_id = product_obj.ID if product_obj else None
             
@@ -4517,14 +4541,22 @@ async def analyze_tob(
                     detail="'total_members' must be a valid integer."
                 )
             
-            # Return default values: maxmed product, MEDNET claim handler, Gold local network
-            product_name = "maxmed"
-            claim_handler_name = "MEDNET"
+            # Determine product based on total_members
+            if total_members_value == 1:
+                # Single member: use Maxwell product and MEDNET claim handler
+                product_name = "maxwell"
+                claim_handler_name = "MEDNET"
+            else:
+                # Multiple members: use Maxmed product and MEDNET claim handler
+                product_name = "maxmed"
+                claim_handler_name = "MEDNET"
+            
             default_local_network = "Gold"  # Default local network when manual=yes
             
             # Get product ID
             from app.services.product_service import ProductService
-            product_folder_name = "MAXMED"
+            # Map product name to folder name
+            product_folder_name = "MAXWELL" if product_name == "maxwell" else "MAXMED"
             product_obj = ProductService.get_product_by_folder_name(sql_server_db, product_folder_name)
             product_id = product_obj.ID if product_obj else None
             
