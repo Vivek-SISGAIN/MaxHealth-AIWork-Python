@@ -34,6 +34,54 @@ company_detector = CompanyDetector()
 textract_parser = TextractParser()
 
 
+def _convert_text_to_numeric_limit(text: str) -> Optional[float]:
+    """
+    Convert text representations of numbers to numeric values.
+    Examples: "1 Million" -> 1000000, "5 Lakh" -> 500000, "1M" -> 1000000
+    """
+    if not text:
+        return None
+    
+    text = str(text).strip().upper()
+    
+    # Dictionary of multipliers
+    multipliers = {
+        'MILLION': 1_000_000,
+        'MILLION AED': 1_000_000,
+        'M': 1_000_000,
+        'LAKH': 100_000,
+        'L': 100_000,
+        'BILLION': 1_000_000_000,
+        'B': 1_000_000_000,
+        'THOUSAND': 1_000,
+        'K': 1_000,
+        'CRORE': 10_000_000,
+    }
+    
+    # Try to extract number and multiplier
+    # Match patterns like: "1 Million", "1Million", "1M", "1,000,000", etc.
+    match = re.match(r'([0-9.,]+)\s*([A-Z\s]+)?', text)
+    if match:
+        number_str = match.group(1).replace(',', '')  # Remove commas
+        multiplier_str = match.group(2).strip() if match.group(2) else None
+        
+        try:
+            base_number = float(number_str)
+            
+            # If there's a multiplier, apply it
+            if multiplier_str:
+                for key, multiplier_value in multipliers.items():
+                    if key in multiplier_str:
+                        return base_number * multiplier_value
+            
+            # If no multiplier found but number is already formatted with commas, return as is
+            return base_number if base_number > 0 else None
+        except ValueError:
+            pass
+    
+    return None
+
+
 class NetworkRecommendationResponse(BaseModel):
     """Response model for network recommendation"""
     recommended_network: str
@@ -722,12 +770,17 @@ class MultipleTOBAnalysisWrapperResponse(BaseModel):
 
 def _extract_text_from_first_two_pages(file_path: str, max_pages_for_image_pdf: int = 3) -> str:
     """
-    Extract text from first few pages of PDF (increased to 10 pages for LLM analysis)
-    Network information can be on various pages in TOB documents
+    Extract text from PDF for LLM analysis (network detection).
+    Network information can be on various pages in TOB documents.
+    
+    **IMPORTANT: For image-based PDFs, extracts ALL pages (not limited to max_pages_for_image_pdf)
+    because network information might be on later pages. The parameter is kept for backward compatibility.**
     
     Handles both text-based and image-based PDFs:
-    - For text-based PDFs: Uses PyMuPDF directly (extracts first 10 pages)
-    - For image-based PDFs: Falls back to AWS Textract OCR (extracts first 3 pages only for performance)
+    - For text-based PDFs: Uses PyMuPDF directly (extracts all pages for better LLM analysis)
+    - For image-based PDFs: Falls back to AWS Textract OCR (extracts ALL pages - not limited)
+    
+    This matches the behavior of TOBBenefitExtractionService.extract_text_from_pdf()
     """
     try:
         import fitz  # PyMuPDF
@@ -746,11 +799,10 @@ def _extract_text_from_first_two_pages(file_path: str, max_pages_for_image_pdf: 
             pdf_doc.close()
             return ""
         
-        # Extract text from first 10 pages (increased for better LLM analysis)
+        # Extract text from ALL pages for better LLM analysis (network can be on any page)
         text_parts = []
-        pages_to_extract = min(10, total_pages)
         
-        for page_num in range(pages_to_extract):
+        for page_num in range(total_pages):
             page = pdf_doc[page_num]
             page_text = page.get_text()
             if page_text.strip():
@@ -761,7 +813,7 @@ def _extract_text_from_first_two_pages(file_path: str, max_pages_for_image_pdf: 
         
         # If we got substantial text, return it (text-based PDF)
         if combined_text.strip() and len(combined_text.strip()) > 100:
-            print(f"DEBUG: Successfully extracted {len(combined_text)} characters from text-based PDF")
+            print(f"DEBUG: Successfully extracted {len(combined_text)} characters from text-based PDF ({total_pages} pages)")
             return combined_text
         
         # If no text or very little text, PDF is likely image-based
@@ -778,18 +830,18 @@ def _extract_text_from_first_two_pages(file_path: str, max_pages_for_image_pdf: 
         if not textract_parser.client:
             raise ValueError("AWS Textract client not initialized. Check AWS credentials in environment variables.")
         
-        print(f"DEBUG: Using AWS Textract to extract text from image-based PDF (limiting to first {max_pages_for_image_pdf} pages)...")
+        print(f"DEBUG: Using AWS Textract to extract text from image-based PDF (extracting ALL pages for network detection)...")
         
-        # For image-based PDFs, use page-by-page image conversion to limit pages processed
-        # This is more efficient than processing the whole PDF when we only need first 3 pages
+        # For image-based PDFs, extract ALL pages (not limited to 3) because network info can be on any page
+        # This matches the behavior of extract_text_from_pdf()
         from app.services.tob_benefit_extraction_service import TOBBenefitExtractionService
         extraction_service = TOBBenefitExtractionService()
         
         textract_result = None
         try:
-            # Use image-based extraction with page limit (first 3 pages only)
-            textract_result = extraction_service._extract_text_from_pdf_as_images(file_path, textract_parser.client, max_pages=max_pages_for_image_pdf)
-            print(f"DEBUG: Successfully extracted text from first {max_pages_for_image_pdf} pages using image-based OCR")
+            # Use image-based extraction WITHOUT page limit (extract all pages for network detection)
+            textract_result = extraction_service._extract_text_from_pdf_as_images(file_path, textract_parser.client, max_pages=None)
+            print(f"DEBUG: Successfully extracted text from all pages using image-based OCR")
         except Exception as image_error:
             print(f"DEBUG: Image-based extraction failed: {str(image_error)}. Trying analyze_document as fallback...")
             try:
@@ -804,7 +856,7 @@ def _extract_text_from_first_two_pages(file_path: str, max_pages_for_image_pdf: 
                 if "UnsupportedDocumentException" in error_str or "unsupported document format" in error_str.lower():
                     print(f"DEBUG: PDF format not supported by analyze_document. Trying async StartDocumentTextDetection API...")
                     try:
-                        # Fallback to async API (processes all pages but faster)
+                        # Fallback to async API (processes all pages for network detection)
                         textract_result = extraction_service._extract_text_using_async_api(file_path, textract_parser.client)
                         print(f"DEBUG: Successfully used async API for faster extraction")
                     except Exception as async_error2:
@@ -823,24 +875,7 @@ def _extract_text_from_first_two_pages(file_path: str, max_pages_for_image_pdf: 
         if not extracted_text or not extracted_text.strip():
             raise ValueError("AWS Textract extracted no text from PDF. The PDF may be corrupted or unreadable.")
         
-        # Limit to first N pages worth of text (approximate - Textract doesn't provide exact page boundaries)
-        # For image-based PDFs, only process first 3 pages for performance
-        # Split by common page markers or limit by character count (rough estimate: ~2000 chars per page)
-        lines = extracted_text.split('\n')
-        estimated_chars_per_page = 2000
-        max_chars = estimated_chars_per_page * max_pages_for_image_pdf
-        
-        if len(extracted_text) > max_chars:
-            # Truncate to approximately first N pages
-            truncated_text = extracted_text[:max_chars]
-            # Try to end at a sentence boundary
-            last_period = truncated_text.rfind('.')
-            if last_period > max_chars * 0.8:  # If we found a period reasonably close to the limit
-                extracted_text = truncated_text[:last_period + 1]
-            else:
-                extracted_text = truncated_text
-        
-        print(f"DEBUG: Successfully extracted {len(extracted_text)} characters from image-based PDF using AWS Textract (limited to first {max_pages_for_image_pdf} pages)")
+        print(f"DEBUG: Successfully extracted {len(extracted_text)} characters from image-based PDF using AWS Textract OCR (all pages)")
         return extracted_text
         
     except Exception as e:
@@ -2100,11 +2135,25 @@ def _get_plan_annual_limits(sql_server_db: Session, plan_ids: List[int]) -> Dict
     plan_limits = {}
     for plan_id, limit, description in benefits:
         if limit:
-            try:
-                limit_value = float(limit)
-                plan_limits[plan_id] = {"value": limit_value, "text": description or str(limit)}
-            except (ValueError, TypeError):
-                pass
+            limit_value = None
+            
+            # Try to convert text to numeric value first (for "1 Million" etc.)
+            converted_value = _convert_text_to_numeric_limit(str(limit))
+            if converted_value is not None:
+                limit_value = converted_value
+            else:
+                # Try direct numeric conversion
+                try:
+                    limit_value = float(limit)
+                except (ValueError, TypeError):
+                    pass
+            
+            # Store both numeric value and text description
+            if limit_value is not None:
+                plan_limits[plan_id] = {
+                    "value": limit_value,
+                    "text": description or str(limit)
+                }
     
     return plan_limits
 

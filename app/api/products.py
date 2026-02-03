@@ -3682,6 +3682,73 @@ async def calculate_target_premium(
     )
 
 
+# Helper function to convert annual limit text to numeric value
+def _convert_annual_limit_to_numeric(annual_limit_text: Optional[str]) -> Optional[str]:
+    """
+    Convert text representations of annual limits to numeric values with comma formatting.
+    Preserves any currency prefix if present.
+    Examples: "AED 1 Million" -> "AED 1,000,000", "USD 5 Lakh" -> "USD 500,000", "EUR 1M" -> "EUR 1,000,000"
+    
+    Returns the numeric value as a formatted string with commas, or the original text if conversion fails.
+    """
+    if not annual_limit_text:
+        return annual_limit_text
+    
+    text = str(annual_limit_text).strip()
+    
+    # Extract currency prefix (everything before the first digit)
+    currency_prefix = ""
+    text_to_parse = text
+    
+    # Find where the first digit appears
+    import re as re_module
+    match_digits = re_module.search(r'\d', text)
+    if match_digits:
+        digit_index = match_digits.start()
+        currency_prefix = text[:digit_index].strip()
+        text_to_parse = text[digit_index:]
+    
+    # Dictionary of multipliers
+    multipliers = {
+        'MILLION': 1_000_000,
+        'MILLION AED': 1_000_000,
+        'M': 1_000_000,
+        'LAKH': 100_000,
+        'L': 100_000,
+        'BILLION': 1_000_000_000,
+        'B': 1_000_000_000,
+        'THOUSAND': 1_000,
+        'K': 1_000,
+        'CRORE': 10_000_000,
+    }
+    
+    # Try to extract number and multiplier
+    # Match patterns like: "1 Million", "1Million", "1M", "1,000,000", etc.
+    match = re.match(r'([0-9.,]+)\s*([A-Z\s]+)?', text_to_parse.upper())
+    if match:
+        number_str = match.group(1).replace(',', '')  # Remove commas
+        multiplier_str = match.group(2).strip() if match.group(2) else None
+        
+        try:
+            base_number = float(number_str)
+            
+            # If there's a multiplier, apply it
+            if multiplier_str:
+                for key, multiplier_value in multipliers.items():
+                    if key in multiplier_str:
+                        result = int(base_number * multiplier_value)
+                        return f"{currency_prefix} {result:,}".strip()  # Format with commas and preserve currency
+            
+            # If no multiplier found but number is already formatted with commas, return as is
+            if base_number > 0:
+                return f"{currency_prefix} {int(base_number):,}".strip()  # Format with commas and preserve currency
+        except ValueError:
+            pass
+    
+    # If conversion fails, return original text
+    return annual_limit_text
+
+
 # Schema for TOB benefit extraction endpoint
 class BenefitPointersResponse(BaseModel):
     """Response model for extracted benefit pointers with exact key names"""
@@ -4029,6 +4096,10 @@ async def extract_tob_benefits(
                         location=loc
                     )
                 )
+            
+            # Convert annual limit from text to numeric value (e.g., "AED 1 Million" -> "1000000")
+            if "annual_limit" in benefit_pointers and benefit_pointers["annual_limit"]:
+                benefit_pointers["annual_limit"] = _convert_annual_limit_to_numeric(benefit_pointers["annual_limit"])
             
             return TOBBenefitExtractionItem(
                 filename=filename,
