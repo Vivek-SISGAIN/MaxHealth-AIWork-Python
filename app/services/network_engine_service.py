@@ -3,6 +3,7 @@ Network Engine Service
 Loads and provides access to TPA-based network tier mapping from network_engine.json
 """
 import json
+import re
 from typing import Optional, Dict
 from pathlib import Path
 
@@ -103,6 +104,9 @@ class NetworkEngineService:
             "daman (new network)": "Daman (New Network)",
             "daman": "Daman (Old Network)",  # Default to old network
             "saico": "SAICO",  # SAICO TPA mapping
+            "qatar insurance company (qic)": "QATAR INSURANCE COMPANY (QIC)",
+            "qatar insurance company": "QATAR INSURANCE COMPANY (QIC)",
+            "qic": "QIC",
         }
         
         if tpa_lower in tpa_mappings:
@@ -121,35 +125,50 @@ class NetworkEngineService:
     
     def normalize_local_network(self, local_network: str) -> str:
         """
-        Normalize local network name to match JSON keys
+        Normalize local network name to match JSON keys in recommendation_map.
+        Handles PDF phrases like "NAS SRN", "NAS - GN", "NAS General (GN) Network" by
+        extracting the tier code (SRN, GN, CN, RN) so lookup under TPA keys like "SRN", "GN" works.
         Examples:
+        - "NAS SRN" -> "SRN"
+        - "NAS - SRN" -> "SRN"
+        - "NAS General (GN) Network" -> "GN"
         - "EXCLUSIVE N2" -> "Exclusive N2"
-        - "exclusive n2" -> "Exclusive N2"
-        - "N2" -> "N2"
-        - "RN" -> "RN" (preserve all-caps tier names)
-        - "CN" -> "CN"
-        - "GN" -> "GN"
+        - "RN" -> "RN"
+        - "SRN" -> "SRN"
         
         Args:
             local_network: Local network name from PDF
             
         Returns:
-            Normalized local network name
+            Normalized local network name (tier code or original-style normalization)
         """
         if not local_network:
             return ""
         
         local_network = local_network.strip()
+        local_upper = local_network.upper()
         
-        # Common tier abbreviations that should stay uppercase
-        tier_abbreviations = ["CN", "GN", "GN+", "RN", "SRN", "RN1", "RN2", "RN3", "N1", "N2", "N3", "N4"]
+        # Common tier abbreviations (check longer ones first so e.g. GN+ matches before GN)
+        tier_abbreviations = ["GN+", "RN1", "RN2", "RN3", "CN", "GN", "RN", "SRN", "N1", "N2", "N3", "N4"]
         
         # Check if the entire string is a tier abbreviation
-        if local_network.upper() in [t.upper() for t in tier_abbreviations]:
-            # Find the exact match (preserve case variations like "GN+")
+        if local_upper in [t.upper() for t in tier_abbreviations]:
             for tier in tier_abbreviations:
-                if local_network.upper() == tier.upper():
+                if local_upper == tier.upper():
                     return tier
+        
+        # Extract tier from "NAS SRN", "NAS - SRN", "NAS General (GN)", "NAS Super Restricted (SRN) Network", etc.
+        for tier in tier_abbreviations:
+            # Word boundary or inside parentheses so "SRN" matches in "NAS SRN" or "(SRN)"
+            pattern = re.compile(
+                r"(?:^|[\s\-/])" + re.escape(tier) + r"(?:$|[\s\-/\)])",
+                re.IGNORECASE
+            )
+            if pattern.search(local_network):
+                return tier
+            # Also match in parentheses
+            if "(" + tier + ")" in local_upper or "(" + tier.upper() + ")" in local_network:
+                return tier
         
         # For other cases, capitalize first letter of each word
         words = local_network.split()

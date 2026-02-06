@@ -1770,6 +1770,213 @@ def _get_external_api_items(external_response: Any) -> List[Dict[str, Any]]:
     return []
 
 
+def _search_category_in_tob(text: str, category: str) -> bool:
+    """
+    Search for a specific category (A, B, C, etc.) in TOB text.
+    
+    Args:
+        text: Extracted text from TOB PDF
+        category: Category to search for (e.g., "A", "B", "C")
+    
+    Returns:
+        True if category is found in TOB, False otherwise
+    """
+    if not text or not category:
+        return False
+    
+    # Normalize category
+    category_upper = category.upper().strip()
+    
+    # Normalize text to uppercase for matching
+    text_upper = text.upper()
+    
+    # Search patterns for category mentions in TOB
+    # Common patterns: "Category A", "Plan A", "Option A", "Plan Category A", etc.
+    search_patterns = [
+        # Most common patterns first
+        rf'CATEGORY\s+{re.escape(category_upper)}(?:\s|$|\n)',  # "CATEGORY A" followed by space, end, or newline
+        rf'\bCATEGORY\s+{re.escape(category_upper)}\b',  # "Category A" with word boundaries
+        rf'\bPLAN\s+{re.escape(category_upper)}\b',  # "Plan A"
+        rf'\bOPTION\s+{re.escape(category_upper)}\b',  # "Option A"
+        rf'\bPLAN\s+CATEGORY\s+{re.escape(category_upper)}\b',  # "Plan Category A"
+        rf'\bPLAN\s+TYPE\s+{re.escape(category_upper)}\b',  # "Plan Type A"
+        rf'\b{re.escape(category_upper)}\s+PLAN\b',  # "A Plan"
+        rf'\b{re.escape(category_upper)}\s+CATEGORY\b',  # "A Category"
+        rf'\b{re.escape(category_upper)}\s+OPTION\b',  # "A Option"
+        rf'PLANCATEGORYID["\']?\s*[:=]\s*{ord(category_upper) - ord("A") + 1}',  # JSON/API format
+        # Additional patterns for variations
+        rf'PLAN\s+{re.escape(category_upper)}\s+(?:HEALTHCARE|INSURANCE|BENEFITS)',  # "Plan A Healthcare"
+        rf'{re.escape(category_upper)}\s+PLAN\s+(?:HEALTHCARE|INSURANCE|BENEFITS)',  # "A Plan Healthcare"
+    ]
+    
+    for pattern in search_patterns:
+        try:
+            if re.search(pattern, text_upper):
+                print(f"DEBUG: Found category '{category}' in TOB text using pattern: {pattern}")
+                return True
+        except Exception as e:
+            print(f"DEBUG: Error searching pattern '{pattern}': {e}")
+            continue
+    
+    # Additional fallback: Check if category appears near common TOB keywords
+    # This handles cases where category might be formatted differently
+    category_context_patterns = [
+        rf'{re.escape(category_upper)}\s+(?:HEALTHCARE|INSURANCE|BENEFITS|COVERAGE|PLAN|OPTION)',
+        rf'(?:HEALTHCARE|INSURANCE|BENEFITS|COVERAGE|PLAN|OPTION)\s+{re.escape(category_upper)}',
+        rf'INDEMNITY\s+LIMIT.*?{re.escape(category_upper)}',  # Category near indemnity limit
+        rf'{re.escape(category_upper)}.*?INDEMNITY\s+LIMIT',  # Category before indemnity limit
+        rf'NETWORK.*?{re.escape(category_upper)}',  # Category near network info
+        rf'{re.escape(category_upper)}.*?NETWORK',  # Category before network info
+    ]
+    
+    for pattern in category_context_patterns:
+        try:
+            if re.search(pattern, text_upper, re.DOTALL):
+                print(f"DEBUG: Found category '{category}' in TOB text using context pattern: {pattern}")
+                return True
+        except Exception as e:
+            print(f"DEBUG: Error searching context pattern '{pattern}': {e}")
+            continue
+    
+    print(f"DEBUG: Category '{category}' not found in TOB text using any pattern")
+    return False
+
+
+def _get_available_categories_from_tob_text(text: str) -> List[str]:
+    """
+    Detect available category headers from TOB text (e.g. Cat A, Cat B, Category 1, Category 2).
+    Returns a list of normalized single-letter categories found (e.g. ["A", "B"]).
+    """
+    if not text or not text.strip():
+        return []
+    text_upper = text.upper()
+    found_letters = set()
+    # Cat A, Cat B, Cat C (with optional space)
+    for m in re.finditer(r'\bCAT\s*([A-Z])\b', text_upper):
+        found_letters.add(m.group(1))
+    # Category A, Category B, Category C
+    for m in re.finditer(r'\bCATEGORY\s+([A-Z])\b', text_upper):
+        found_letters.add(m.group(1))
+    # Category 1 -> A, Category 2 -> B, Category 3 -> C
+    for m in re.finditer(r'\bCATEGORY\s+([1-9])\b', text_upper):
+        num = int(m.group(1))
+        if 1 <= num <= 26:
+            found_letters.add(chr(ord('A') + num - 1))
+    # CAT 1, CAT 2, CAT 3
+    for m in re.finditer(r'\bCAT\s+([1-9])\b', text_upper):
+        num = int(m.group(1))
+        if 1 <= num <= 26:
+            found_letters.add(chr(ord('A') + num - 1))
+    # Class A, Class B
+    for m in re.finditer(r'\bCLASS\s+([A-Z])\b', text_upper):
+        found_letters.add(m.group(1))
+    # Plan A, Option A (common in TOB headers)
+    for m in re.finditer(r'\b(?:PLAN|OPTION)\s+([A-Z])\b', text_upper):
+        found_letters.add(m.group(1))
+    # Sort for consistent ordering (first available = smallest letter)
+    result = sorted(found_letters)
+    if result:
+        print(f"DEBUG: Detected available categories in TOB: {result}")
+    return result
+
+
+def _resolve_payload_category_to_tob_category(
+    payload_category: Optional[str],
+    available_categories: List[str],
+) -> Optional[str]:
+    """
+    Map payload category (e.g. "Category B", "Cat B", "B") to a TOB category.
+    If payload category is not in available_categories, return first available.
+    Returns None only if available_categories is empty.
+    """
+    if not available_categories:
+        return None
+    if not payload_category or not str(payload_category).strip():
+        return available_categories[0]
+    raw = str(payload_category).strip().upper()
+    # Normalize to single letter: "Category B" -> "B", "Cat B" -> "B", "B" -> "B", "Category 2" -> "B"
+    letter = None
+    if len(raw) == 1 and raw.isalpha():
+        letter = raw
+    else:
+        m = re.match(r'^(?:CAT(?:EGORY)?|CLASS|PLAN|OPTION)?\s*([A-Z])\s*$', raw)
+        if m:
+            letter = m.group(1)
+        else:
+            m = re.match(r'^(?:CAT(?:EGORY)?|CAT)?\s*([1-9])\s*$', raw)
+            if m:
+                num = int(m.group(1))
+                if 1 <= num <= 26:
+                    letter = chr(ord('A') + num - 1)
+        if not letter:
+            letter = raw[0] if raw else None
+    if letter and letter in available_categories:
+        print(f"DEBUG: Mapped payload category '{payload_category}' to TOB category '{letter}'")
+        return letter
+    # Fallback: first available category
+    fallback = available_categories[0]
+    print(f"DEBUG: Payload category '{payload_category}' not in TOB categories {available_categories}; using first available '{fallback}'")
+    return fallback
+
+
+def _extract_category_section_from_tob_text(text: str, category: str) -> str:
+    """
+    Extract the portion of TOB text that corresponds to the given category (e.g. the
+    "CATEGORY B" page/section). Used so network detection and LLM see only that category's
+    network (e.g. NAS - SRN for Category B) instead of another category's (e.g. NAS - GN from Category A).
+    Returns full text if no clear category section is found.
+    """
+    if not text or not category or not str(category).strip():
+        return text or ""
+    cat = str(category).strip().upper()
+    if len(cat) != 1 or not cat.isalpha():
+        return text
+    text_upper = text.upper()
+    # Patterns that start the requested category section (e.g. CATEGORY B, Cat B, Class B)
+    start_patterns = [
+        rf"\bCATEGORY\s+{re.escape(cat)}\b",
+        rf"\bCAT\s+{re.escape(cat)}\b",
+        rf"\bCAT\s*{re.escape(cat)}\b",
+        rf"\bCLASS\s+{re.escape(cat)}\b",
+    ]
+    # Category 2 -> B, Category 1 -> A, etc.
+    cat_num = ord(cat) - ord("A") + 1
+    if 1 <= cat_num <= 26:
+        start_patterns.append(rf"\bCATEGORY\s+{cat_num}\b")
+        start_patterns.append(rf"\bCAT\s+{cat_num}\b")
+    start_idx = None
+    for pattern in start_patterns:
+        m = re.search(pattern, text_upper, re.IGNORECASE)
+        if m:
+            start_idx = m.start()
+            print(f"DEBUG: Found category '{category}' section at index {start_idx} (pattern: {pattern})")
+            break
+    if start_idx is None:
+        return text
+    # Find where the next *other* category section starts (so we don't include Cat A in Cat B section)
+    other_letters = [c for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ" if c != cat]
+    end_patterns = []
+    for c in other_letters:
+        end_patterns.append(rf"\bCATEGORY\s+{re.escape(c)}\b")
+        end_patterns.append(rf"\bCAT\s+{re.escape(c)}\b")
+        end_patterns.append(rf"\bCLASS\s+{re.escape(c)}\b")
+    for num in range(1, 27):
+        if num != cat_num:
+            end_patterns.append(rf"\bCATEGORY\s+{num}\b")
+    end_idx = len(text)
+    for pattern in end_patterns:
+        m = re.search(pattern, text_upper[start_idx + 10:], re.IGNORECASE)  # skip past current heading
+        if m:
+            candidate = start_idx + 10 + m.start()
+            if candidate < end_idx:
+                end_idx = candidate
+    section = text[start_idx:end_idx]
+    if len(section) < 50:
+        return text
+    print(f"DEBUG: Using category '{category}' section for network extraction ({len(section)} chars)")
+    return section
+
+
 def _filter_external_api_items(
     items: List[Dict[str, Any]],
     target_group_category: Optional[str],
@@ -2168,9 +2375,15 @@ async def _get_plan_recommendation_for_category(
     product_name: Optional[str],
     sql_server_db: Session,
     tpa: Optional[str] = None,
-    insurer_name: Optional[str] = None
+    insurer_name: Optional[str] = None,
+    extracted_text: Optional[str] = None  # Optional: extracted TOB text (not used for category validation)
 ) -> Optional[Dict[str, Any]]:
-    """Get plan recommendation for a single category."""
+    """Get plan recommendation for a single category.
+    
+    Note: Category validation is NOT performed here. The category parameter is used directly
+    for filtering plans via planCategoryID. The extracted_text parameter is kept for future use
+    but is not currently used for category validation.
+    """
     try:
         print(f"DEBUG: _get_plan_recommendation_for_category called - category: '{category}', claim_handler_id: {claim_handler_id}, product_id: {product_id}, target_group_category: '{target_group_category}', local_network: '{local_network}', tpa: '{tpa}'")
         
@@ -2586,7 +2799,8 @@ async def _process_file_for_network_detection(
     product: str,
     allowed_networks: List[str],
     sql_server_db: Session,
-    extracted_text: Optional[str] = None  # Optional pre-extracted text to avoid re-extraction
+    extracted_text: Optional[str] = None,  # Optional pre-extracted text to avoid re-extraction
+    category: Optional[str] = None  # When set, extract network from this category's section only (e.g. "B" -> NAS SRN from CATEGORY B page)
 ) -> NetworkDetectionResponse:
     """
     Process a single file and return network detection result
@@ -2926,18 +3140,24 @@ async def _process_file_for_network_detection(
                 print(f"DEBUG: Could not extract images from PDF for insurer detection: {e}")
         
         # METHOD 2: Extract claim_handler, local_network, insurer, and TPA from PDF text using LLM
+        # When category is provided (e.g. "B"), use only that category's section so we get that page's network (e.g. NAS SRN for Cat B, not NAS GN from Cat A)
+        text_for_llm = extracted_text
+        if category and str(category).strip():
+            category_section = _extract_category_section_from_tob_text(extracted_text, category)
+            if category_section and len(category_section) >= 50:
+                text_for_llm = category_section
         # Always run LLM extraction for claim_handler and local_network
         # For insurer: use logo result if found, otherwise use LLM result
         llm_result = None
         extracted_insurer_name = None
         extracted_tpa = None
-        # Precompute uppercase text once for simple claim-handler presence checks
-        extracted_text_upper = extracted_text.upper()
+        # Precompute uppercase text once for simple claim-handler presence checks (use same text we send to LLM for validation)
+        extracted_text_upper = text_for_llm.upper()
         # Core claim handler names we care about (NAS, NEURON, MEDNET)
         core_network_names_present = any(name in extracted_text_upper for name in ["NAS", "NEURON", "MEDNET"])
         try:
             # Run LLM extraction in thread pool to avoid blocking event loop
-            llm_result = await asyncio.to_thread(_extract_network_info_with_llm, extracted_text, allowed_networks, all_local_networks)
+            llm_result = await asyncio.to_thread(_extract_network_info_with_llm, text_for_llm, allowed_networks, all_local_networks)
             if llm_result:
                 extracted_insurer_name = llm_result.get('insurer')
                 extracted_tpa = llm_result.get('tpa')
@@ -2982,9 +3202,8 @@ async def _process_file_for_network_detection(
         detected_network = None
         if llm_result and llm_result.get('claim_handler'):
             llm_claim_handler = llm_result.get('claim_handler')
-            # Validate that the claim handler actually appears in the PDF text
-            # Check for case-insensitive match of claim handler name in extracted text
-            extracted_text_lower = extracted_text.lower()
+            # Validate that the claim handler actually appears in the PDF text (use same text as LLM, i.e. category section when applicable)
+            extracted_text_lower = text_for_llm.lower()
             claim_handler_lower = llm_claim_handler.lower()
             
             # Check if claim handler name appears in text
@@ -3647,7 +3866,7 @@ async def _process_single_file(
     """
     filename = file_data.path
     category = file_data.category
-    
+
     # Pre-extract text once and reuse it for both network detection and policy holder type detection
     # This ensures consistent results between JSON and form data requests
     extracted_text_for_reuse = None
@@ -3657,13 +3876,19 @@ async def _process_single_file(
             temp_file.write(file_bytes)
             temp_file.flush()
             temp_file_path = temp_file.name
-        
+
         extracted_text_for_reuse = _extract_text_from_first_two_pages(temp_file_path, max_pages_for_image_pdf=3)
         print(f"DEBUG: Extracted text once for reuse ({len(extracted_text_for_reuse)} chars) - will pass to network detection and policy holder type")
         os.unlink(temp_file_path)
     except Exception as e:
         print(f"DEBUG: Could not pre-extract text for reuse: {e}. Functions will extract independently.")
-    
+
+    # Map payload category to TOB category: if TOB has Cat A/Cat B and payload sends Category B -> use B;
+    # if payload sends Cat C and TOB only has A and B -> use first available (A)
+    available_categories = _get_available_categories_from_tob_text(extracted_text_for_reuse or "")
+    resolved_category = _resolve_payload_category_to_tob_category(category, available_categories)
+    category = (resolved_category if resolved_category is not None else (category or "")).strip() or (category or "")
+
     # Create UploadFile from cached bytes
     upload_file = _create_upload_file_from_bytes(file_bytes, filename)
     
@@ -3677,7 +3902,7 @@ async def _process_single_file(
         upload_file1 = _create_upload_file_from_bytes(file_bytes, filename)
         upload_file2 = _create_upload_file_from_bytes(file_bytes, filename)
         
-        network_task = _process_file_for_network_detection(upload_file1, product_name, allowed_networks, sql_server_db, extracted_text=extracted_text_for_reuse)
+        network_task = _process_file_for_network_detection(upload_file1, product_name, allowed_networks, sql_server_db, extracted_text=extracted_text_for_reuse, category=category)
         product_task = _process_file_for_network_recommendation(upload_file2, db)
         
         # Wait for both to complete in parallel
@@ -3808,7 +4033,7 @@ async def _process_single_file(
             except ValueError:
                 pass
         
-        network_task = _process_file_for_network_detection(upload_file1, product_name, allowed_networks, sql_server_db, extracted_text=extracted_text_for_reuse)
+        network_task = _process_file_for_network_detection(upload_file1, product_name, allowed_networks, sql_server_db, extracted_text=extracted_text_for_reuse, category=category)
         policy_task = _suggest_policy_holder_type_from_tob(
             upload_file=upload_file2,
             num_members=num_members,
@@ -4723,11 +4948,15 @@ async def analyze_tob(
                 os.unlink(temp_file_path)
             except Exception as e:
                 print(f"DEBUG: Could not pre-extract text for reuse: {e}. Functions will extract independently.")
-            
-            # Still detect local network from TOB
+            # Map payload category to TOB category (form-data single-member path)
+            available_categories = _get_available_categories_from_tob_text(extracted_text_for_reuse or "")
+            resolved_category = _resolve_payload_category_to_tob_category(category, available_categories)
+            category = (resolved_category if resolved_category is not None else (category or "")).strip() or (category or "")
+
+            # Still detect local network from TOB (use category so we get network from Cat B page, e.g. NAS SRN)
             allowed_networks = _get_allowed_networks_for_product(product_name)
             await upload_file.seek(0)
-            network_result = await _process_file_for_network_detection(upload_file, product_name, allowed_networks, sql_server_db, extracted_text=extracted_text_for_reuse)
+            network_result = await _process_file_for_network_detection(upload_file, product_name, allowed_networks, sql_server_db, extracted_text=extracted_text_for_reuse, category=category)
             
             # Override claim handler to MEDNET but keep local_network from detection
             network_result.detected_network = claim_handler_name
@@ -4897,12 +5126,17 @@ async def analyze_tob(
                 os.unlink(temp_file_path)
             except Exception as e:
                 print(f"DEBUG: Could not pre-extract text for reuse: {e}. Functions will extract independently.")
-            
+
+            # Map payload category to TOB category (form-data multi-member path)
+            available_categories = _get_available_categories_from_tob_text(extracted_text_for_reuse or "")
+            resolved_category = _resolve_payload_category_to_tob_category(category, available_categories)
+            category = (resolved_category if resolved_category is not None else (category or "")).strip() or (category or "")
+
             # Reset file pointer for network detection
             await upload_file.seek(0)
             
-            # Process file for network detection (claim handler + local network) - pass extracted text if available
-            network_result = await _process_file_for_network_detection(upload_file, product_name, allowed_networks, sql_server_db, extracted_text=extracted_text_for_reuse)
+            # Process file for network detection (claim handler + local network) - use category section so we get network from requested category page
+            network_result = await _process_file_for_network_detection(upload_file, product_name, allowed_networks, sql_server_db, extracted_text=extracted_text_for_reuse, category=category)
             
             # CRITICAL: If product is MAXGLOBAL, force claim handler to NEURON
             # because only maxglobal_neuron plans are available in the database
