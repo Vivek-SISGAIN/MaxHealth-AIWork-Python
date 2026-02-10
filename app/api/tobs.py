@@ -3866,6 +3866,8 @@ async def _process_single_file(
     """
     filename = file_data.path
     category = file_data.category
+    # Keep payload category for response; resolve for internal processing (network/plan lookup)
+    payload_category = (str(category).strip() if category is not None and str(category).strip() else "") or ""
 
     # Pre-extract text once and reuse it for both network detection and policy holder type detection
     # This ensures consistent results between JSON and form data requests
@@ -3884,7 +3886,7 @@ async def _process_single_file(
         print(f"DEBUG: Could not pre-extract text for reuse: {e}. Functions will extract independently.")
 
     # Map payload category to TOB category: if TOB has Cat A/Cat B and payload sends Category B -> use B;
-    # if payload sends Cat C and TOB only has A and B -> use first available (A)
+    # if payload sends Cat C and TOB only has A and B -> use first available (A). Use resolved for processing only.
     available_categories = _get_available_categories_from_tob_text(extracted_text_for_reuse or "")
     resolved_category = _resolve_payload_category_to_tob_category(category, available_categories)
     category = (resolved_category if resolved_category is not None else (category or "")).strip() or (category or "")
@@ -4007,7 +4009,7 @@ async def _process_single_file(
             policy_holder_type_id=policy_holder_suggestion.get("policy_holder_type_id"),
             policy_holder_type_confidence=policy_holder_suggestion.get("confidence"),
             policy_holder_type_reason=policy_holder_suggestion.get("reason"),
-            category=category,
+            category=payload_category,
             filename=filename,
             plan_recommendation=None,  # Will be filled in batch
             tpa=network_result.tpa
@@ -4275,7 +4277,7 @@ async def _process_single_file(
             policy_holder_type_id=policy_holder_suggestion.get("policy_holder_type_id"),
             policy_holder_type_confidence=policy_holder_suggestion.get("confidence"),
             policy_holder_type_reason=policy_holder_suggestion.get("reason"),
-            category=category,
+            category=payload_category,
             filename=filename,
             plan_recommendation=None,  # Will be filled in batch
             tpa=network_result.tpa
@@ -4781,6 +4783,9 @@ async def analyze_tob(
                 key = (result.category, result.claim_handler_id, result.product_id)
                 if key in plan_recommendations_map:
                     result.plan_recommendation = plan_recommendations_map[key]
+                    # Keep same category as response (payload) in plan_recommendation
+                    if result.plan_recommendation:
+                        result.plan_recommendation["category"] = result.category
         
         return MultipleTOBAnalysisWrapperResponse(
             results=MultipleTOBAnalysisResponse(
@@ -4948,7 +4953,8 @@ async def analyze_tob(
                 os.unlink(temp_file_path)
             except Exception as e:
                 print(f"DEBUG: Could not pre-extract text for reuse: {e}. Functions will extract independently.")
-            # Map payload category to TOB category (form-data single-member path)
+            # Keep payload category for response; resolve for internal processing (form-data single-member path)
+            payload_category = (str(category).strip() if category is not None and str(category).strip() else "") or ""
             available_categories = _get_available_categories_from_tob_text(extracted_text_for_reuse or "")
             resolved_category = _resolve_payload_category_to_tob_category(category, available_categories)
             category = (resolved_category if resolved_category is not None else (category or "")).strip() or (category or "")
@@ -5074,6 +5080,9 @@ async def analyze_tob(
                         sql_server_db=sql_server_db,
                         tpa=effective_tpa  # Use effective TPA (from network_result or mapped from insurer)
                     )
+                    # Keep same category as response (payload) in plan_recommendation
+                    if plan_recommendation:
+                        plan_recommendation["category"] = payload_category or ""
             
             # Combine results
             combined_response = CombinedTOBAnalysisWithCategoryResponse(
@@ -5095,7 +5104,7 @@ async def analyze_tob(
                 policy_holder_type_id=policy_holder_suggestion.get("policy_holder_type_id"),
                 policy_holder_type_confidence=policy_holder_suggestion.get("confidence"),
                 policy_holder_type_reason=policy_holder_suggestion.get("reason"),
-                category=category or "",  # Use form parameter if provided
+                category=payload_category or "",  # Response: category sent by frontend per TOB
                 filename=file.filename if file else "unknown.pdf",
                 plan_recommendation=plan_recommendation,
                 tpa=network_result.tpa  # TPA already updated above if insurer mapping was used
@@ -5127,7 +5136,8 @@ async def analyze_tob(
             except Exception as e:
                 print(f"DEBUG: Could not pre-extract text for reuse: {e}. Functions will extract independently.")
 
-            # Map payload category to TOB category (form-data multi-member path)
+            # Keep payload category for response; resolve for internal processing (form-data multi-member path)
+            payload_category = (str(category).strip() if category is not None and str(category).strip() else "") or ""
             available_categories = _get_available_categories_from_tob_text(extracted_text_for_reuse or "")
             resolved_category = _resolve_payload_category_to_tob_category(category, available_categories)
             category = (resolved_category if resolved_category is not None else (category or "")).strip() or (category or "")
@@ -5422,6 +5432,9 @@ async def analyze_tob(
                         tpa=effective_tpa,  # Use effective TPA (from network_result or mapped from insurer)
                         insurer_name=final_insurer  # Pass insurer name for network mapping
                     )
+                    # Keep same category as response (payload) in plan_recommendation
+                    if plan_recommendation:
+                        plan_recommendation["category"] = payload_category or ""
                     print(f"DEBUG: plan_recommendation result: {plan_recommendation is not None}")
                 else:
                     print(f"DEBUG: No label found for target_group_category_id: {target_group_category_id}")
@@ -5458,7 +5471,7 @@ async def analyze_tob(
                 policy_holder_type_id=policy_holder_suggestion.get("policy_holder_type_id"),
                 policy_holder_type_confidence=policy_holder_suggestion.get("confidence"),
                 policy_holder_type_reason=policy_holder_suggestion.get("reason"),
-                category=category or "",  # Use form parameter if provided
+                category=payload_category or "",  # Response: category sent by frontend per TOB
                 filename=file.filename if file else "unknown.pdf",
                 plan_recommendation=plan_recommendation,
                 tpa=effective_tpa_for_response  # Use effective TPA (from network_result or mapped from insurer)

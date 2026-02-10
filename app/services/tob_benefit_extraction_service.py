@@ -635,6 +635,10 @@ class TOBBenefitExtractionService:
         else:
             print(f"DEBUG: Not applying CIGNA network co-insurance override (is_cigna={is_cigna}, has_co_insurance={bool(cigna_network_co_insurance)})")
         
+        # Co-Payment on Out Patient: correct "0%" when PDF has X-ray/MRI/CT-scan row with "Covered up to the AML"
+        # (LLM often picks "Coinsurance on Other OP services... 0%" instead of the diagnostic imaging row)
+        llm_result = self._correct_co_payment_out_patient_from_pdf(llm_result, pdf_text)
+        
         return llm_result
     
     def _extract_benefits_section(self, full_text: str) -> str:
@@ -813,6 +817,30 @@ class TOBBenefitExtractionService:
             return self._normalize_result(result, insurer=insurer, is_gig=is_gig)
         except Exception as e:
             raise ValueError(f"LLM extraction failed: {str(e)}")
+    
+    def _correct_co_payment_out_patient_from_pdf(self, result: Dict[str, Any], pdf_text: Optional[str]) -> Dict[str, Any]:
+        """
+        When Co-Payment on Out Patient is "0%" but the PDF has the X-ray/MRI/CT-scan row
+        with "Covered up to the AML", correct to "Covered up to the AML" (LLM often picks
+        the wrong row "Coinsurance on Other OP services (Laboratory, Radiology etc): 0%").
+        """
+        if not pdf_text or not isinstance(result.get("co_payment_on_out_patient"), str):
+            return result
+        current = result["co_payment_on_out_patient"].strip()
+        if current != "0%":
+            return result
+        pdf_lower = pdf_text.lower()
+        has_aml_phrase = "covered up to the aml" in pdf_lower or "covered up to aml" in pdf_lower
+        has_diagnostic_row = (
+            ("x-ray" in pdf_lower and "mri" in pdf_lower)
+            or "ct-scan" in pdf_lower
+            or "ct scan" in pdf_lower
+            or "x-ray, mri, ct" in pdf_lower
+        )
+        if has_aml_phrase and has_diagnostic_row:
+            result["co_payment_on_out_patient"] = "Covered up to the AML"
+            print(f"DEBUG: [Co-Payment OP] Corrected '0%' → 'Covered up to the AML' (PDF has diagnostic row with AML)")
+        return result
     
     def _detect_gig_pdf(self, pdf_text: str, file_path: str) -> bool:
         """
@@ -1183,27 +1211,32 @@ DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
 
 5. CO-PAYMENT ON OUT PATIENT:
    - CRITICAL FOR CIGNA TOBs: If this is a CIGNA document, FIRST look for a "Network Co-insurance" section. In this section, find which network plan is selected (Cigna Open 1, Cigna Open 2, or Cigna Open 3) and extract the co-insurance value for that specific network (e.g., "Cigna Open 1 - NIL" → extract "NIL", or "Cigna Open 1: 10% co-insurance" → extract "10% co-insurance"). This network co-insurance value should be used for Deductible/Excess on Consultation, Co-Payment on Out Patient, and Co-Payment on Pharmacy. ONLY if no Network Co-insurance section exists, then proceed with the extraction methods below.
-   - CRITICAL EXTRACTION PRIORITY: This is an EXCEPTIONAL pointer - you must extract the COVERAGE PERCENTAGE (e.g., "100% covered", "90% covered") from the Diagnostics/Laboratory/Pathology/Diagnostic Investigations section, NOT the general out-patient co-insurance text. DO NOT use the general out-patient co-insurance rule (e.g., "80% paid (20% co-insurance)") - this applies only to consultations, NOT to diagnostics/laboratory tests.
-   - ABSOLUTE RULE: This pointer is for DIAGNOSTICS/LABORATORY TESTS ONLY. It is NOT for consultations. Even if you see "80% paid (20% co-insurance)" in a general "Out-patient" section or near "Consultants' fees", DO NOT use that value. You MUST find the specific "Pathology, X-rays and diagnostic tests" or "Diagnostic Investigations & Procedures" section and extract its coverage.
-   - IMPORTANT: Also check "Outpatient Benefits" tables - look for "Diagnostic Investigations & Procedures" or "Diagnostic Investigations and Procedures" in the table and extract its coverage status (e.g., "Covered" → "100% covered").
+   - CRITICAL EXTRACTION PRIORITY: This is an EXCEPTIONAL pointer - you must extract the COVERAGE/CO-PAYMENT from the DIAGNOSTIC IMAGING AND TESTS section - i.e. the row or section that explicitly mentions X-ray, MRI, CT-scan, Ultrasound, Endoscopy, or diagnostic services. DO NOT use the general out-patient co-insurance text (e.g., "80% paid (20% co-insurance)") - that applies only to consultations, NOT to diagnostics. You MUST find the specific row/section for "X-ray, MRI, CT-scan", "Diagnostic Investigations", "Pathology, X-rays and diagnostic tests", or similar and extract from THAT.
+   - TABLE FORMAT (e.g. "Out-patient Health Services"): In benefits tables, you MUST use the row that explicitly names the imaging modalities: "X-ray, MRI, CT-scan, Ultra Sound and Endoscopy diagnostic services" (or "X-ray, MRI, CT-scan...", "X-ray, MRI, CT-scan, Ultra Sound and Endoscopy"). Do NOT use the row "Coinsurance on Other OP services (Laboratory, Radiology etc)" - that row has a different meaning and often shows "0%" for a different scope. Use ONLY the row whose label contains "X-ray" AND "MRI" AND "CT-scan" (or "CT scan"). When that row says "Covered up to the AML", extract exactly "Covered up to the AML" (do not convert to "0%"). When it says "Covered" or "0% coinsurance", extract as "Covered" or "0%" accordingly. Do NOT use the consultation deductible row (e.g. "20% up to AED 50") for this pointer.
+   - ABSOLUTE RULE: This pointer is for DIAGNOSTICS/LABORATORY TESTS ONLY. It is NOT for consultations. Even if you see "80% paid (20% co-insurance)" in a general "Out-patient" section or near "Consultants' fees", DO NOT use that value. You MUST find the specific "Pathology, X-rays and diagnostic tests", "X-ray, MRI, CT-scan...", or "Diagnostic Investigations & Procedures" section and extract its coverage.
+   - IMPORTANT: In "Out-patient Health Services" tables, the row "Coinsurance on Other OP services (Laboratory, Radiology etc)" is NOT the correct row. You MUST find the separate row that says "X-ray, MRI, CT-scan, Ultra Sound and Endoscopy diagnostic services" and use that row's value (e.g. "Covered up to the AML" → extract "Covered up to the AML"; "Covered" → "Covered" or "100% covered").
    - PRIMARY EXTRACTION METHOD (USE THIS FIRST - HIGHEST PRIORITY):
-     * STEP 1: Search EXCLUSIVELY for sections mentioning "Pathology, X-rays and diagnostic tests", "Pathology, X-rays, diagnostic tests", "Diagnostic Investigations & Procedures", "Diagnostic Investigations and Procedures", "Diagnostic Investigations", "Diagnostics", "Laboratory", "X-Ray", "MRI", "CT-Scan", "Ultra Sound", "Laboratory tests", "Diagnostic tests", "Specialized investigation", "Scan", "Endoscopies", or similar test/lab-related terms. IGNORE any "Consultation" or "Consultants' fees" sections - those are for a DIFFERENT pointer.
-     * STEP 2: When you find "Pathology, X-rays and diagnostic tests", "Diagnostic Investigations & Procedures", "Diagnostics", or "Laboratory", look in the SAME TABLE ROW or SAME COLUMN for the COVERAGE PERCENTAGE or coverage status. The coverage might appear as:
+     * STEP 1: Search for the row whose label contains "X-ray" AND "MRI" AND "CT-scan" (or "CT scan") together - e.g. "X-ray, MRI, CT-scan, Ultra Sound and Endoscopy diagnostic services". Do NOT use the row "Coinsurance on Other OP services (Laboratory, Radiology etc)" even if it mentions Laboratory/Radiology. IGNORE "Consultation" or "Consultants' fees" sections. The correct row explicitly lists the imaging types: X-ray, MRI, CT-scan, Ultra Sound, Endoscopy.
+     * STEP 2: When you find the row/section for "X-ray, MRI, CT-scan", "Pathology, X-rays and diagnostic tests", "Diagnostic Investigations & Procedures", "Diagnostics", "Laboratory, Radiology, Pathology and Diagnostic services", or "Laboratory", look in the SAME TABLE ROW or SAME COLUMN for the COVERAGE PERCENTAGE or coinsurance. The coverage might appear as:
        - "Paid in full" → Extract as "100% covered" (this is the CORRECT value for BUPA and similar formats)
        - "100% covered"
        - "90% covered"
        - "80% covered"
+       - "Covered up to the AML" or "Covered up to AML" → Extract exactly "Covered up to the AML" (preserve PDF wording; do NOT convert to "0%")
+       - "0% coinsurance" or "0% Coinsurance" in that same X-ray/MRI/CT-scan row only → Extract as "0%"
        - In the same line: "Pathology, X-rays and diagnostic tests Paid in full" → Extract as "100% covered"
-       - In a separate column (right-aligned): "Pathology, X-rays and diagnostic tests" | "Paid in full" (common in tables) → Extract as "100% covered"
-       - In the same table row but different column: If "Pathology" or "Diagnostics" is in column 1, check column 2, 3, or the last column for "Paid in full" or "100% covered"
-       - IMPORTANT: In table structures, the coverage status is often in the RIGHTMOST column (or adjacent column) of the same row as "Pathology" or "Diagnostics"
-       - CRITICAL TABLE EXTRACTION: Look for "Pathology, X-rays and diagnostic tests" in the left column and check the adjacent column (usually labeled "Premier", "Coverage", or similar) for the value. If that column shows "Paid in full", extract "100% covered". DO NOT look at other rows or sections.
-     * STEP 3: EXTRACT THE COVERAGE PERCENTAGE AS IT APPEARS:
+       - In a separate column (right-aligned): "X-ray, MRI, CT-scan..." or "Pathology, X-rays and diagnostic tests" | "Paid in full" or "Covered up to the AML" (common in tables) → Extract from that column
+       - In the same table row but different column: If "X-ray", "MRI", "Diagnostics", or "Pathology" is in column 1, check column 2, 3, or the last column for "Paid in full", "100% covered", "Covered", or "0% coinsurance"
+       - IMPORTANT: In table structures, the coverage status is often in the RIGHTMOST column (or adjacent column) of the same row as the X-ray/MRI/CT-scan/Diagnostics row
+       - CRITICAL TABLE EXTRACTION: Look for the row that contains "X-ray", "MRI", "CT-scan", "Ultra Sound", "Endoscopy", "Diagnostic services", "Pathology, X-rays and diagnostic tests", or "Laboratory, Radiology" in the left column and check the adjacent column (e.g. "Coverage", "Premier") for the value. Use THAT row only. DO NOT use the consultation or "Applicable deductible" row.
+     * STEP 3: EXTRACT THE COVERAGE/CO-PAYMENT AS IT APPEARS:
        - If the text says "Paid in full" → Extract as "100% covered" (CRITICAL: This is the correct value, NOT the general out-patient co-insurance)
        - If the text says "100% covered" → Extract as "100% covered"
+       - If the text says "Covered up to the AML" or "Covered up to AML" → Extract exactly "Covered up to the AML"
+       - If the text says "0% coinsurance" or "0% Coinsurance" for that diagnostic row → Extract as "0%"
        - If the text says "90% covered" → Extract as "90% covered"
        - If the text says "80% covered" → Extract as "80% covered"
-       - If the text says "Covered" (without percentage) → Extract as "100% covered"
+       - If the text says "Covered" (without percentage) → Extract as "100% covered" or "0%"
        - If NO coverage percentage is found but "Nil" or "NIL" is explicitly stated → Extract as "Nil"
      * CRITICAL RULE: DO NOT extract the general out-patient co-insurance text (e.g., "80% paid (20% co-insurance up to AED 50)") even if it appears in a general "Out-patient" section. That co-insurance applies to consultations only, NOT to diagnostics/laboratory tests. The Diagnostics/Laboratory/Pathology section has its OWN coverage status (usually "Paid in full" = "100% covered").
      * ABSOLUTE PROHIBITION: If you see text containing "consultants' fees", "consultation", "consultant", or "for consultations only", DO NOT use that value for Co-Payment on Out Patient. That text is ONLY for the Deductible/Excess on Consultation pointer. You MUST find a SEPARATE section about "Pathology", "Diagnostics", "Laboratory", "X-rays", or "diagnostic tests" and extract the coverage from THAT section.
@@ -1217,7 +1250,7 @@ DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
      * CRITICAL: If you see "Diagnostic Investigations & Procedures" or "Diagnostic Investigations and Procedures" marked as "Covered" in a table, extract as "100% covered"
      * DO NOT extract the section title or the descriptive explanation text
      * Extract the coverage percentage as it appears (e.g., "100% covered", "90% covered")
-   - Extract: Extract the COVERAGE PERCENTAGE from the Pathology/Diagnostics/Laboratory/Diagnostic Investigations section (e.g., "100% covered", "90% covered", "80% covered"). If "Paid in full" or "Covered" is mentioned without percentage, extract as "100% covered". CRITICAL: If you find "Diagnostic Investigations & Procedures" or "Diagnostic Investigations" marked as "Covered" in a benefits table, extract as "100% covered". DO NOT return null or "NIL" if "Covered" is found. DO NOT use the general out-patient co-insurance rule - that applies to consultations, not diagnostics. DO NOT extract from "Consultants' fees" or "Consultation" sections - those are for a different pointer.
+   - Extract: Extract from the row that explicitly says "X-ray, MRI, CT-scan" (and optionally Ultra Sound, Endoscopy) - NOT from "Coinsurance on Other OP services (Laboratory, Radiology etc)". When that X-ray/MRI/CT-scan row says "Covered up to the AML", return exactly "Covered up to the AML". When it says "Paid in full" or "Covered", return "100% covered" or "Covered". CRITICAL: Do NOT use the row "Coinsurance on Other OP services (Laboratory, Radiology etc)" for this pointer - that row is different. Use only the row that names X-ray, MRI, CT-scan (and Ultra Sound, Endoscopy) explicitly. DO NOT extract from "Consultants' fees" or "Consultation" or "Applicable deductible for consultation" - those are for Deductible/Excess on Consultation.
 
 6. CO-PAYMENT ON PHARMACY:
    - CRITICAL FOR CIGNA TOBs: If this is a CIGNA document, FIRST look for a "Network Co-insurance" section. In this section, find which network plan is selected (Cigna Open 1, Cigna Open 2, or Cigna Open 3) and extract the co-insurance value for that specific network (e.g., "Cigna Open 1 - NIL" → extract "NIL", or "Cigna Open 1: 10% co-insurance" → extract "10% co-insurance"). This network co-insurance value should be used for Deductible/Excess on Consultation, Co-Payment on Out Patient, and Co-Payment on Pharmacy. ONLY if no Network Co-insurance section exists, then proceed with the extraction methods below.
@@ -2172,14 +2205,17 @@ EXAMPLES OF GOOD EXTRACTIONS:
                             print(f"DEBUG: Keeping co-insurance text as-is: '{deductible_excess}' → '{normalized['deductible_excess_on_consultation']}'")
         
         # POST-PROCESSING: Co-Payment on Out Patient - This is an EXCEPTIONAL pointer
-        # We extract the COVERAGE PERCENTAGE (e.g., "100% covered", "90% covered") from Diagnostics/Laboratory section
-        # The LLM should have already extracted the coverage percentage based on the updated prompt
-        # Only normalize simple cases like "Paid in full" or "Covered" (without percentage) to "100% covered"
+        # We extract from the X-ray/MRI/CT-scan/diagnostic row (e.g. "Covered up to the AML")
+        # Preserve "Covered up to the AML" and similar exact PDF wording - do not overwrite
         co_payment_out_patient = normalized.get("co_payment_on_out_patient")
         if co_payment_out_patient and isinstance(co_payment_out_patient, str):
             co_payment_lower = co_payment_out_patient.lower().strip()
-            # Normalize simple coverage statements without percentage to "100% covered"
-            if co_payment_lower in ["paid in full", "covered"]:
+            # Preserve exact PDF wording for diagnostic coverage (e.g. QIC "Covered up to the AML")
+            if "covered up to the aml" in co_payment_lower or "covered up to aml" in co_payment_lower:
+                # Keep as-is (e.g. "Covered up to the AML")
+                pass
+            # Normalize only simple single-word coverage statements to "100% covered"
+            elif co_payment_lower in ["paid in full", "covered"]:
                 normalized["co_payment_on_out_patient"] = "100% covered"
                 print(f"DEBUG: Normalized Co-Payment on Out Patient: '{co_payment_out_patient}' → '100% covered'")
             # If it contains co-insurance text or consultation-related text, this might be wrong

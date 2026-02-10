@@ -2732,6 +2732,7 @@ async def get_plan_variations_by_benefit_pointers(
                 tob_matches_default = False
                 default_numeric_value = None
                 default_currency = None
+                desc = ""
                 
                 # Get default variation value
                 if default_plan_variations:
