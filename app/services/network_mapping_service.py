@@ -219,14 +219,15 @@ class NetworkMappingService:
         
         # Sukoon mappings (same as Oman Insurance - Tier-1: Premium/Comprehensive Plus, Tier-2: Edge, Tier-3: Standard/Signature, Tier-4: Basic, Tier-5: Advance)
         "sukoon": {
-            "premium": ("MEDNET", "Gold"),  # Tier-1 -> Gold
-            "comprehensive plus": ("MEDNET", "Gold"),  # Tier-1 -> Gold
-            "edge": ("MEDNET", "Silver Premium"),  # Tier-2 -> Silver Premium
-            "standard": ("MEDNET", "Silver Classic"),  # Tier-3 -> Silver Classic
-            "signature": ("MEDNET", "Silver Classic"),  # Tier-3 -> Silver Classic
-            "signature network": ("MEDNET", "Silver Classic"),  # Tier-3 -> Silver Classic (Signature Network)
-            "basic": ("MEDNET", "Green"),  # Tier-4 -> Green
-            "advance": ("MEDNET", "Emerald"),  # Tier-5 -> Emerald
+            "premium": ("NEURON", "CN"),  # Tier-1 -> Gold
+            "comprehensive plus": ("NEURON", "CN"),  # Tier-1 -> Gold
+            "edge": ("NEURON", "GN+"),  # Tier-2 -> Silver Premium
+            "standard": ("NEURON", "CN"),  # Tier-3 -> Silver Classic
+            "signature": ("NEURON", "CN"), 
+            "standard network": ("NEURON", "CN"), # Tier-3 -> Silver Classic
+            "signature network": ("NEURON", "GN"),  # Tier-3 -> Silver Classic (Signature Network)
+            "basic": ("NEURON", "GN"),  # Tier-4 -> Green
+            "advance": ("NEURON", "RN"),  # Tier-5 -> Emerald
         },
         
         # AXA Insurance mappings (Tier-1: Star Plus/AXA 1/Star/AXA 2, Tier-2: Star/AXA 3/AXA 4, Tier-3: Diamond/AXA 5, Tier-4: Pearl/AXA 6)

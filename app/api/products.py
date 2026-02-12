@@ -3733,11 +3733,17 @@ def _convert_annual_limit_to_numeric(annual_limit_text: Optional[str]) -> Option
             base_number = float(number_str)
             
             # If there's a multiplier, apply it
+            # Use word boundaries for short keys (L, M, K, B) to avoid false matches:
+            # e.g. "Per Person Per Policy Year" must NOT match "L" (in Policy) or "M" (in -)
             if multiplier_str:
                 for key, multiplier_value in multipliers.items():
-                    if key in multiplier_str:
+                    if len(key) == 1:
+                        if re.search(r'\b' + re.escape(key) + r'\b', multiplier_str, re.IGNORECASE):
+                            result = int(base_number * multiplier_value)
+                            return f"{currency_prefix} {result:,}".strip()
+                    elif key in multiplier_str.upper():
                         result = int(base_number * multiplier_value)
-                        return f"{currency_prefix} {result:,}".strip()  # Format with commas and preserve currency
+                        return f"{currency_prefix} {result:,}".strip()
             
             # If no multiplier found but number is already formatted with commas, return as is
             if base_number > 0:

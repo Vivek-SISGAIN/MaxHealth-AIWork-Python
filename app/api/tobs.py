@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Request, Query
 from sqlalchemy.orm import Session
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, Tuple
 from pydantic import BaseModel, Field
 from app.database import get_db, get_sql_server_db
 from app.config import settings
@@ -1919,6 +1919,67 @@ def _resolve_payload_category_to_tob_category(
     return fallback
 
 
+def _extract_local_network_from_table_layout(text: str, category: str, all_local_networks: List[str]) -> Optional[str]:
+    """
+    Extract local network from columnar table layout (e.g. Sukoon TOB).
+    Table has "Medical Providers Network" row with "Signature Network" | "Edge Network" per category.
+    Strategy: find the Medical Providers row, then find ALL network names with their positions.
+    Category 1 (A) = leftmost network, Category 2 (B) = rightmost network (or 2nd if 2+).
+    """
+    if not text or not category or not str(category).strip():
+        return None
+    cat = str(category).strip().upper()
+    if len(cat) != 1 or not cat.isalpha():
+        return None
+    cat_idx = ord(cat) - ord("A")  # A=0, B=1
+
+    text_lower = text.lower()
+    if "medical provider" not in text_lower:
+        return None
+
+    # Known tier names (Sukoon/Oman etc.) - order by specificity (longer first)
+    tier_names = ["signature network", "edge network", "standard network", "comprehensive plus", "premium", "basic", "advance", "standard"]
+    db_nets = [n for n in (all_local_networks or []) if n and len(n) > 2]
+
+    # Find the Medical Providers section - network values can be on same line or next line
+    lines = text.split("\n")
+    for i, line in enumerate(lines):
+        if "medical provider" not in line.lower():
+            continue
+        # Check this line and the next line for network names (values may be on next row)
+        lines_to_scan = [line]
+        if i + 1 < len(lines):
+            lines_to_scan.append(lines[i + 1])
+        for scan_line in lines_to_scan:
+            matches_with_pos: List[Tuple[int, str]] = []
+            scan_lower = scan_line.lower()
+            for db_net in db_nets:
+                idx = scan_lower.find(db_net.lower())
+                if idx >= 0:
+                    matches_with_pos.append((idx, db_net))
+            for tier in tier_names:
+                idx = scan_lower.find(tier)
+                if idx >= 0:
+                    end = idx + len(tier)
+                    while end < len(scan_line) and (scan_line[end].isalnum() or scan_line[end] in " -"):
+                        end += 1
+                    phrase = scan_line[idx:end].strip()
+                    if phrase and not any(m[1].lower() == phrase.lower() for m in matches_with_pos):
+                        matches_with_pos.append((idx, phrase))
+
+            if len(matches_with_pos) >= 2:
+                matches_with_pos.sort(key=lambda x: x[0])
+                sel_idx = min(cat_idx, len(matches_with_pos) - 1)
+                result = matches_with_pos[sel_idx][1]
+                print(f"DEBUG: Table layout - category '{category}' -> '{result}' (from {len(matches_with_pos)} matches)")
+                return result
+            elif len(matches_with_pos) == 1 and cat_idx == 0:
+                result = matches_with_pos[0][1]
+                print(f"DEBUG: Table layout - category '{category}' -> '{result}' (single match)")
+                return result
+    return None
+
+
 def _extract_category_section_from_tob_text(text: str, category: str) -> str:
     """
     Extract the portion of TOB text that corresponds to the given category (e.g. the
@@ -1944,6 +2005,10 @@ def _extract_category_section_from_tob_text(text: str, category: str) -> str:
     if 1 <= cat_num <= 26:
         start_patterns.append(rf"\bCATEGORY\s+{cat_num}\b")
         start_patterns.append(rf"\bCAT\s+{cat_num}\b")
+        # Sukoon and similar TOBs often use "Plan 1/2" or "Option 1/2"
+        start_patterns.append(rf"\bPLAN\s+{cat_num}\b")
+        start_patterns.append(rf"\bOPTION\s+{cat_num}\b")
+        start_patterns.append(rf"\bPACKAGE\s+{cat_num}\b")
     start_idx = None
     for pattern in start_patterns:
         m = re.search(pattern, text_upper, re.IGNORECASE)
@@ -1963,6 +2028,9 @@ def _extract_category_section_from_tob_text(text: str, category: str) -> str:
     for num in range(1, 27):
         if num != cat_num:
             end_patterns.append(rf"\bCATEGORY\s+{num}\b")
+            end_patterns.append(rf"\bPLAN\s+{num}\b")
+            end_patterns.append(rf"\bOPTION\s+{num}\b")
+            end_patterns.append(rf"\bPACKAGE\s+{num}\b")
     end_idx = len(text)
     for pattern in end_patterns:
         m = re.search(pattern, text_upper[start_idx + 10:], re.IGNORECASE)  # skip past current heading
@@ -3226,19 +3294,29 @@ async def _process_file_for_network_detection(
                 detected_network = None  # Will trigger default to MEDNET
         
         # Extract local_network from PDF text
-        # First, try to use LLM result if available
+        # PRIORITY 0: For columnar table layout (e.g. Sukoon TOB with Category 1 | Category 2 columns),
+        # extract network from the correct column - section extraction fails for table layout.
         local_network = None
         original_llm_local_network = None  # Preserve original LLM value
         original_detected_local_network = None  # Preserve any detected value (LLM or regex) for mapping checks
-        if llm_result and llm_result.get('local_network'):
+        if category and str(category).strip():
+            table_network = _extract_local_network_from_table_layout(extracted_text, category, all_local_networks)
+            if table_network:
+                local_network = table_network
+                original_detected_local_network = table_network
+                print(f"DEBUG: Local network from table layout: {local_network}")
+        # First, try to use LLM result if available (when table extraction didn't find it)
+        if not local_network and llm_result and llm_result.get('local_network'):
             original_llm_local_network = llm_result.get('local_network')
             local_network = original_llm_local_network
             original_detected_local_network = original_llm_local_network  # Preserve for mapping
             print(f"DEBUG: Local network from LLM: {local_network}")
         
         # If LLM didn't find local_network, fall back to regex-based extraction
+        # Use text_for_llm (category-specific section) so we get each category's network, not another category's
+        text_for_local_network = text_for_llm
         if not local_network:
-            extracted_text_lower = extracted_text.lower()
+            extracted_text_lower = text_for_local_network.lower()
         
         # Track original detected value from regex (before database matching)
         original_regex_detected_value = None
@@ -3247,7 +3325,7 @@ async def _process_file_for_network_detection(
         # This handles cases like "CLASSIC NAS General (GN)" - extract "(GN)" first
         # Prioritize matches near "Network" keyword or common network codes
         parentheses_pattern = r'\(([A-Z0-9+\-]+)\)'
-        parentheses_matches = re.findall(parentheses_pattern, extracted_text, re.IGNORECASE)
+        parentheses_matches = re.findall(parentheses_pattern, text_for_local_network, re.IGNORECASE)
         
         # Common network tier codes (prioritize these)
         common_network_codes = ['GN', 'CN', 'RN', 'SRN', 'GN+', 'RN1', 'RN2', 'RN3', 'N1', 'N2', 'N3', 'N4']
@@ -3256,7 +3334,7 @@ async def _process_file_for_network_detection(
         # This handles "Network\n\nCLASSIC NAS General (GN)" - extract "(GN)"
         # Allow newlines and whitespace between "Network" and parentheses (within reasonable distance)
         network_section_pattern = r'Network\s+(?:[^\n]|\n)*?\(([A-Z0-9+\-]+)\)'
-        network_section_match = re.search(network_section_pattern, extracted_text, re.IGNORECASE)
+        network_section_match = re.search(network_section_pattern, text_for_local_network, re.IGNORECASE)
         if network_section_match:
             match_normalized = network_section_match.group(1).strip().upper()
             # Check if it's a common network code OR if it's in database
@@ -3335,7 +3413,7 @@ async def _process_file_for_network_detection(
                 ]
                 
                 for pattern_str in network_tier_patterns:
-                    matches = re.finditer(pattern_str, extracted_text, re.IGNORECASE)
+                    matches = re.finditer(pattern_str, text_for_local_network, re.IGNORECASE)
                     for match in matches:
                         tier_name = match.group(1).strip()
                         tier_lower = tier_name.lower()
@@ -3368,38 +3446,35 @@ async def _process_file_for_network_detection(
                                 break
                 
                 # If not found via comprehensive pattern, try standard database matching
+                # When multiple networks match, pick the one that appears FIRST in the section
+                # (ensures correct network for each category when section has comparison table)
                 if not local_network:
+                    matches_with_pos: List[Tuple[int, str]] = []
                     for db_local_network in all_local_networks:
                         if not db_local_network:
                             continue
-                        
                         db_network_lower = db_local_network.lower().strip()
-                    
                         # Check for exact match (case-insensitive) with word boundaries
                         pattern = r'\b' + re.escape(db_network_lower) + r'\b'
-                        if re.search(pattern, extracted_text_lower):
-                            local_network = db_local_network  # Use original case from database
-                            print(f"DEBUG: Matched local_network '{local_network}' from database in PDF text")
-                            break
-                        
-                        # Also check for partial matches (e.g., "Short Term" might appear as "short-term" or "short term")
-                        # Split multi-word networks and check if all words appear
+                        m = re.search(pattern, extracted_text_lower)
+                        if m:
+                            matches_with_pos.append((m.start(), db_local_network))
+                            continue
+                        # Also check for partial matches (e.g., "Short Term" might appear as "short-term")
                         db_words = db_network_lower.split()
                         if len(db_words) > 1:
-                            # Check if all words appear in text (in any order, but close together)
                             words_found = all(word in extracted_text_lower for word in db_words)
                             if words_found:
-                                # Verify words appear relatively close to each other (within 100 characters)
-                                # Create pattern that matches all words within reasonable distance
                                 pattern = r'(?:' + '|'.join([re.escape(word) for word in db_words]) + r')'
                                 matches = list(re.finditer(pattern, extracted_text_lower))
                                 if len(matches) >= len(db_words):
-                                    # Check if matches are close together
-                                    positions = [m.start() for m in matches]
-                                    if max(positions) - min(positions) < 100:  # Words within 100 chars
-                                        local_network = db_local_network
-                                        print(f"DEBUG: Matched local_network '{local_network}' (partial match) from database in PDF text")
-                                        break
+                                    positions = [x.start() for x in matches]
+                                    if max(positions) - min(positions) < 100:
+                                        matches_with_pos.append((min(positions), db_local_network))
+                    if matches_with_pos:
+                        matches_with_pos.sort(key=lambda x: x[0])
+                        local_network = matches_with_pos[0][1]
+                        print(f"DEBUG: Matched local_network '{local_network}' (earliest in section at pos {matches_with_pos[0][0]}) from database in PDF text")
         
         # Preserve original detected value for mapping checks (use regex value if LLM didn't find one)
         if not original_detected_local_network and original_regex_detected_value:
@@ -3567,7 +3642,8 @@ async def _process_file_for_network_detection(
                     return "NEURON"
                 return allowed_networks[0] if allowed_networks else "NEURON"
 
-            # SPECIAL RULE: For specific insurers, if NO NAS/NEURON/MEDNET is found in PDF text,
+            # SPECIAL RULE: For SUKOON, always default claim handler to NEURON (regardless of PDF text).
+            # SPECIAL RULE: For other specific insurers, if NO NAS/NEURON/MEDNET is found in PDF text,
             # default claim handler to NEURON instead of MEDNET.
             # Applies when insurer is one of: Oman Insurance, AXA Insurance, GIG, Daman, SAICO, SUKOON.
             # SPECIAL RULE: For QIC (QATAR INSURANCE COMPANY), default claim handler to NAS instead of MEDNET.
@@ -3576,6 +3652,10 @@ async def _process_file_for_network_detection(
             insurer_upper = (matched_insurer or "").upper() if 'matched_insurer' in locals() else ""
             is_special_insurer_neuron = any(name in insurer_upper for name in special_insurers_neuron)
             is_special_insurer_nas = any(name in insurer_upper for name in special_insurers_nas)
+
+            # SUKOON: Always default to NEURON (ignore core_network_names_present)
+            if "SUKOON" in insurer_upper and "NEURON" in allowed_networks:
+                return "NEURON"
             
             if is_special_insurer_nas and not core_network_names_present:
                 # Prefer NAS for QIC if it's an allowed network
@@ -5155,6 +5235,14 @@ async def analyze_tob(
                 network_result.source = "default"
                 network_result.reason = f"Product is MAXGLOBAL. Claim handler forced to NEURON (only maxglobal_neuron plans available in database). {network_result.reason}"
                 print(f"DEBUG: Product is MAXGLOBAL. Forcing claim handler to NEURON.")
+            
+            # SUKOON: Default claim handler to NEURON (always)
+            insurer_upper = (network_result.insurer or "").upper()
+            if "SUKOON" in insurer_upper and "NEURON" in allowed_networks:
+                network_result.detected_network = "NEURON"
+                network_result.source = "default"
+                network_result.reason = f"Claim handler for Sukoon defaulted to NEURON. {network_result.reason}"
+                print(f"DEBUG: Sukoon insurer detected. Defaulting claim handler to NEURON.")
             
             # SPECIAL RULE: For specific insurers, if claim handler is not detected, default to NEURON
             # Applies when insurer is one of: Oman Insurance, AXA Insurance, GIG Insurance, Daman, SAICO, SUKOON
