@@ -1062,13 +1062,22 @@
     "Network Comparison (Maxglobal)": {},
     "Cigna Smarcare": {
       "SmartCare 1": {
-        "Neuron": "Premium Plus CN"
+        "Neuron": "CN"
       },
       "SmartCare 2": {
-        "Neuron": "Premium GN+"
+        "Neuron": "GN+"
       },
       "SmartCare 3": {
-        "Neuron": "Enhanced RN"
+        "Neuron": "RN"
+      },
+      "SmartCare Plan 1": {
+        "Neuron": "CN"
+      },
+      "SmartCare Plan 2": {
+        "Neuron": "GN+"
+      },
+      "SmartCare Plan 3": {
+        "Neuron": "RN"
       }
     },
     "Cigna SmartCare": {

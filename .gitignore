@@ -90,3 +90,6 @@ Orient/
 Sukoon/
 run.py
 NLGI
+app/config.py
+config.py
+app/utils/config.py

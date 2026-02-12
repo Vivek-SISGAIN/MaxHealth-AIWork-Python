@@ -76,7 +76,7 @@ class Settings(BaseSettings):
     # EXTERNAL_PLAN_API_URL: str = "https://broker-uat.maxhealth.ae/api/plan/get-for-recommendation"
     EXTERNAL_PLAN_API_URL: str = "https://api-prod.maxhealth.ae/api/plan/get-for-recommendation"
     EXTERNAL_PLAN_API_TOKEN: Optional[str] = None
-    
+    #lkm
     # Logging
     LOG_LEVEL: str = "INFO"
     
