@@ -2061,15 +2061,7 @@ def _filter_external_api_items(
     today = date.today()
     filtered_items = []
     
-    # Map category (A, B, C, etc.) to planCategoryID (1, 2, 3, etc.)
-    plan_category_id = None
-    if category:
-        try:
-            # A=1, B=2, C=3, etc.
-            plan_category_id = ord(category.upper()) - ord('A') + 1
-        except (TypeError, AttributeError):
-            pass
-    
+    # category param is for frontend only; plans are not filtered by A/B/C
     for item in items:
         item_id = item.get("id", "N/A")
         network_name = item.get("networkName", "")
@@ -2100,49 +2092,45 @@ def _filter_external_api_items(
             except (ValueError, TypeError):
                 continue
         
-        if target_group_category and item.get("targetGroupCategory") != target_group_category:
-            if "silver classic" in network_name.lower() or category:
-                print(f"DEBUG: Filtering out plan {item_id} ({network_name}) - targetGroupCategory mismatch: '{item.get('targetGroupCategory')}' != '{target_group_category}'")
-            continue
+        if target_group_category:
+            item_tgc = (item.get("targetGroupCategory") or "").strip()
+            req_tgc = (target_group_category or "").strip()
+            if item_tgc != req_tgc and item_tgc.lower() != req_tgc.lower():
+                if "silver classic" in network_name.lower() or category:
+                    print(f"DEBUG: Filtering out plan {item_id} ({network_name}) - targetGroupCategory mismatch: '{item_tgc}' != '{req_tgc}'")
+                continue
         
         if item.get("productID") != product_id or item.get("networkID") != claim_handler_id:
             if "silver classic" in network_name.lower() or category:
                 print(f"DEBUG: Filtering out plan {item_id} ({network_name}) - productID/networkID mismatch: productID={item.get('productID')} (expected {product_id}), networkID={item.get('networkID')} (expected {claim_handler_id})")
             continue
         
-        # Filter by planCategoryID if category is provided
-        if plan_category_id is not None:
-            item_plan_category_id = item.get("planCategoryID")
-            if item_plan_category_id is not None and item_plan_category_id != plan_category_id:
-                print(f"DEBUG: Filtering out plan {item_id} - planCategoryID {item_plan_category_id} != {plan_category_id} (category '{category}')")
-                continue
-        
-        category = item.get("category", "")
+        # Category (A/B/C) is for frontend only - plans are NOT filtered by planCategoryID
+        # Filter only by product, claim handler, local network tier, and location (DHA vs DOH)
+        item_plan_category = item.get("category", "")
         network_name = item.get("networkName", "")
         
-        # Location filter
-        # When location is provided, filter strictly by DHA/DOH
-        # When location is NOT provided, allow both DHA and DOH plans (be more lenient)
+        # Location filter: Abu Dhabi -> DOH plans only; anything else (e.g. Dubai) -> DHA plans only
+        # item_plan_category is the plan's regulatory category (DHA or DOH)
         if location:
             location_lower = location.lower().strip()
             if location_lower in ["abu dhabi", "abudhabi", "abu dhabi emirate"]:
-                # Abu Dhabi requires DOH plans (not DHA)
-                if "DOH" not in category or "DHA" in category:
+                # Abu Dhabi: fetch DOH plans only
+                if "DOH" not in item_plan_category or "DHA" in item_plan_category:
                     if "silver classic" in network_name.lower():
-                        print(f"DEBUG: Filtering out plan {item_id} ({network_name}) - location filter (Abu Dhabi): category='{category}' doesn't match DOH requirement")
+                        print(f"DEBUG: Filtering out plan {item_id} ({network_name}) - location filter (Abu Dhabi): plan category='{item_plan_category}' doesn't match DOH requirement")
                     continue
             else:
-                # Non-Abu Dhabi locations require DHA plans (not DOH)
-                if "DHA" not in category or "DOH" in category:
+                # Non-Abu Dhabi (e.g. Dubai): fetch DHA plans only
+                if "DHA" not in item_plan_category or "DOH" in item_plan_category:
                     if "silver classic" in network_name.lower():
-                        print(f"DEBUG: Filtering out plan {item_id} ({network_name}) - location filter (non-Abu Dhabi): category='{category}' doesn't match DHA requirement")
+                        print(f"DEBUG: Filtering out plan {item_id} ({network_name}) - location filter (non-Abu Dhabi): plan category='{item_plan_category}' doesn't match DHA requirement")
                     continue
         else:
             # No location provided - allow both DHA and DOH plans
-            # Only filter out if category doesn't contain either DHA or DOH
-            if "DHA" not in category and "DOH" not in category:
+            if "DHA" not in item_plan_category and "DOH" not in item_plan_category:
                 if "silver classic" in network_name.lower():
-                    print(f"DEBUG: Filtering out plan {item_id} ({network_name}) - location filter (no location): category='{category}' doesn't contain DHA or DOH")
+                    print(f"DEBUG: Filtering out plan {item_id} ({network_name}) - location filter (no location): plan category='{item_plan_category}' doesn't contain DHA or DOH")
                 continue
         if mapped_network_tier_names:
             matches_network = False
@@ -2155,6 +2143,12 @@ def _filter_external_api_items(
                 tier_name_lower = tier_name.lower()
                 tier_name_upper = tier_name.upper()
                 
+                # When matching RN, never match plans that explicitly have (GN) in networkName
+                if tier_name_upper == "RN" and "(GN)" in network_name_upper:
+                    continue
+                # When matching GN, never match plans that explicitly have (RN) in networkName
+                if tier_name_upper == "GN" and "(RN)" in network_name_upper:
+                    continue
                 # PRIORITY 1: Check tier in parentheses first (most precise)
                 # Example: "NAS Restricted (RN) Network" -> extract "(RN)" and match exactly
                 import re
@@ -2223,15 +2217,24 @@ def _filter_external_api_items(
                     keywords = tier_keywords[tier_key]
                     # For RN, make sure it's NOT "super restricted" (which is SRN)
                     if tier_key == "rn":
-                        # Check for "restricted" but NOT "super restricted"
+                        # Check networkName for "restricted" but NOT "super restricted"
                         if "restricted" in network_name_lower and "super restricted" not in network_name_lower:
                             matches_network = True
                             print(f"DEBUG: Plan {item.get('id', 'N/A')} matched tier '{tier_name}' in networkName '{network_name}' (keyword match: restricted but not super restricted)")
                             break
-                        # Also check for "bronze"
                         if "bronze" in network_name_lower:
                             matches_network = True
                             print(f"DEBUG: Plan {item.get('id', 'N/A')} matched tier '{tier_name}' in networkName '{network_name}' (keyword match: bronze)")
+                            break
+                        # RN fallback: some APIs put tier in plan name not networkName (e.g. "MAXMED BRONZE GROUP_Neuron" with networkName "Neuron General (GN) Network")
+                        plan_name_lower = (item.get("name") or "").lower()
+                        if "bronze" in plan_name_lower:
+                            matches_network = True
+                            print(f"DEBUG: Plan {item.get('id', 'N/A')} matched tier '{tier_name}' by plan name (bronze) for RN")
+                            break
+                        if "restricted" in plan_name_lower and "super restricted" not in plan_name_lower:
+                            matches_network = True
+                            print(f"DEBUG: Plan {item.get('id', 'N/A')} matched tier '{tier_name}' by plan name (restricted) for RN")
                             break
                     elif tier_key == "cn":
                         # For CN, check for "comprehensive" but NOT "comprehensive plus" (which is CN+)
@@ -2718,27 +2721,11 @@ async def _get_plan_recommendation_for_category(
                                         print(f"DEBUG: Mapped '{local_network}' -> tier name '{known_tier_name}' for {claim_handler_name} (fuzzy match)")
                                         break
         
-        # Calculate planCategoryID for category filtering
-        plan_category_id = None
-        if category:
-            try:
-                # A=1, B=2, C=3, etc.
-                plan_category_id = ord(category.upper()) - ord('A') + 1
-            except (TypeError, AttributeError):
-                pass
-        
-        # Filter external API items
+        # Plans are filtered only by product, claim handler, local network tier, and location (DHA vs DOH).
+        # Category (A/B/C) is for frontend display only - do not filter plans by it.
         print(f"DEBUG: Filtering {len(external_items)} external API items with tier names: {mapped_tier_names}, target_group_category: '{target_group_category}'")
         print(f"DEBUG: Mapped tier names for filtering: {mapped_tier_names}")
         print(f"DEBUG: Mapped tier numbers for filtering: {mapped_tier_numbers}")
-        
-        # Debug: Show sample networkNames and planCategoryIDs from external API
-        if external_items:
-            sample_network_names = [item.get("networkName", "N/A") for item in external_items[:5]]
-            sample_plan_category_ids = [item.get("planCategoryID", "N/A") for item in external_items[:5]]
-            print(f"DEBUG: Sample networkNames from external API (first 5): {sample_network_names}")
-            print(f"DEBUG: Sample planCategoryIDs from external API (first 5): {sample_plan_category_ids}")
-            print(f"DEBUG: Looking for category '{category}' which maps to planCategoryID: {plan_category_id if plan_category_id else 'N/A'}")
         
         filtered_items = _filter_external_api_items(
             items=external_items,
@@ -2747,18 +2734,17 @@ async def _get_plan_recommendation_for_category(
             mapped_network_tier_names=mapped_tier_names,
             claim_handler_id=claim_handler_id,
             product_id=product_id,
-            category=category
+            category=None
         )
         print(f"DEBUG: After filtering with tier names: {len(filtered_items)} items matched")
         
-        # Debug: Show networkNames of filtered items
         if filtered_items:
             filtered_network_names = [item.get("networkName", "N/A") for item in filtered_items[:5]]
             print(f"DEBUG: networkNames of filtered items (first 5): {filtered_network_names}")
         
-        if not filtered_items:
-            # Try without network tier filter as fallback
-            print(f"DEBUG: No items matched with tier filter, trying without tier filter...")
+        if not filtered_items and not mapped_tier_names:
+            # Only try without tier filter when we had no tier to begin with (e.g. no mapping found)
+            print(f"DEBUG: No items matched and no tier filter was applied, trying without tier filter...")
             filtered_items = _filter_external_api_items(
                 items=external_items,
                 target_group_category=target_group_category,
@@ -2766,49 +2752,34 @@ async def _get_plan_recommendation_for_category(
                 mapped_network_tier_names=[],
                 claim_handler_id=claim_handler_id,
                 product_id=product_id,
-                category=category
+                category=None
             )
             print(f"DEBUG: After filtering without tier names: {len(filtered_items)} items matched")
-        
-        # Track if we used category fallback
-        used_category_fallback = False
-        
-        # If still no items and category filter was applied, try without category filter as fallback
-        if not filtered_items and category and plan_category_id is not None:
-            print(f"DEBUG: No items matched with category '{category}' filter, trying without category filter as fallback...")
-            filtered_items = _filter_external_api_items(
-                items=external_items,
-                target_group_category=target_group_category,
-                location=location,
-                mapped_network_tier_names=mapped_tier_names,
-                claim_handler_id=claim_handler_id,
-                product_id=product_id,
-                category=None  # Remove category filter
-            )
-            print(f"DEBUG: After filtering without category filter: {len(filtered_items)} items matched")
-            if filtered_items:
-                used_category_fallback = True
-                print(f"DEBUG: Using fallback - no plans found for category '{category}', returning plans from other categories")
+        elif not filtered_items and mapped_tier_names:
+            # We requested a specific tier (e.g. RN) but no plan matched - do NOT fall back to no-tier (would return wrong tier)
+            print(f"DEBUG: No plans matched requested tier(s) {mapped_tier_names}; not falling back to avoid returning wrong tier.")
         
         if not filtered_items:
-            print(f"DEBUG: No plans found matching criteria - target_group_category: '{target_group_category}', tier_names: {mapped_tier_names}, claim_handler_id: {claim_handler_id}, product_id: {product_id}, category: '{category}'")
+            print(f"DEBUG: No plans found matching criteria - target_group_category: '{target_group_category}', tier_names: {mapped_tier_names}, claim_handler_id: {claim_handler_id}, product_id: {product_id}")
             return None
         
-        # Sort filtered items: prefer higher planCategoryID, then by name
-        filtered_items.sort(
-            key=lambda x: (
-                x.get("planCategoryID", 0) or 0,
-                x.get("name", "")
-            ),
-            reverse=True
-        )
+        # Sort: prefer plans with exact (tier) in networkName (e.g. "(RN)" for RN), then by name
+        def _tier_sort_key(item: dict) -> tuple:
+            nn = (item.get("networkName") or "").upper()
+            # Check if any requested tier appears in parentheses (exact match)
+            exact = 0
+            for t in (mapped_tier_names or []):
+                if t and f"({t.upper().strip()})" in nn:
+                    exact = 1
+                    break
+            return (1 - exact, (item.get("name") or ""))
+        filtered_items.sort(key=_tier_sort_key)
         
         # Get the best matching item
         best_item = filtered_items[0]
         plan_id = best_item.get("id")
         plan_name = best_item.get("name", "Unknown Plan")
         network_name = best_item.get("networkName", "")
-        actual_plan_category_id = best_item.get("planCategoryID")
         
         # Get plan details from database if available
         starting_price = None
@@ -2829,19 +2800,13 @@ async def _get_plan_recommendation_for_category(
             except Exception as e:
                 print(f"Warning: Could not fetch plan details for plan ID {plan_id}: {str(e)}")
         
-        # Build recommendation reason
+        # Build recommendation reason (category is for frontend only, not used in plan selection)
         recommendation_reason = (
             f"Matched target group category '{target_group_category}'"
             + (f" and local network '{local_network}'" if local_network else "")
             + (f" in {location}" if location else "")
+            + "."
         )
-        
-        # Add note if category fallback was used
-        if used_category_fallback and actual_plan_category_id:
-            actual_category = chr(ord('A') + actual_plan_category_id - 1) if actual_plan_category_id else "Unknown"
-            recommendation_reason += f". Note: No plans found for category '{category}', returning plan from category '{actual_category}' as fallback."
-        else:
-            recommendation_reason += "."
         
         return {
             "plan_id": plan_id or 0,
@@ -4830,26 +4795,74 @@ async def analyze_tob(
             else:
                 processed_results.append(result)
         
-        # Step 3: Collect plan recommendation requests
+        # Resolve anchor: Category A defines product and claim handler for entire response
+        anchor = next((r for r in processed_results if r.category and r.category.upper() == "A"), None)
+        if not anchor and processed_results:
+            anchor = processed_results[0]
+        
+        # Step 3: Collect plan recommendation requests (use anchor product/claim_handler; map local_network for non-anchor via network_engine)
         plan_recommendation_requests = []
-        for result in processed_results:
-            if (result.product_id and result.claim_handler_id and 
-                result.target_group_category is not None):
-                target_group_category_label = PolicyHolderTypeService.CATEGORY_LABELS.get(result.target_group_category)
-                if target_group_category_label:
-                    # Find corresponding file_data for location
-                    file_data = next((fd for fd, _ in validated_files if fd.category == result.category), None)
-                    plan_recommendation_requests.append({
-                        'category': result.category,
-                        'claim_handler_id': result.claim_handler_id,
-                        'product_id': result.product_id,
-                        'target_group_category': target_group_category_label,
-                        'local_network': result.local_network,
-                        'location': file_data.location if file_data else None,
-                        'product_name': result.product,
-                        'tpa': result.tpa,  # Add TPA from result
-                        'insurer_name': result.insurer  # Add insurer name for network mapping
-                    })
+        if anchor and anchor.product_id and anchor.claim_handler_id:
+            from app.services.network_engine_service import NetworkEngineService
+            network_engine_service = NetworkEngineService()
+            for result in processed_results:
+                if result.target_group_category is not None:
+                    target_group_category_label = PolicyHolderTypeService.CATEGORY_LABELS.get(result.target_group_category)
+                    if target_group_category_label:
+                        file_data = next((fd for fd, _ in validated_files if fd.category == result.category), None)
+                        # Use anchor product/claim handler for plan request
+                        req_claim_handler_id = anchor.claim_handler_id
+                        req_product_id = anchor.product_id
+                        req_product_name = anchor.product
+                        # Local network: for anchor category use result's; for others map via network_engine (original -> pseudo claim handler tier)
+                        req_local_network = result.local_network
+                        if result.category != anchor.category and result.local_network and result.claim_handler:
+                            effective_tpa = result.tpa or _map_insurer_to_tpa(result.insurer, result.local_network)
+                            if not effective_tpa and result.claim_handler:
+                                ch_upper = (result.claim_handler or "").upper()
+                                if ch_upper == "NAS":
+                                    effective_tpa = "NAS  (Other)"
+                                elif ch_upper == "MEDNET":
+                                    effective_tpa = "Mednet (Other)"
+                                elif ch_upper == "NEURON":
+                                    effective_tpa = "Neuron  (Other)"
+                            effective_local_network = result.local_network
+                            if effective_tpa and effective_local_network:
+                                # Strip claim handler prefix from local_network if present (e.g. "MedNet EMERALD" -> "Emerald")
+                                ln_upper = (result.local_network or "").upper().strip()
+                                ch_stripped = (result.claim_handler or "").upper().strip()
+                                if ch_stripped and ln_upper.startswith(ch_stripped):
+                                    effective_local_network = ln_upper.replace(ch_stripped, "", 1).strip() or result.local_network
+                                mapped_tier = network_engine_service.get_mapped_tier(effective_tpa, effective_local_network, anchor.claim_handler)
+                                if mapped_tier:
+                                    # Pass short tier code (RN, GN, CN, etc.) so _get_plan_recommendation_for_category doesn't re-map to wrong tier
+                                    if "(" in mapped_tier and ")" in mapped_tier:
+                                        paren = re.search(r"\(([A-Z0-9+]+)\)", mapped_tier.upper())
+                                        if paren:
+                                            mapped_tier = paren.group(1).strip()
+                                    req_local_network = mapped_tier
+                        plan_recommendation_requests.append({
+                            'category': result.category,
+                            'claim_handler_id': req_claim_handler_id,
+                            'product_id': req_product_id,
+                            'target_group_category': target_group_category_label,
+                            'local_network': req_local_network,
+                            'location': file_data.location if file_data else None,
+                            'product_name': req_product_name,
+                            'tpa': result.tpa,
+                            'insurer_name': result.insurer
+                        })
+        
+        # Overwrite product and claim handler on all results from anchor (for response display)
+        if anchor and anchor.product_id and anchor.claim_handler_id:
+            for result in processed_results:
+                result.product = anchor.product
+                result.product_id = anchor.product_id
+                result.claim_handler = anchor.claim_handler
+                result.claim_handler_id = anchor.claim_handler_id
+                result.allowed_networks = anchor.allowed_networks
+                if result.reason and "aligned to Category A" not in (result.reason or ""):
+                    result.reason = (result.reason or "") + " Product and claim handler aligned to Category A."
         
         # Step 4: Batch fetch plan recommendations in parallel
         plan_recommendations_map = await _batch_get_plan_recommendations(
@@ -4863,7 +4876,6 @@ async def analyze_tob(
                 key = (result.category, result.claim_handler_id, result.product_id)
                 if key in plan_recommendations_map:
                     result.plan_recommendation = plan_recommendations_map[key]
-                    # Keep same category as response (payload) in plan_recommendation
                     if result.plan_recommendation:
                         result.plan_recommendation["category"] = result.category
         

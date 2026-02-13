@@ -93,3 +93,10 @@ NLGI
 app/config.py
 config.py
 app/utils/config.py
+plan_929_variations.json
+plan_930_variations.json    
+scripts/
+*/app/config.py
+*/config.py
+*/app/utils/config.py
+*/config.py
