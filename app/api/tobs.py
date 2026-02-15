@@ -2019,6 +2019,10 @@ def _extract_category_section_from_tob_text(text: str, category: str) -> str:
     if start_idx is None:
         return text
     # Find where the next *other* category section starts (so we don't include Cat A in Cat B section)
+    # In Cigna SmartCare TOBs, "plan 1", "plan 2", "plan 3" are tier names within a category, not section headers.
+    # Do not use PLAN 1/2/3 as end boundaries so the category section includes "plan N" for Cigna override.
+    text_lower = text.lower()
+    is_cigna_smartcare = "smartcare" in text_lower and "cigna" in text_lower
     other_letters = [c for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ" if c != cat]
     end_patterns = []
     for c in other_letters:
@@ -2028,7 +2032,8 @@ def _extract_category_section_from_tob_text(text: str, category: str) -> str:
     for num in range(1, 27):
         if num != cat_num:
             end_patterns.append(rf"\bCATEGORY\s+{num}\b")
-            end_patterns.append(rf"\bPLAN\s+{num}\b")
+            if not (is_cigna_smartcare and num in (1, 2, 3)):
+                end_patterns.append(rf"\bPLAN\s+{num}\b")
             end_patterns.append(rf"\bOPTION\s+{num}\b")
             end_patterns.append(rf"\bPACKAGE\s+{num}\b")
     end_idx = len(text)
@@ -2513,14 +2518,25 @@ async def _get_plan_recommendation_for_category(
         original_local_network_for_smartcare = local_network
         
         # Check if local_network is SmartCare for MAXGLOBAL + NEURON
+        # When plan request already passed a mapped tier (e.g. "CN" from Cigna Open 1 via network_engine), use it directly
         is_smartcare_local_network = False
+        neuron_tier_codes = ("CN", "GN+", "GN", "RN")
         if is_maxglobal_neuron and local_network:
             local_network_upper = local_network.upper().strip()
             is_smartcare_local_network = any(keyword in local_network_upper for keyword in 
                               ["SMARTCARE 1", "SMARTCARE 2", "SMARTCARE 3", 
                                "SMART CARE 1", "SMART CARE 2", "SMART CARE 3",
                                "CIGNA OPEN 1", "CIGNA OPEN 2", "CIGNA OPEN 3"])
-            
+            # Pre-mapped tier from multi-file flow (e.g. Cigna Open 1 -> CN): use as-is so we recommend CN plans
+            if not is_smartcare_local_network and local_network_upper in neuron_tier_codes:
+                mapped_tier_names = [local_network_upper if local_network_upper != "GN+" else "GN+"]
+                maxhealth_network = tier_mapping_service.get_maxhealth_network("NEURON")
+                if maxhealth_network:
+                    tier_number = tier_mapping_service.get_tier_number_for_network(maxhealth_network, mapped_tier_names[0])
+                    if tier_number:
+                        mapped_tier_numbers = [tier_number]
+                print(f"DEBUG: MAXGLOBAL+NEURON using pre-mapped tier from request: '{local_network_upper}' -> mapped_tier_names={mapped_tier_names}")
+                is_smartcare_local_network = True  # Avoid clearing and skip wrong fallback
             if not is_smartcare_local_network:
                 # For MAXGLOBAL + NEURON, reject non-SmartCare local networks for TPA/old logic
                 print(f"DEBUG: MAXGLOBAL + NEURON detected but local_network '{local_network}' is not SmartCare 1/2/3. Only SmartCare mappings allowed. Rejecting local_network for TPA/old logic.")
@@ -3175,10 +3191,22 @@ async def _process_file_for_network_detection(
         # METHOD 2: Extract claim_handler, local_network, insurer, and TPA from PDF text using LLM
         # When category is provided (e.g. "B"), use only that category's section so we get that page's network (e.g. NAS SRN for Cat B, not NAS GN from Cat A)
         text_for_llm = extracted_text
+        cigna_plan_from_section = None
         if category and str(category).strip():
             category_section = _extract_category_section_from_tob_text(extracted_text, category)
             if category_section and len(category_section) >= 50:
                 text_for_llm = category_section
+        # Cigna/SmartCare: plan name in category section (e.g. "SmartCare by Cigna - plan 1") determines tier; use first "plan 1/2/3" in section
+        if category and str(category).strip() and text_for_llm and product_normalized and product_normalized.lower() == "maxglobal":
+            section_lower = text_for_llm.lower()
+            if "smartcare" in section_lower or "cigna" in section_lower:
+                for n, label in [(1, "Cigna Open 1"), (2, "Cigna Open 2"), (3, "Cigna Open 3")]:
+                    m = re.search(rf"\bplan\s*{n}\b", text_for_llm, re.IGNORECASE)
+                    if m:
+                        cigna_plan_from_section = (m.start(), label)
+                        break
+                if cigna_plan_from_section:
+                    print(f"DEBUG: Cigna/SmartCare - category section has 'plan {cigna_plan_from_section[1].split()[-1]}' -> will use '{cigna_plan_from_section[1]}' for local_network")
         # Always run LLM extraction for claim_handler and local_network
         # For insurer: use logo result if found, otherwise use LLM result
         llm_result = None
@@ -3276,6 +3304,11 @@ async def _process_file_for_network_detection(
             local_network = original_llm_local_network
             original_detected_local_network = original_llm_local_network  # Preserve for mapping
             print(f"DEBUG: Local network from LLM: {local_network}")
+        # Cigna/SmartCare: override with plan from category section (e.g. CAT 2 shows "plan 1" -> Cigna Open 1, not Open 3 from list)
+        if cigna_plan_from_section:
+            local_network = cigna_plan_from_section[1]
+            original_detected_local_network = local_network
+            print(f"DEBUG: Local network overridden from Cigna/SmartCare category section: {local_network}")
         
         # If LLM didn't find local_network, fall back to regex-based extraction
         # Use text_for_llm (category-specific section) so we get each category's network, not another category's
@@ -4801,6 +4834,7 @@ async def analyze_tob(
             anchor = processed_results[0]
         
         # Step 3: Collect plan recommendation requests (use anchor product/claim_handler; map local_network for non-anchor via network_engine)
+        # Local network can vary by category even in a single TOB (Cat A vs Cat B may have different networks in same document).
         plan_recommendation_requests = []
         if anchor and anchor.product_id and anchor.claim_handler_id:
             from app.services.network_engine_service import NetworkEngineService
@@ -4814,7 +4848,7 @@ async def analyze_tob(
                         req_claim_handler_id = anchor.claim_handler_id
                         req_product_id = anchor.product_id
                         req_product_name = anchor.product
-                        # Local network: for anchor category use result's; for others map via network_engine (original -> pseudo claim handler tier)
+                        # Local network: use each category's own (from TOB); for non-anchor with different TOB data, map via network_engine
                         req_local_network = result.local_network
                         if result.category != anchor.category and result.local_network and result.claim_handler:
                             effective_tpa = result.tpa or _map_insurer_to_tpa(result.insurer, result.local_network)
@@ -4853,7 +4887,7 @@ async def analyze_tob(
                             'insurer_name': result.insurer
                         })
         
-        # Overwrite product and claim handler on all results from anchor (for response display)
+        # Overwrite product and claim handler on all results from anchor (for response display). Keep each category's local_network (can vary within same TOB).
         if anchor and anchor.product_id and anchor.claim_handler_id:
             for result in processed_results:
                 result.product = anchor.product
