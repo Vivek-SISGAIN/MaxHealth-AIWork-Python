@@ -1060,7 +1060,7 @@
       }
     },
     "Network Comparison (Maxglobal)": {},
-    "Cigna Smarcare": {
+    "Cigna SmartCare": {
       "SmartCare 1": {
         "Neuron": "CN"
       },
@@ -1078,22 +1078,43 @@
       },
       "SmartCare Plan 3": {
         "Neuron": "RN"
+      },
+      "Cigna Open 1": {
+        "Neuron": "CN"
+      },
+      "Cigna Open 2": {
+        "Neuron": "GN+"
+      },
+      "Cigna Open 3": {
+        "Neuron": "RN"
       }
     },
-    "Cigna SmartCare": {
+    "Cigna": {
       "SmartCare 1": {
-        "Mednet": "Gold",
-        "NAS": "CN",
         "Neuron": "CN"
       },
       "SmartCare 2": {
-        "Mednet": "Silver Premium",
-        "NAS": "GN",
         "Neuron": "GN+"
       },
       "SmartCare 3": {
-        "Mednet": "Silver Classic",
-        "NAS": "GN",
+        "Neuron": "RN"
+      },
+      "SmartCare Plan 1": {
+        "Neuron": "CN"
+      },
+      "SmartCare Plan 2": {
+        "Neuron": "GN+"
+      },
+      "SmartCare Plan 3": {
+        "Neuron": "RN"
+      },
+      "Cigna Open 1": {
+        "Neuron": "CN"
+      },
+      "Cigna Open 2": {
+        "Neuron": "GN+"
+      },
+      "Cigna Open 3": {
         "Neuron": "RN"
       }
     }
