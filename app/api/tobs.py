@@ -2505,6 +2505,8 @@ async def _get_plan_recommendation_for_category(
         # NEW LOGIC: Use TPA-based mapping if TPA is available
         mapped_tier_names = []
         mapped_tier_numbers = []
+        used_default_tier_fallback = False  # Skip re-sort by _tier_sort_key when we already ranked by Comprehensive/General/etc.
+        used_last_resort_fallback = False   # True when we used any plan for product/claim handler so recommendation is never null
         
         # Initialize tier_mapping_service early to avoid scope issues
         tier_mapping_service = NetworkTierMappingService()
@@ -2772,24 +2774,100 @@ async def _get_plan_recommendation_for_category(
             )
             print(f"DEBUG: After filtering without tier names: {len(filtered_items)} items matched")
         elif not filtered_items and mapped_tier_names:
-            # We requested a specific tier (e.g. RN) but no plan matched - do NOT fall back to no-tier (would return wrong tier)
-            print(f"DEBUG: No plans matched requested tier(s) {mapped_tier_names}; not falling back to avoid returning wrong tier.")
+            # Anchor product (e.g. maxflex) may not name plans with (CN)/(GN)/etc. Fall back: filter without tier and pick plan that best matches requested tier (e.g. CN -> "Comprehensive").
+            print(f"DEBUG: No plans matched requested tier(s) {mapped_tier_names}; trying default-tier fallback for anchor product.")
+            fallback_items = _filter_external_api_items(
+                items=external_items,
+                target_group_category=target_group_category,
+                location=location,
+                mapped_network_tier_names=[],
+                claim_handler_id=claim_handler_id,
+                product_id=product_id,
+                category=None
+            )
+            # If strict target_group_category match returns nothing (e.g. Category B vs API label mismatch), try without target group to get any plan for this product/claim handler
+            if not fallback_items and target_group_category:
+                fallback_items = _filter_external_api_items(
+                    items=external_items,
+                    target_group_category=None,
+                    location=location,
+                    mapped_network_tier_names=[],
+                    claim_handler_id=claim_handler_id,
+                    product_id=product_id,
+                    category=None
+                )
+                if fallback_items:
+                    print(f"DEBUG: Default-tier fallback used no target_group filter; {len(fallback_items)} plan(s) for product/claim handler.")
+            if fallback_items and mapped_tier_names:
+                # Prefer plans whose networkName matches the requested tier (CN->Comprehensive, GN->General, RN->Restricted)
+                def _tier_rank(it):
+                    nn = (it.get("networkName") or "").lower()
+                    t_upper = (mapped_tier_names[0] or "").upper() if mapped_tier_names else ""
+                    if t_upper == "CN":
+                        if "comprehensive" in nn and "general" not in nn and "restricted" not in nn:
+                            return 0
+                        if "comprehensive" in nn:
+                            return 1
+                    elif t_upper == "GN+":
+                        if "general plus" in nn:
+                            return 0
+                        if "general" in nn:
+                            return 1
+                    elif t_upper == "GN":
+                        if "general" in nn and "plus" not in nn:
+                            return 0
+                        if "general" in nn:
+                            return 1
+                    elif t_upper == "RN":
+                        if "restricted" in nn and "super" not in nn:
+                            return 0
+                        if "restricted" in nn:
+                            return 1
+                    elif t_upper == "SRN":
+                        if "super" in nn and "restricted" in nn:
+                            return 0
+                        if "restricted" in nn:
+                            return 1
+                    return 2
+                fallback_items.sort(key=_tier_rank)
+                filtered_items = fallback_items
+                used_default_tier_fallback = True
+                print(f"DEBUG: Default-tier fallback: {len(filtered_items)} plan(s), best match networkName: {(filtered_items[0].get('networkName') if filtered_items else 'N/A')}")
         
+        # Last-resort fallback: ensure we never return null when API has plans for this product/claim handler. Use first available plan (by network then name).
+        if not filtered_items:
+            print(f"DEBUG: No plans found matching criteria - trying last-resort fallback (any plan for product/claim handler).")
+            fallback_any = _filter_external_api_items(
+                items=external_items,
+                target_group_category=None,
+                location=location,
+                mapped_network_tier_names=[],
+                claim_handler_id=claim_handler_id,
+                product_id=product_id,
+                category=None
+            )
+            if fallback_any:
+                fallback_any.sort(key=lambda it: ((it.get("networkName") or "").lower(), (it.get("name") or "").lower()))
+                filtered_items = fallback_any
+                used_last_resort_fallback = True
+                print(f"DEBUG: Last-resort fallback: using first plan by network/name - {len(filtered_items)} plan(s), first networkName: {(filtered_items[0].get('networkName') if filtered_items else 'N/A')}")
         if not filtered_items:
             print(f"DEBUG: No plans found matching criteria - target_group_category: '{target_group_category}', tier_names: {mapped_tier_names}, claim_handler_id: {claim_handler_id}, product_id: {product_id}")
             return None
         
-        # Sort: prefer plans with exact (tier) in networkName (e.g. "(RN)" for RN), then by name
-        def _tier_sort_key(item: dict) -> tuple:
-            nn = (item.get("networkName") or "").upper()
-            # Check if any requested tier appears in parentheses (exact match)
-            exact = 0
-            for t in (mapped_tier_names or []):
-                if t and f"({t.upper().strip()})" in nn:
-                    exact = 1
-                    break
-            return (1 - exact, (item.get("name") or ""))
-        filtered_items.sort(key=_tier_sort_key)
+        # Sort: prefer plans with exact (tier) in networkName (e.g. "(RN)" for RN), then by name.
+        # Skip when we used default-tier or last-resort fallback (already sorted).
+        if not used_default_tier_fallback and not used_last_resort_fallback:
+            def _tier_sort_key(item: dict) -> tuple:
+                nn = (item.get("networkName") or "").upper()
+                # Check if any requested tier appears in parentheses (exact match)
+                exact = 0
+                for t in (mapped_tier_names or []):
+                    if t and f"({t.upper().strip()})" in nn:
+                        exact = 1
+                        break
+                return (1 - exact, (item.get("name") or ""))
+            filtered_items.sort(key=_tier_sort_key)
         
         # Get the best matching item
         best_item = filtered_items[0]
@@ -2823,6 +2901,12 @@ async def _get_plan_recommendation_for_category(
             + (f" in {location}" if location else "")
             + "."
         )
+        if used_last_resort_fallback:
+            recommendation_reason = (
+                f"Fallback: no plan matched tier/local network; using first available plan for product and claim handler"
+                + (f" (network: {network_name})" if network_name else "")
+                + "."
+            )
         
         return {
             "plan_id": plan_id or 0,
@@ -4844,7 +4928,8 @@ async def analyze_tob(
                     target_group_category_label = PolicyHolderTypeService.CATEGORY_LABELS.get(result.target_group_category)
                     if target_group_category_label:
                         file_data = next((fd for fd, _ in validated_files if fd.category == result.category), None)
-                        # Use anchor product/claim handler for plan request
+                        # Always use anchor product/claim handler for plan requests so response is consistent (anchor tags).
+                        # When another file has e.g. Cigna Open 1, we map to CN and request anchor product + CN; if 0 plans (e.g. maxflex naming), we fall back to default CN-style plan below.
                         req_claim_handler_id = anchor.claim_handler_id
                         req_product_id = anchor.product_id
                         req_product_name = anchor.product
@@ -4887,7 +4972,7 @@ async def analyze_tob(
                             'insurer_name': result.insurer
                         })
         
-        # Overwrite product and claim handler on all results from anchor (for response display). Keep each category's local_network (can vary within same TOB).
+        # Overwrite all results with anchor product and claim handler (anchor tags) for consistent display.
         if anchor and anchor.product_id and anchor.claim_handler_id:
             for result in processed_results:
                 result.product = anchor.product
