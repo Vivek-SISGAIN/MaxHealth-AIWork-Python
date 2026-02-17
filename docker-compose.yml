@@ -1,20 +1,7 @@
 version: '3.8'
 services:
   maxhealth-ai:
-    image: 656008070236.dkr.ecr.ap-southeast-1.amazonaws.com/prod-maxhealth-ai:latest
-    environment:
-    - PYTHONUNBUFFERED=1
-    - SQL_SERVER_HOST=sql-express-prod.czikw8m6u5z8.ap-southeast-1.rds.amazonaws.com
-    - SQL_SERVER_PORT=1433
-    - SQL_SERVER_DATABASE=DB_A4C38B_BrokerCalculator_prod
-    - SQL_SERVER_USERNAME=admin_prod
-    - SQL_SERVER_PASSWORD=jkg23gkJgKGNbxD
-    - SQL_SERVER_USE_WINDOWS_AUTH=False
-    - OPENAI_API_KEY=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
-    - AWS_ACCESS_KEY_ID=AKIAZRPJAYROD7VU43SK
-    - AWS_SECRET_ACCESS_KEY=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
-    - AWS_REGION=ap-southeast-1
-    - AWS_SECRETS_MANAGER_ARN=arn:aws:secretsmanager:ap-southeast-1:656008070236:secret:my/textract-creds-vrBweG
+    build: .
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
     restart: unless-stopped
     networks:
