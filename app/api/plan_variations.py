@@ -1085,7 +1085,7 @@ async def get_plan_variations_by_benefit_pointers(
                 return 'USD'
         
         # Check for currency codes in order of priority
-        currencies = ['USD', 'AED', 'EUR', 'GBP']  # USD first when both present
+        currencies = ['USD', 'AED', 'EUR', 'GBP','$']  # USD first when both present
         for currency in currencies:
             if currency in text_upper:
                 return currency
@@ -1106,6 +1106,8 @@ async def get_plan_variations_by_benefit_pointers(
         
         if from_currency == 'AED' and to_currency == 'USD':
             converted_amount = amount / AED_TO_USD_RATE
+        elif from_currency == '$' and to_currency == 'AED':
+            converted_amount = amount * AED_TO_USD_RATE  # Treat $ as USD
         elif from_currency == 'USD' and to_currency == 'AED':
             converted_amount = amount * AED_TO_USD_RATE
         elif from_currency == 'EUR' and to_currency == 'USD':
@@ -1154,7 +1156,7 @@ async def get_plan_variations_by_benefit_pointers(
         
         # First, try to extract currency amount (prioritize amount over percentage)
         # Pattern: "AED 50", "USD 100", "EUR 25", "max. AED 100", "20% Co-Payment max. AED 100", etc.
-        currency_amount_pattern = r'\b(AED|USD|EUR|GBP)[:\s]*\(?\s*(\d{1,3}(?:,\d{2,3})*(?:\.\d+)?)'
+        currency_amount_pattern = r'\b(AED|USD|EUR|GBP|$)[:\s]*\(?\s*(\d{1,3}(?:,\d{2,3})*(?:\.\d+)?)'
         currency_match = re.search(currency_amount_pattern, text, re.IGNORECASE)
         if currency_match:
             amount_str = currency_match.group(2).replace(',', '').replace(' ', '')
@@ -1173,7 +1175,7 @@ async def get_plan_variations_by_benefit_pointers(
         # Fallback: extract first number (old behavior)
         normalized = text.upper()
         # Remove currency prefixes
-        for prefix in ("AED", "USD", "EUR", "GBP"):
+        for prefix in ("AED", "USD", "EUR", "GBP", "$"):
             normalized = normalized.replace(prefix, "")
         normalized = normalized.replace(",", "").replace("/", "").replace("-", "").strip()
         
@@ -1210,9 +1212,9 @@ async def get_plan_variations_by_benefit_pointers(
         # Pattern 1: Match currency codes with amounts (with or without commas)
         # Handles: "USD 1,000", "AED 3,673", "USD: 1000", "USD 1,000 (AED 3,673)", "USD 14"
         currency_patterns = [
-            r'\b(USD|AED|EUR|GBP)[:\s]*\(?\s*(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?)',  # With commas
-            r'\b(USD|AED|EUR|GBP)[:\s\(\)]+(\d{4,}(?:\.\d+)?)',  # Without commas (4+ digits)
-            r'\b(USD|AED|EUR|GBP)[:\s]+(\d+(?:\.\d+)?)',  # Simple format: "USD 14", "AED 100"
+            r'\b(USD|AED|EUR|GBP|$)[:\s]*\(?\s*(\d{1,3}(?:,\d{2,3})*(?:\.\d+)?)',  # With commas
+            r'\b(USD|AED|EUR|GBP|$)[:\s\(\)]+(\d{4,}(?:\.\d+)?)',  # Without commas (4+ digits)
+            r'\b(USD|AED|EUR|GBP|$)[:\s]+(\d+(?:\.\d+)?)',  # Simple format: "USD 14", "AED 100"
         ]
         
         for pattern in currency_patterns:
@@ -1248,14 +1250,14 @@ async def get_plan_variations_by_benefit_pointers(
         # Handle multi-currency format: "USD: 1000000; AED: 3672500; GBP: 750000; EUR: 900000"
         # Prefer AED, then USD, then others
         # Only trigger if format looks like explicit currency assignments (currency code immediately followed by colon and number)
-        multi_currency_pattern = r'\b(USD|AED|EUR|GBP)\s*:\s*\d'
+        multi_currency_pattern = r'\b(USD|AED|EUR|GBP|$)\s*:\s*\d'
         if re.search(multi_currency_pattern, benefit_value, re.IGNORECASE):
             currency_values = {}
             # Split by semicolon first (multi-currency format uses semicolons)
             parts = re.split(r';', benefit_value)
             for part in parts:
                 # Look for pattern like "AED: 1000000" or "USD: 3672500"
-                currency_match = re.search(r'\b(USD|AED|EUR|GBP)\s*:\s*(\d{1,3}(?:,\d{3})*(?:\.\d+)?)', part, re.IGNORECASE)
+                currency_match = re.search(r'\b(USD|AED|EUR|GBP|$)\s*:\s*(\d{1,3}(?:,\d{3})*(?:\.\d+)?)', part, re.IGNORECASE)
                 if currency_match:
                     currency = currency_match.group(1).upper()
                     value_str = currency_match.group(2).replace(',', '')
