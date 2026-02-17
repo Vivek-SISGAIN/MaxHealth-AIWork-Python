@@ -2837,15 +2837,30 @@ async def _get_plan_recommendation_for_category(
         # Last-resort fallback: ensure we never return null when API has plans for this product/claim handler. Use first available plan (by network then name).
         if not filtered_items:
             print(f"DEBUG: No plans found matching criteria - trying last-resort fallback (any plan for product/claim handler).")
+            fallback_target_group_category = "SME Group (Minimum of 10 employees or 30 members, up to 300 members)" if target_group_category=="SME Group: 10 members (minimum of 3 employees) up to 300 members" else target_group_category
+            print(f"DEBUG: Target group category: {target_group_category}")
+            print(f"DEBUG: Fallback target group category: {fallback_target_group_category}")
             fallback_any = _filter_external_api_items(
                 items=external_items,
-                target_group_category=None,
+                target_group_category=target_group_category,
                 location=location,
                 mapped_network_tier_names=[],
                 claim_handler_id=claim_handler_id,
                 product_id=product_id,
                 category=None
             )
+            if not fallback_any:
+                fallback_any = _filter_external_api_items(
+                    items=external_items,
+                    target_group_category=fallback_target_group_category,
+                    location=location,
+                    mapped_network_tier_names=[],
+                    claim_handler_id=claim_handler_id,
+                    product_id=product_id,
+                    category=None
+                )
+            if fallback_any:
+                    print(f"DEBUG: Last-resort fallback: using first plan by network/name - {len(fallback_any)} plan(s), first networkName: {(fallback_any[0].get('networkName') if fallback_any else 'N/A')}")
             if fallback_any:
                 fallback_any.sort(key=lambda it: ((it.get("networkName") or "").lower(), (it.get("name") or "").lower()))
                 filtered_items = fallback_any
