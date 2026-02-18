@@ -86,9 +86,84 @@ class TOBBenefitExtractionService:
         self.anthropic_client = anthropic.Anthropic(api_key=api_key)
         return self.anthropic_client
     
+    def _is_text_garbled(self, text: str) -> bool:
+        """
+        Detect if extracted text appears to be garbled (encrypted PDF with bad encoding).
+        Garbled PDFs typically have:
+        - Unusual unicode characters mixed with special symbols
+        - Patterns like ">DBH<$IJ@H$" or similar
+        - Very high ratio of non-ASCII characters
+        - Non-readable character sequences
+        - Low ratio of common English words
+        - Very high ratio of repeated characters
+        """
+        if not text or len(text) < 50:
+            return False
+        
+        # Count non-ASCII and suspicious characters
+        non_ascii_count = sum(1 for c in text if ord(c) > 127)
+        suspicious_chars = sum(1 for c in text if c in r'><$@#%^&*()[]{}|\\')
+        
+        total_chars = len(text)
+        non_ascii_ratio = non_ascii_count / total_chars if total_chars > 0 else 0
+        suspicious_ratio = suspicious_chars / total_chars if total_chars > 0 else 0
+        
+        # Check 1: High ratio of non-ASCII and suspicious characters
+        # If more than 20% non-ASCII OR more than 15% suspicious characters, likely garbled
+        is_likely_garbled = (non_ascii_ratio > 0.20) or (suspicious_ratio > 0.15)
+        
+        if is_likely_garbled:
+            print(f"DEBUG: Text appears garbled (Check 1) - non_ascii_ratio: {non_ascii_ratio:.2%}, suspicious_ratio: {suspicious_ratio:.2%}")
+            return True
+        
+        # Check 2: Look for patterns like ">DBH<$IJ@H$" (repeated symbol groups)
+        garbled_patterns = [
+            r'>[A-Z]{2,4}<\$[A-Z]{2,4}\$',  # Pattern like >DBH<$IJ@H$
+            r'[\x80-\xFF]{5,}',              # Long sequences of high bytes
+            r'(\d{1,3}[>\$<\|]{1,2}){5,}',  # Patterns like 123>456<789
+            r'[>\$<\|@#%^&]{5,}',            # Long sequences of special chars
+        ]
+        
+        for pattern in garbled_patterns:
+            if re.search(pattern, text):
+                print(f"DEBUG: Text appears garbled (Check 2) - Detected garbled pattern '{pattern}' in extracted text")
+                is_likely_garbled = True
+                break
+        
+        if is_likely_garbled:
+            return True
+        
+        # Check 3: Very low ratio of common English words (indicator of corrupted text)
+        # Common English words that should appear in any readable document
+        common_words = ['the', 'a', 'and', 'to', 'of', 'in', 'is', 'that', 'it', 'for', 'with', 'be', 'on', 'as', 'by', 'or', 'an', 'are', 'at', 'was', 'have', 'has', 'not', 'this', 'from']
+        
+        text_lower = text.lower()
+        text_words = re.findall(r'\b[a-z]{3,}\b', text_lower)  # Get words of 3+ characters
+        
+        if len(text_words) > 50:  # Only check if we have enough words to analyze
+            common_word_count = sum(1 for word in text_words if word in common_words)
+            common_word_ratio = common_word_count / len(text_words) if len(text_words) > 0 else 0
+            
+            # If less than 5% of words are common English words, likely corrupted
+            if common_word_ratio < 0.05:
+                print(f"DEBUG: Text appears garbled (Check 3) - common_word_ratio: {common_word_ratio:.2%} (too low for readable text)")
+                print(f"DEBUG: Sample words extracted: {text_words[:20]}")
+                return True
+        
+        # Check 4: Repeated character sequences (encrypted text often has repetitive patterns)
+        # Look for sequences where same char repeats 8+ times
+        repeated_char_pattern = r'(.)\1{7,}'
+        repeated_sequences = re.findall(repeated_char_pattern, text)
+        if len(repeated_sequences) > 5:  # More than 5 long repeated sequences
+            print(f"DEBUG: Text appears garbled (Check 4) - Found {len(repeated_sequences)} long repeated character sequences")
+            return True
+        
+        return False
+
     def extract_text_from_pdf(self, file_path: str) -> str:
         """
         Extract text from PDF file - automatically handles both text-based and image-based PDFs
+        Includes detection for encrypted/obfuscated PDFs that extract garbled text.
         
         Args:
             file_path: Path to PDF file
@@ -138,11 +213,16 @@ class TOBBenefitExtractionService:
             # This prevents treating image PDFs with just metadata/headers as text-based
             is_text_based = (text_length > 500 and keyword_matches >= 3) or (text_length > 5000 and keyword_matches >= 5 and word_count > 100)
             
-            # If we have text but it doesn't meet quality criteria, it's likely image-based
+            # If we have text but it doesn't meet quality criteria, check if it's garbled
             if text_length > 100 and not is_text_based:
-                print(f"DEBUG: Extracted {text_length} chars ({word_count} words) but only {keyword_matches} meaningful keywords. Text quality insufficient - treating as image-based PDF.")
+                # Check if text is garbled (encrypted PDF with bad encoding)
+                if self._is_text_garbled(combined_text):
+                    print(f"DEBUG: Extracted text looks garbled ({text_length} chars). PDF may be encrypted with bad encoding. Using AWS Textract OCR instead...")
+                    # Fall through to OCR
+                else:
+                    print(f"DEBUG: Extracted {text_length} chars ({word_count} words) but only {keyword_matches} meaningful keywords. Text quality insufficient - treating as image-based PDF.")
             
-            if is_text_based:
+            if is_text_based and not self._is_text_garbled(combined_text):
                 print(f"DEBUG: Successfully extracted {text_length} characters from text-based PDF (found {keyword_matches} meaningful keywords)")
                 return combined_text
             

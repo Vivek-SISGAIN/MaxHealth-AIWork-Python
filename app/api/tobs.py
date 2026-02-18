@@ -779,6 +779,7 @@ def _extract_text_from_first_two_pages(file_path: str, max_pages_for_image_pdf: 
     Handles both text-based and image-based PDFs:
     - For text-based PDFs: Uses PyMuPDF directly (extracts all pages for better LLM analysis)
     - For image-based PDFs: Falls back to AWS Textract OCR (extracts ALL pages - not limited)
+    - For encrypted/obfuscated PDFs: Detects garbled text and falls back to OCR
     
     This matches the behavior of TOBBenefitExtractionService.extract_text_from_pdf()
     """
@@ -789,6 +790,81 @@ def _extract_text_from_first_two_pages(file_path: str, max_pages_for_image_pdf: 
             status_code=500,
             detail="PyMuPDF is required for PDF text extraction. Please install PyMuPDF."
         )
+    
+    def _is_text_garbled(text: str) -> bool:
+        """
+        Detect if extracted text appears to be garbled (encrypted PDF with bad encoding).
+        Garbled PDFs typically have:
+        - Unusual unicode characters mixed with special symbols
+        - Patterns like ">DBH<$IJ@H$" or similar
+        - Very high ratio of non-ASCII characters
+        - Non-readable character sequences
+        - Low ratio of common English words
+        - Very high ratio of repeated characters
+        """
+        if not text or len(text) < 50:
+            return False
+        
+        # Count non-ASCII and suspicious characters
+        non_ascii_count = sum(1 for c in text if ord(c) > 127)
+        suspicious_chars = sum(1 for c in text if c in r'><$@#%^&*()[]{}|\\')
+        
+        total_chars = len(text)
+        non_ascii_ratio = non_ascii_count / total_chars if total_chars > 0 else 0
+        suspicious_ratio = suspicious_chars / total_chars if total_chars > 0 else 0
+        
+        # Check 1: High ratio of non-ASCII and suspicious characters
+        # If more than 20% non-ASCII OR more than 15% suspicious characters, likely garbled
+        is_likely_garbled = (non_ascii_ratio > 0.20) or (suspicious_ratio > 0.15)
+        
+        if is_likely_garbled:
+            print(f"DEBUG: Text appears garbled (Check 1) - non_ascii_ratio: {non_ascii_ratio:.2%}, suspicious_ratio: {suspicious_ratio:.2%}")
+            return True
+        
+        # Check 2: Look for patterns like ">DBH<$IJ@H$" (repeated symbol groups)
+        import re
+        garbled_patterns = [
+            r'>[A-Z]{2,4}<\$[A-Z]{2,4}\$',  # Pattern like >DBH<$IJ@H$
+            r'[\x80-\xFF]{5,}',              # Long sequences of high bytes
+            r'(\d{1,3}[>\$<\|]{1,2}){5,}',  # Patterns like 123>456<789
+            r'[>\$<\|@#%^&]{5,}',            # Long sequences of special chars
+        ]
+        
+        for pattern in garbled_patterns:
+            if re.search(pattern, text):
+                print(f"DEBUG: Text appears garbled (Check 2) - Detected garbled pattern '{pattern}' in extracted text")
+                is_likely_garbled = True
+                break
+        
+        if is_likely_garbled:
+            return True
+        
+        # Check 3: Very low ratio of common English words (indicator of corrupted text)
+        # Common English words that should appear in any readable document
+        common_words = ['the', 'a', 'and', 'to', 'of', 'in', 'is', 'that', 'it', 'for', 'with', 'be', 'on', 'as', 'by', 'or', 'an', 'are', 'at', 'was', 'have', 'has', 'not', 'this', 'from']
+        
+        text_lower = text.lower()
+        text_words = re.findall(r'\b[a-z]{3,}\b', text_lower)  # Get words of 3+ characters
+        
+        if len(text_words) > 50:  # Only check if we have enough words to analyze
+            common_word_count = sum(1 for word in text_words if word in common_words)
+            common_word_ratio = common_word_count / len(text_words) if len(text_words) > 0 else 0
+            
+            # If less than 5% of words are common English words, likely corrupted
+            if common_word_ratio < 0.05:
+                print(f"DEBUG: Text appears garbled (Check 3) - common_word_ratio: {common_word_ratio:.2%} (too low for readable text)")
+                print(f"DEBUG: Sample words extracted: {text_words[:20]}")
+                return True
+        
+        # Check 4: Repeated character sequences (encrypted text often has repetitive patterns)
+        # Look for sequences where same char repeats 8+ times
+        repeated_char_pattern = r'(.)\1{7,}'
+        repeated_sequences = re.findall(repeated_char_pattern, text)
+        if len(repeated_sequences) > 5:  # More than 5 long repeated sequences
+            print(f"DEBUG: Text appears garbled (Check 4) - Found {len(repeated_sequences)} long repeated character sequences")
+            return True
+        
+        return False
     
     # Step 1: Try extracting text directly from PDF (for text-based PDFs)
     try:
@@ -811,10 +887,16 @@ def _extract_text_from_first_two_pages(file_path: str, max_pages_for_image_pdf: 
         pdf_doc.close()
         combined_text = "\n\n".join(text_parts)
         
-        # If we got substantial text, return it (text-based PDF)
+        # If we got substantial text, check if it's garbled or legitimate
         if combined_text.strip() and len(combined_text.strip()) > 100:
-            print(f"DEBUG: Successfully extracted {len(combined_text)} characters from text-based PDF ({total_pages} pages)")
-            return combined_text
+            # Check if text looks garbled (encrypted PDF with wrong encoding)
+            if _is_text_garbled(combined_text):
+                print(f"DEBUG: Extracted text looks garbled ({len(combined_text)} chars). PDF may be encrypted with bad encoding. Using AWS Textract OCR instead...")
+                # Fall through to OCR
+            else:
+                # Text looks good, return it
+                print(f"DEBUG: Successfully extracted {len(combined_text)} characters from text-based PDF ({total_pages} pages)")
+                return combined_text
         
         # If no text or very little text, PDF is likely image-based
         print(f"DEBUG: No text extracted from PDF (extracted {len(combined_text)} chars). PDF appears to be image-based. Using AWS Textract OCR...")
@@ -830,7 +912,7 @@ def _extract_text_from_first_two_pages(file_path: str, max_pages_for_image_pdf: 
         if not textract_parser.client:
             raise ValueError("AWS Textract client not initialized. Check AWS credentials in environment variables.")
         
-        print(f"DEBUG: Using AWS Textract to extract text from image-based PDF (extracting ALL pages for network detection)...")
+        print(f"DEBUG: Using AWS Textract to extract text from image-based or encrypted PDF (extracting ALL pages for network detection)...")
         
         # For image-based PDFs, extract ALL pages (not limited to 3) because network info can be on any page
         # This matches the behavior of extract_text_from_pdf()
@@ -875,14 +957,14 @@ def _extract_text_from_first_two_pages(file_path: str, max_pages_for_image_pdf: 
         if not extracted_text or not extracted_text.strip():
             raise ValueError("AWS Textract extracted no text from PDF. The PDF may be corrupted or unreadable.")
         
-        print(f"DEBUG: Successfully extracted {len(extracted_text)} characters from image-based PDF using AWS Textract OCR (all pages)")
+        print(f"DEBUG: Successfully extracted {len(extracted_text)} characters from image-based or encrypted PDF using AWS Textract OCR (all pages)")
         return extracted_text
         
     except Exception as e:
         # If Textract also fails, raise an error
         raise HTTPException(
             status_code=500,
-            detail=f"Failed to extract text from PDF (both PyMuPDF and AWS Textract failed): {str(e)}. The PDF may be corrupted or unreadable."
+            detail=f"Failed to extract text from PDF (both PyMuPDF and AWS Textract failed): {str(e)}. The PDF may be corrupted, encrypted, or unreadable."
         )
 
 
@@ -2544,33 +2626,45 @@ async def _get_plan_recommendation_for_category(
                 print(f"DEBUG: MAXGLOBAL + NEURON detected but local_network '{local_network}' is not SmartCare 1/2/3. Only SmartCare mappings allowed. Rejecting local_network for TPA/old logic.")
                 local_network = None  # Clear local_network to prevent fallback mapping
         
-        # NEW LOGIC: If TPA is not provided, use "(Other)" TPA based on claim handler
+        # NEW LOGIC: If TPA is not provided, infer it from local_network and claim_handler
         # This handles cases where TPA is not found in PDF but we have claim handler + local network
         effective_tpa = tpa
         effective_local_network = local_network
         
         if not effective_tpa and claim_handler_name and local_network:
-            # Map claim handler to corresponding "(Other)" TPA
-            claim_handler_upper = claim_handler_name.upper()
-            if claim_handler_upper == "NAS":
-                effective_tpa = "NAS  (Other)"  # Note: double space in JSON
-            elif claim_handler_upper == "MEDNET":
-                effective_tpa = "Mednet (Other)"
-            elif claim_handler_upper == "NEURON":
-                effective_tpa = "Neuron  (Other)"  # Note: double space in JSON
+            # CRITICAL: For MAXGLOBAL + NEURON, check if local_network is SmartCare/Cigna Open
+            # If so, infer TPA as "Cigna SmartCare" instead of "Neuron (Other)"
+            local_network_upper = local_network.upper().strip()
+            is_cigna_smartcare_network = ("CIGNA" in local_network_upper and "OPEN" in local_network_upper) or \
+                                         ("SMARTCARE" in local_network_upper) or \
+                                         ("SMART CARE" in local_network_upper)
             
-            # Extract tier from local network if it contains claim handler name
-            # Examples: "NAS RN" -> "RN", "NEURON CN" -> "CN", "MEDNET Gold" -> "Gold"
-            if effective_tpa:
-                local_network_upper = local_network.upper().strip()
-                claim_handler_upper_stripped = claim_handler_upper.strip()
+            if is_maxglobal_neuron and is_cigna_smartcare_network:
+                # For Cigna SmartCare networks, use "Cigna SmartCare" as TPA
+                effective_tpa = "Cigna SmartCare"
+                print(f"DEBUG: MAXGLOBAL+NEURON detected with Cigna SmartCare network. Using TPA='Cigna SmartCare' for network_engine mapping")
+            else:
+                # Map claim handler to corresponding "(Other)" TPA for non-SmartCare networks
+                claim_handler_upper = claim_handler_name.upper()
+                if claim_handler_upper == "NAS":
+                    effective_tpa = "NAS  (Other)"  # Note: double space in JSON
+                elif claim_handler_upper == "MEDNET":
+                    effective_tpa = "Mednet (Other)"
+                elif claim_handler_upper == "NEURON":
+                    effective_tpa = "Neuron  (Other)"  # Note: double space in JSON
                 
-                # Remove claim handler name from local network to get tier
-                if local_network_upper.startswith(claim_handler_upper_stripped):
-                    tier_part = local_network_upper.replace(claim_handler_upper_stripped, "").strip()
-                    if tier_part:
-                        effective_local_network = tier_part
-                        print(f"DEBUG: Extracted tier '{tier_part}' from local_network '{local_network}' for claim handler '{claim_handler_name}'")
+                # Extract tier from local network if it contains claim handler name
+                # Examples: "NAS RN" -> "RN", "NEURON CN" -> "CN", "MEDNET Gold" -> "Gold"
+                if effective_tpa:
+                    local_network_upper = local_network.upper().strip()
+                    claim_handler_upper_stripped = claim_handler_upper.strip()
+                    
+                    # Remove claim handler name from local network to get tier
+                    if local_network_upper.startswith(claim_handler_upper_stripped):
+                        tier_part = local_network_upper.replace(claim_handler_upper_stripped, "").strip()
+                        if tier_part:
+                            effective_local_network = tier_part
+                            print(f"DEBUG: Extracted tier '{tier_part}' from local_network '{local_network}' for claim handler '{claim_handler_name}'")
                 
                 print(f"DEBUG: TPA is null, using '(Other)' TPA based on claim handler: '{effective_tpa}', effective_local_network: '{effective_local_network}'")
         
