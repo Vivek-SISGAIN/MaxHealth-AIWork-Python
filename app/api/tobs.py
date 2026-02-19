@@ -138,15 +138,11 @@ def _create_upload_file_from_base64(base64_data: str, filename: str) -> UploadFi
             detail=f"Invalid base64 data for file '{filename}': {str(e)}"
         )
     
-    # Validate PDF header after decoding
+    # Validate PDF header after decoding — but don't fail early for image-based or encoded PDFs.
     if not file_bytes.startswith(b'%PDF'):
-        # Safely convert binary preview to hex for error message (avoid encoding issues)
+        # Safely convert binary preview to hex for debug (avoid encoding issues)
         preview_hex = file_bytes[:20].hex() if len(file_bytes) >= 20 else file_bytes.hex()
-        raise HTTPException(
-            status_code=400,
-            detail=f"Decoded file '{filename}' does not appear to be a valid PDF file. "
-                   f"Expected PDF header '%PDF', got hex: {preview_hex}"
-        )
+        print(f"DEBUG: Decoded file '{filename}' does not start with '%PDF' (hex: {preview_hex}). Continuing — will attempt image-based/Textract processing.")
     
     print(f"DEBUG: Successfully decoded base64 PDF: {filename} ({len(file_bytes)} bytes)")
     
@@ -179,15 +175,10 @@ async def _fetch_file_from_url(url: str, filename: str) -> UploadFile:
                     detail=f"Empty file received from URL '{url}' for file '{filename}'"
                 )
             
-            # Validate PDF header (PDF files start with %PDF)
+            # Validate PDF header (PDF files start with %PDF). If missing, log and continue
             if not file_bytes.startswith(b'%PDF'):
-                # Safely convert binary preview to hex for error message (avoid encoding issues)
                 preview_hex = file_bytes[:20].hex() if len(file_bytes) >= 20 else file_bytes.hex()
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"File fetched from URL '{url}' does not appear to be a valid PDF file. "
-                           f"Expected PDF header '%PDF', got hex: {preview_hex}"
-                )
+                print(f"DEBUG: File fetched from URL '{url}' does not start with '%PDF' (hex: {preview_hex}). Continuing — will attempt image-based/Textract processing.")
             
             print(f"DEBUG: Successfully fetched PDF from URL: {url} ({len(file_bytes)} bytes)")
             
@@ -215,7 +206,7 @@ async def _fetch_file_from_url(url: str, filename: str) -> UploadFile:
         )
 
 
-async def _process_file_for_network_recommendation(file: UploadFile, db: Session) -> NetworkRecommendationResponse:
+async def _process_file_for_network_recommendation(file: UploadFile, db: Session, extracted_text: Optional[str] = None) -> NetworkRecommendationResponse:
     """
     Process a single file and return network recommendation based on logo detection
     
@@ -241,15 +232,11 @@ async def _process_file_for_network_recommendation(file: UploadFile, db: Session
     try:
         # Read file content
         content = await file.read()
-        
-        # Validate PDF header
+
+        # Validate PDF header — if missing, log and continue (we'll attempt Textract OCR)
         if not content.startswith(b'%PDF'):
             preview_hex = content[:20].hex() if len(content) >= 20 else content.hex()
-            raise HTTPException(
-                status_code=400,
-                detail=f"File '{file.filename}' does not appear to be a valid PDF file. "
-                       f"Expected PDF header '%PDF', got hex: {preview_hex}"
-            )
+            print(f"DEBUG: Uploaded file '{file.filename}' does not start with '%PDF' (hex: {preview_hex}). Continuing — will attempt image-based/Textract processing.")
         
         # Create temporary file (required for PDF processing)
         with tempfile.NamedTemporaryFile(delete=False, suffix='.pdf', mode='w+b') as temp_file:
@@ -352,15 +339,22 @@ async def _process_file_for_network_recommendation(file: UploadFile, db: Session
         
         # FALLBACK: Use LLM to detect product from PDF text if logo detection failed
         try:
-            # Extract text from first page for LLM analysis
-            import fitz
-            pdf_doc = fitz.open(temp_file_path)
-            if len(pdf_doc) > 0:
-                first_page_text = pdf_doc[0].get_text()
+            # If full extracted_text is provided use that (covers image-based or encrypted PDFs)
+            if extracted_text:
+                llm_input_text = extracted_text
+            else:
+                # Extract text from first page for LLM analysis
+                import fitz
+                pdf_doc = fitz.open(temp_file_path)
+                if len(pdf_doc) > 0:
+                    llm_input_text = pdf_doc[0].get_text()
+                else:
+                    llm_input_text = ""
                 pdf_doc.close()
-                
+
+            if llm_input_text:
                 # Use LLM to detect product from text (run in thread pool to avoid blocking)
-                llm_product_result = await asyncio.to_thread(_detect_product_with_llm, first_page_text)
+                llm_product_result = await asyncio.to_thread(_detect_product_with_llm, llm_input_text)
                 if llm_product_result:
                     print(f"DEBUG: LLM detected product: {llm_product_result}")
                     return NetworkRecommendationResponse(
@@ -369,7 +363,8 @@ async def _process_file_for_network_recommendation(file: UploadFile, db: Session
                         reason=llm_product_result.get('reason', 'Product detected via LLM text analysis'),
                         company_name=llm_product_result.get('company_name'),
                         detected_type=llm_product_result.get('detected_type', 'company'),
-                        detected_from="llm_text"
+                        detected_from="llm_text",
+                        extracted_text_preview=(llm_input_text[:200] + '...') if len(llm_input_text) > 200 else llm_input_text
                     )
         except Exception as e:
             print(f"DEBUG: LLM product detection failed: {e}. Falling back to default.")
@@ -689,7 +684,23 @@ async def scan_tob_and_recommend_network(
             )
         
         # Process the first file
-        result = await _process_file_for_network_recommendation(upload_file, db)
+        # Attempt to pre-extract text once (useful for image-based PDFs so LLM gets full OCR)
+        await upload_file.seek(0)
+        extracted_text_for_reuse = None
+        try:
+            content = await upload_file.read()
+            with tempfile.NamedTemporaryFile(delete=False, suffix='.pdf', mode='w+b') as temp_file:
+                temp_file.write(content)
+                temp_file.flush()
+                temp_file_path = temp_file.name
+
+            extracted_text_for_reuse = _extract_text_from_first_two_pages(temp_file_path, max_pages_for_image_pdf=3)
+            print(f"DEBUG: Extracted text once for reuse ({len(extracted_text_for_reuse)} chars) - will pass to network detection and policy holder type")
+            os.unlink(temp_file_path)
+        except Exception as e:
+            print(f"DEBUG: Could not pre-extract text for reuse: {e}. Functions will extract independently.")
+
+        result = await _process_file_for_network_recommendation(upload_file, db, extracted_text=extracted_text_for_reuse)
         return NetworkRecommendationWrapperResponse(data=result)
     
     # Handle multipart/form-data (original implementation for backward compatibility)
@@ -704,7 +715,23 @@ async def scan_tob_and_recommend_network(
         print(f"DEBUG: Received category '{category}' in multipart/form-data (not used in processing)")
     
     # Process the file (category is ignored - always processes the file regardless of category)
-    result = await _process_file_for_network_recommendation(file, db)
+    # Attempt to pre-extract text for image-based PDFs so LLM gets full OCR
+    await file.seek(0)
+    extracted_text_for_reuse = None
+    try:
+        content = await file.read()
+        with tempfile.NamedTemporaryFile(delete=False, suffix='.pdf', mode='w+b') as temp_file:
+            temp_file.write(content)
+            temp_file.flush()
+            temp_file_path = temp_file.name
+
+        extracted_text_for_reuse = _extract_text_from_first_two_pages(temp_file_path, max_pages_for_image_pdf=3)
+        print(f"DEBUG: Extracted text once for reuse ({len(extracted_text_for_reuse)} chars) - will pass to network detection and policy holder type")
+        os.unlink(temp_file_path)
+    except Exception as e:
+        print(f"DEBUG: Could not pre-extract text for reuse: {e}. Functions will extract independently.")
+
+    result = await _process_file_for_network_recommendation(file, db, extracted_text=extracted_text_for_reuse)
     return NetworkRecommendationWrapperResponse(data=result)
 
 
@@ -1110,6 +1137,9 @@ def _match_insurer_name(sql_server_db: Session, extracted_insurer_name: Optional
         "cigna smart care": "CIGNA",
         "smartcare by cigna": "CIGNA",
         "smart care by cigna": "CIGNA",
+        "SmartCare plan": "CIGNA",
+        "smartcare plan": "CIGNA",
+        "Smartcare plan": "CIGNA",
     }
     
     # Check if extracted name matches any mapped product names (exact match)
@@ -3728,11 +3758,15 @@ async def _process_file_for_network_detection(
         mapped_local_network = None
         
         # If LLM provided original local_network, use it directly (no database validation)
-        # Return what LLM found from PDF - don't check database
+        # BUT: if we have a Cigna/SmartCare plan mapping from the category section, prefer that
         if original_llm_local_network:
-            # Use the original LLM value directly - return what was found in PDF
-            local_network = original_llm_local_network
-            print(f"DEBUG: Using LLM-detected local_network from PDF: '{local_network}' (no database validation)")
+            if cigna_plan_from_section:
+                # Prefer plan-derived mapping for Cigna/SmartCare over LLM's picked tier
+                print(f"DEBUG: cigna_plan_from_section present ('{cigna_plan_from_section[1]}') - preferring plan mapping over LLM-detected local_network '{original_llm_local_network}'")
+            else:
+                # Use the original LLM value directly - return what was found in PDF
+                local_network = original_llm_local_network
+                print(f"DEBUG: Using LLM-detected local_network from PDF: '{local_network}' (no database validation)")
         else:
             # Validate local_network against database - but keep original value if not found (user will do mapping later)
             # Also exclude local networks that contain claim handler names (NAS, NEURON, MEDNET, etc.)
@@ -4176,7 +4210,7 @@ async def _process_single_file(
         upload_file2 = _create_upload_file_from_bytes(file_bytes, filename)
         
         network_task = _process_file_for_network_detection(upload_file1, product_name, allowed_networks, sql_server_db, extracted_text=extracted_text_for_reuse, category=category)
-        product_task = _process_file_for_network_recommendation(upload_file2, db)
+        product_task = _process_file_for_network_recommendation(upload_file2, db, extracted_text=extracted_text_for_reuse)
         
         # Wait for both to complete in parallel
         network_result, product_result = await asyncio.gather(network_task, product_task)
@@ -4287,7 +4321,7 @@ async def _process_single_file(
         )
     else:
         # PARALLEL: Run product recommendation first, then network detection in parallel with policy holder type
-        product_result = await _process_file_for_network_recommendation(upload_file, db)
+        product_result = await _process_file_for_network_recommendation(upload_file, db, extracted_text=extracted_text_for_reuse)
         product_name = product_result.recommended_network.lower()
         
         allowed_networks = _get_allowed_networks_for_product(product_name)
@@ -5307,7 +5341,7 @@ async def analyze_tob(
             
             # Get product result for company_name and other fields (still detect from TOB for reference)
             await upload_file.seek(0)
-            product_result = await _process_file_for_network_recommendation(upload_file, db)
+            product_result = await _process_file_for_network_recommendation(upload_file, db, extracted_text=extracted_text_for_reuse)
             
             # Use company_name as fallback for insurer matching if insurer not found
             # Skip if company_name is "Individual" (this is a policy type, not an insurer name)
@@ -5431,15 +5465,8 @@ async def analyze_tob(
             )
         else:
             # Existing flow for total_members > 1 or not provided
-            # Step 1: Detect product from TOB (using logo/company detection)
-            product_result = await _process_file_for_network_recommendation(upload_file, db)
-            product_name = product_result.recommended_network.lower()  # This is actually the product name
-            
-            # Step 2: Based on detected product, detect claim handler and local network
-            # Get allowed networks for this product
-            allowed_networks = _get_allowed_networks_for_product(product_name)
-            
-            # Extract text once and reuse it for both network detection and policy holder type detection
+            # Extract text once and reuse it for both product detection, network detection
+            # and policy holder type detection (important for image-based PDFs)
             await upload_file.seek(0)
             extracted_text_for_reuse = None
             try:
@@ -5449,12 +5476,20 @@ async def analyze_tob(
                     temp_file.write(content)
                     temp_file.flush()
                     temp_file_path = temp_file.name
-                
+
                 extracted_text_for_reuse = _extract_text_from_first_two_pages(temp_file_path, max_pages_for_image_pdf=3)
                 print(f"DEBUG: Extracted text once for reuse ({len(extracted_text_for_reuse)} chars) - will pass to network detection and policy holder type")
                 os.unlink(temp_file_path)
             except Exception as e:
                 print(f"DEBUG: Could not pre-extract text for reuse: {e}. Functions will extract independently.")
+
+            # Step 1: Detect product from TOB (using logo/company detection)
+            product_result = await _process_file_for_network_recommendation(upload_file, db, extracted_text=extracted_text_for_reuse)
+            product_name = product_result.recommended_network.lower()  # This is actually the product name
+
+            # Step 2: Based on detected product, detect claim handler and local network
+            # Get allowed networks for this product
+            allowed_networks = _get_allowed_networks_for_product(product_name)
 
             # Keep payload category for response; resolve for internal processing (form-data multi-member path)
             payload_category = (str(category).strip() if category is not None and str(category).strip() else "") or ""
