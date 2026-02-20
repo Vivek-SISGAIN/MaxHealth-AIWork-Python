@@ -70,6 +70,7 @@ class Settings(BaseSettings):
     AWS_SECRET_ACCESS_KEY: Optional[str] = None
     AWS_SECRETS_MANAGER_ARN: Optional[str] = None  # ARN for Secrets Manager (e.g., arn:aws:secretsmanager:ap-southeast-1:656008070236:secret:my/textract-creds-vrBweG)
     AWS_TEXTRACT_USE_QUERIES: bool = True  # Use Textract Queries feature for better extraction
+    AWS_S3_BUCKET: Optional[str] = None  # Optional S3 bucket name for Textract async jobs
 
     # External Plan API (Target group service)
     # EXTERNAL_PLAN_API_URL: str = "https://broker-uat.maxhealth.ae/api/plan/get-for-recommendation"

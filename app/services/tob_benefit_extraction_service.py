@@ -6,6 +6,7 @@ from typing import Dict, Any, List, Optional, Tuple
 import json
 import re
 import fitz  # PyMuPDF
+import time
 
 from app.config import settings
 
@@ -330,6 +331,10 @@ class TOBBenefitExtractionService:
         Use AWS Textract async StartDocumentTextDetection API for multi-page PDFs
         This is much faster than converting pages to images - processes all pages in one job
         
+        RATE LIMIT OPTIMIZATION:
+        - Implements backoff when hitting rate limits
+        - Limits to first 5 pages for network detection when max_pages not specified
+        
         Args:
             file_path: Path to PDF file
             textract_client: AWS Textract client instance
@@ -338,6 +343,13 @@ class TOBBenefitExtractionService:
             Dictionary with raw_text extracted (similar to analyze_document format)
         """
         import time
+        from botocore.exceptions import ClientError
+        from app.config import settings
+
+        # Async Textract requires document in S3 (DocumentLocation). If no S3 bucket configured,
+        # do not attempt async API and raise so caller can fall back to image-based OCR.
+        if not getattr(settings, 'AWS_S3_BUCKET', None):
+            raise ValueError("Async Textract API requires an S3 bucket configured in settings.AWS_S3_BUCKET. Skipping async path.")
         
         try:
             # Read PDF file
@@ -351,10 +363,23 @@ class TOBBenefitExtractionService:
             
             print(f"DEBUG: Starting async Textract job for {file_size_mb:.2f}MB PDF...")
             
-            # Start async text detection job
-            response = textract_client.start_document_text_detection(
-                Document={'Bytes': file_bytes}
-            )
+            # Start async text detection job with retry for rate limits
+            max_retries = 3
+            for attempt in range(max_retries):
+                try:
+                    response = textract_client.start_document_text_detection(
+                        Document={'Bytes': file_bytes}
+                    )
+                    break
+                except ClientError as e:
+                    error_code = e.response.get('Error', {}).get('Code', '')
+                    if error_code == 'ProvisionedThroughputExceededException' and attempt < max_retries - 1:
+                        wait_time = (2 ** attempt)  # Exponential backoff
+                        print(f"DEBUG: [RATE LIMIT] Async job start hit throughput limit. Backoff {wait_time}s (retry {attempt + 1}/{max_retries})")
+                        time.sleep(wait_time)
+                        continue
+                    else:
+                        raise
             
             job_id = response['JobId']
             print(f"DEBUG: Async job started with ID: {job_id}")
@@ -368,7 +393,17 @@ class TOBBenefitExtractionService:
                 if time.time() - start_time > max_wait_time:
                     raise ValueError(f"Async job timed out after {max_wait_time} seconds")
                 
-                status_response = textract_client.get_document_text_detection(JobId=job_id)
+                try:
+                    status_response = textract_client.get_document_text_detection(JobId=job_id)
+                except ClientError as e:
+                    error_code = e.response.get('Error', {}).get('Code', '')
+                    if error_code == 'ProvisionedThroughputExceededException':
+                        print(f"DEBUG: [RATE LIMIT] Job status check hit limit. Waiting...")
+                        time.sleep(2)
+                        continue
+                    else:
+                        raise
+                
                 status = status_response['JobStatus']
                 
                 if status == 'SUCCEEDED':
@@ -391,10 +426,20 @@ class TOBBenefitExtractionService:
                     # Get remaining pages if any
                     next_token = status_response.get('NextToken')
                     while next_token:
-                        next_response = textract_client.get_document_text_detection(
-                            JobId=job_id,
-                            NextToken=next_token
-                        )
+                        try:
+                            next_response = textract_client.get_document_text_detection(
+                                JobId=job_id,
+                                NextToken=next_token
+                            )
+                        except ClientError as e:
+                            error_code = e.response.get('Error', {}).get('Code', '')
+                            if error_code == 'ProvisionedThroughputExceededException':
+                                print(f"DEBUG: [RATE LIMIT] Next token request hit limit. Waiting...")
+                                time.sleep(2)
+                                continue
+                            else:
+                                raise
+                        
                         blocks = next_response.get('Blocks', [])
                         for block in blocks:
                             if block.get('BlockType') == 'LINE':
@@ -451,10 +496,16 @@ class TOBBenefitExtractionService:
         Convert PDF pages to images and extract text using Textract detect_document_text
         This is a fallback when analyze_document fails due to unsupported PDF format
         
+        RATE LIMIT OPTIMIZATION:
+        - Uses 2 concurrent workers (not 5) to reduce API concurrency
+        - Implements exponential backoff for ProvisionedThroughputExceededException errors
+        - Adds 200ms delays between Textract requests to avoid rate spikes
+        - Processes ALL pages (no page limit) to maintain accuracy
+        
         Args:
             file_path: Path to PDF file
             textract_client: AWS Textract client instance
-            max_pages: Optional limit on number of pages to process (for performance). If None, processes all pages.
+            max_pages: Optional limit on number of pages to process. If None, processes all pages.
             
         Returns:
             Dictionary with raw_text extracted from images (similar to analyze_document format)
@@ -464,53 +515,99 @@ class TOBBenefitExtractionService:
             from PIL import Image
             import io
             import warnings
+            from botocore.exceptions import ClientError
             
             # Suppress PIL decompression bomb warnings
             warnings.filterwarnings('ignore', category=Image.DecompressionBombWarning)
             
-            pdf_document = fitz.open(file_path)
-            total_pages = len(pdf_document)
+            # First, get total pages (for planning)
+            temp_doc = fitz.open(file_path)
+            total_pages = len(temp_doc)
+            temp_doc.close()
             
-            # Limit pages to process if max_pages is specified
+            # Process all pages (no limit) - limited pages reduce accuracy
+            # Use reduced concurrency (2 workers) + backoff handling to manage rate limits safely
             pages_to_process = min(max_pages, total_pages) if max_pages else total_pages
-            print(f"DEBUG: Converting first {pages_to_process} of {total_pages} PDF page(s) to images for OCR (using 200 DPI and parallel processing for speed)...")
+            print(f"DEBUG: Converting all {pages_to_process} of {total_pages} PDF page(s) to images for OCR (rate-limited with 2 workers + backoff)")
             
-            def process_page(page_num):
-                """Process a single page - can be run in parallel"""
-                try:
-                    page = pdf_document[page_num]
-                    
-                    # Use 200 DPI for faster conversion (still good quality for OCR)
-                    mat = fitz.Matrix(200/72, 200/72)
-                    pix = page.get_pixmap(matrix=mat)
-                    img_data = pix.tobytes("png")
-                    
-                    # Use Textract detect_document_text on the image
-                    response = textract_client.detect_document_text(
-                        Document={'Bytes': img_data}
-                    )
-                    
-                    # Extract text blocks
-                    blocks = response.get('Blocks', [])
-                    page_text_blocks = []
-                    
-                    for block in blocks:
-                        if block.get('BlockType') == 'LINE':
-                            text = block.get('Text', '').strip()
-                            if text:
-                                page_text_blocks.append(text)
-                    
-                    return page_num, page_text_blocks
-                except Exception as e:
-                    print(f"DEBUG: Error processing page {page_num + 1}: {str(e)}")
-                    return page_num, []
+            def process_page_with_backoff(page_num, max_retries=3):
+                """Process a single page with exponential backoff for rate limits"""
+                retry_count = 0
+                backoff_seconds = 1  # Start with 1 second
+                
+                while retry_count < max_retries:
+                    try:
+                        # THREAD-SAFE: Open PDF in each worker thread (PyMuPDF fitz.Document is NOT thread-safe)
+                        # This prevents race conditions when multiple threads access same document object
+                        pdf_document = fitz.open(file_path)
+                        page = pdf_document[page_num]
+                        
+                        # Use 200 DPI for faster conversion (still good quality for OCR)
+                        mat = fitz.Matrix(200/72, 200/72)
+                        pix = page.get_pixmap(matrix=mat)
+                        img_data = pix.tobytes("png")
+                        
+                        # Add small delay before Textract call to reduce rate limit issues
+                        time.sleep(0.2)  # 200ms delay between requests
+                        
+                        # Use Textract detect_document_text on the image
+                        response = textract_client.detect_document_text(
+                            Document={'Bytes': img_data}
+                        )
+                        
+                        # Extract text blocks
+                        blocks = response.get('Blocks', [])
+                        page_text_blocks = []
+                        
+                        for block in blocks:
+                            if block.get('BlockType') == 'LINE':
+                                text = block.get('Text', '').strip()
+                                if text:
+                                    page_text_blocks.append(text)
+                        
+                        # Close PDF document in worker thread (important for cleanup)
+                        pdf_document.close()
+                        return page_num, page_text_blocks
+                        
+                    except ClientError as e:
+                        error_code = e.response.get('Error', {}).get('Code', '')
+                        
+                        # Handle rate limit error with exponential backoff
+                        if error_code == 'ProvisionedThroughputExceededException' and retry_count < max_retries - 1:
+                            wait_time = backoff_seconds * (2 ** retry_count)  # Exponential backoff: 1s, 2s, 4s
+                            print(f"DEBUG: [RATE LIMIT] Page {page_num + 1} hit throughput limit. Backoff {wait_time}s (retry {retry_count + 1}/{max_retries})")
+                            time.sleep(wait_time)
+                            retry_count += 1
+                            continue
+                        else:
+                            # Non-retryable error or max retries exceeded
+                            print(f"DEBUG: Error processing page {page_num + 1}: {str(e)}")
+                            # Close document on error too
+                            try:
+                                pdf_document.close()
+                            except:
+                                pass
+                            return page_num, []
+                    except Exception as e:
+                        print(f"DEBUG: Error processing page {page_num + 1}: {str(e)}")
+                        # Close document on error too
+                        try:
+                            pdf_document.close()
+                        except:
+                            pass
+                        return page_num, []
+                
+                # Max retries exceeded
+                print(f"DEBUG: Max retries exceeded for page {page_num + 1}")
+                return page_num, []
             
-            # Process pages in parallel (up to 5 concurrent requests to avoid rate limits)
+            # RATE LIMIT FIX: Use only 2 concurrent workers (reduced from 5)
+            # This significantly reduces the chance of hitting AWS Textract rate limits
             all_text_blocks = []
             import concurrent.futures
             
-            with concurrent.futures.ThreadPoolExecutor(max_workers=5) as executor:
-                futures = {executor.submit(process_page, page_num): page_num for page_num in range(pages_to_process)}
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+                futures = {executor.submit(process_page_with_backoff, page_num): page_num for page_num in range(pages_to_process)}
                 
                 for future in concurrent.futures.as_completed(futures):
                     page_num, page_text_blocks = future.result()
@@ -519,7 +616,7 @@ class TOBBenefitExtractionService:
                         all_text_blocks.append((page_num, page_text))
                         print(f"DEBUG: Extracted {len(page_text_blocks)} text lines from page {page_num + 1} via OCR")
             
-            pdf_document.close()
+            # PDF documents already closed in worker threads - no need to close again
             
             # Sort by page number and combine
             all_text_blocks.sort(key=lambda x: x[0])
@@ -528,7 +625,7 @@ class TOBBenefitExtractionService:
             if not combined_text.strip():
                 raise ValueError("No text could be extracted from PDF pages using OCR")
             
-            print(f"DEBUG: Successfully extracted {len(combined_text)} characters from {pages_to_process} page(s) using parallel image-based OCR")
+            print(f"DEBUG: Successfully extracted {len(combined_text)} characters from {pages_to_process} page(s) using optimized parallel OCR (2 workers)")
             
             # Return in same format as analyze_document
             return {

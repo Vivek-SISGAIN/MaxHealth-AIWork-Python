@@ -25,6 +25,7 @@ import io
 import httpx
 import re
 import asyncio
+import time
 
 router = APIRouter()
 
@@ -939,18 +940,18 @@ def _extract_text_from_first_two_pages(file_path: str, max_pages_for_image_pdf: 
         if not textract_parser.client:
             raise ValueError("AWS Textract client not initialized. Check AWS credentials in environment variables.")
         
-        print(f"DEBUG: Using AWS Textract to extract text from image-based or encrypted PDF (extracting ALL pages for network detection)...")
+        print(f"DEBUG: Using AWS Textract to extract text from image-based or encrypted PDF (all pages, rate-limited with backoff)...")
         
-        # For image-based PDFs, extract ALL pages (not limited to 3) because network info can be on any page
-        # This matches the behavior of extract_text_from_pdf()
+        # For image-based PDFs, extract all pages for complete accuracy
+        # Rate limiting is handled through: 2-worker concurrency + exponential backoff + request delays
         from app.services.tob_benefit_extraction_service import TOBBenefitExtractionService
         extraction_service = TOBBenefitExtractionService()
         
         textract_result = None
         try:
-            # Use image-based extraction WITHOUT page limit (extract all pages for network detection)
+            # Use image-based extraction (all pages, with rate limit protections)
             textract_result = extraction_service._extract_text_from_pdf_as_images(file_path, textract_parser.client, max_pages=None)
-            print(f"DEBUG: Successfully extracted text from all pages using image-based OCR")
+            print(f"DEBUG: Successfully extracted text from all pages using rate-limited OCR")
         except Exception as image_error:
             print(f"DEBUG: Image-based extraction failed: {str(image_error)}. Trying analyze_document as fallback...")
             try:
@@ -963,14 +964,20 @@ def _extract_text_from_first_two_pages(file_path: str, max_pages_for_image_pdf: 
                 
                 # If analyze_document fails, try async API for multi-page PDFs
                 if "UnsupportedDocumentException" in error_str or "unsupported document format" in error_str.lower():
-                    print(f"DEBUG: PDF format not supported by analyze_document. Trying async StartDocumentTextDetection API...")
-                    try:
-                        # Fallback to async API (processes all pages for network detection)
-                        textract_result = extraction_service._extract_text_using_async_api(file_path, textract_parser.client)
-                        print(f"DEBUG: Successfully used async API for faster extraction")
-                    except Exception as async_error2:
-                        print(f"DEBUG: Async API also failed: {str(async_error2)}")
-                        raise
+                    from app.config import settings
+                    # If S3 is configured, try async API; otherwise skip async and fall back to image-based OCR
+                    if getattr(settings, 'AWS_S3_BUCKET', None):
+                        print(f"DEBUG: PDF format not supported by analyze_document. Trying async StartDocumentTextDetection API...")
+                        try:
+                            # Fallback to async API (processes all pages for network detection)
+                            textract_result = extraction_service._extract_text_using_async_api(file_path, textract_parser.client)
+                            print(f"DEBUG: Successfully used async API for faster extraction")
+                        except Exception as async_error2:
+                            print(f"DEBUG: Async API also failed: {str(async_error2)}")
+                            raise
+                    else:
+                        print("DEBUG: S3 bucket not configured; skipping async Textract path and falling back to page-by-page OCR.")
+                        # Fall through so the outer logic will attempt image-based OCR path or raise accordingly
                 else:
                     # Re-raise other errors
                     raise
@@ -984,7 +991,7 @@ def _extract_text_from_first_two_pages(file_path: str, max_pages_for_image_pdf: 
         if not extracted_text or not extracted_text.strip():
             raise ValueError("AWS Textract extracted no text from PDF. The PDF may be corrupted or unreadable.")
         
-        print(f"DEBUG: Successfully extracted {len(extracted_text)} characters from image-based or encrypted PDF using AWS Textract OCR (all pages)")
+        print(f"DEBUG: Successfully extracted {len(extracted_text)} characters from image-based or encrypted PDF using rate-limited OCR (all pages)")
         return extracted_text
         
     except Exception as e:
@@ -3151,27 +3158,42 @@ async def _process_file_for_network_detection(
                             img_bytes.seek(0)
                             image_bytes = img_bytes.read()
                             
-                            # Use AWS Textract to extract text from image
-                            response = textract_parser.client.detect_document_text(
-                                Document={'Bytes': image_bytes}
-                            )
+                            # Use AWS Textract to extract text from image (with backoff for rate limits)
+                            from botocore.exceptions import ClientError
+                            response = None
+                            for attempt in range(2):  # Retry once on rate limit
+                                try:
+                                    time.sleep(0.3)  # Delay before calling Textract
+                                    response = textract_parser.client.detect_document_text(
+                                        Document={'Bytes': image_bytes}
+                                    )
+                                    break
+                                except ClientError as e:
+                                    error_code = e.response.get('Error', {}).get('Code', '')
+                                    if error_code == 'ProvisionedThroughputExceededException' and attempt < 1:
+                                        print(f"DEBUG: [RATE LIMIT] Logo OCR hit throughput limit. Backoff 2s...")
+                                        time.sleep(2)
+                                        continue
+                                    else:
+                                        raise
                             
-                            # Extract text from response
-                            logo_text_blocks = []
-                            for block in response.get('Blocks', []):
-                                if block.get('BlockType') == 'LINE':
-                                    text = block.get('Text', '').strip()
-                                    if text:
-                                        logo_text_blocks.append(text)
-                            
-                            logo_text = ' '.join(logo_text_blocks)
-                            if logo_text:
-                                print(f"DEBUG: Extracted text from logo image {img_idx + 1}: {logo_text[:100]}")
+                            if response:
+                                # Extract text from response
+                                logo_text_blocks = []
+                                for block in response.get('Blocks', []):
+                                    if block.get('BlockType') == 'LINE':
+                                        text = block.get('Text', '').strip()
+                                        if text:
+                                            logo_text_blocks.append(text)
                                 
-                                # Extract just company name keywords from logo text (remove policy numbers, dates, etc.)
-                                # Limit logo text to first 200 chars to avoid SQL errors with very long strings
-                                logo_text_limited = logo_text[:200] if len(logo_text) > 200 else logo_text
-                                
+                                logo_text = ' '.join(logo_text_blocks)
+                                if logo_text:
+                                    print(f"DEBUG: Extracted text from logo image {img_idx + 1}: {logo_text[:100]}")
+                                    
+                                    # Extract just company name keywords from logo text (remove policy numbers, dates, etc.)
+                                    # Limit logo text to first 200 chars to avoid SQL errors with very long strings
+                                    logo_text_limited = logo_text[:200] if len(logo_text) > 200 else logo_text
+                                    
                                 # Extract company name keywords - look for common insurer name patterns
                                 logo_text_lower = logo_text_limited.lower()
                                 company_name_parts = []
