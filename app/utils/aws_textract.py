@@ -168,193 +168,67 @@ class TextractParser:
         if len(file_bytes) < 3:  # Minimum file size check
             raise ValueError("File is too small to be a valid document.")
         
+        # Try standard analysis first (without QUERIES) to avoid potential issues
+        # QUERIES feature might have stricter format requirements
+        print(f"DEBUG: Attempting AWS Textract analyze_document (standard mode)...")
+        response = None
         try:
-            # Try standard analysis first (without QUERIES) to avoid potential issues
-            # QUERIES feature might have stricter format requirements
-            try:
-                print(f"DEBUG: Attempting AWS Textract analysis (standard mode)...")
-                response = self.client.analyze_document(
-                    Document={'Bytes': file_bytes},
-                    FeatureTypes=['TABLES', 'FORMS']
-                )
-                print(f"DEBUG: AWS Textract analysis successful (standard mode)")
-            except Exception as standard_error:
-                error_str = str(standard_error)
-                print(f"DEBUG: Standard analysis failed: {error_str}")
-                
-                # For PDFs try to fix/re-save the document before any heavy fallbacks
-                if file_ext == '.pdf':
-                    try:
-                        fixed_pdf_path = self._fix_pdf_format(file_path)
-                        if fixed_pdf_path:
-                            print(f"DEBUG: Retrying AWS Textract with fixed PDF: {fixed_pdf_path}")
-                            with open(fixed_pdf_path, 'rb') as fixed_doc:
-                                fixed_bytes = fixed_doc.read()
-                            try:
-                                response = self.client.analyze_document(
-                                    Document={'Bytes': fixed_bytes},
-                                    FeatureTypes=['TABLES', 'FORMS']
-                                )
-                                print("DEBUG: AWS Textract analysis successful after PDF fix")
-                                extracted_data = self._parse_textract_response(response)
-                                return {
-                                    "status": "success",
-                                    "extraction_method": "aws_textract_fixed_pdf",
-                                    "raw_text": extracted_data.get("text", ""),
-                                    "tables": extracted_data.get("tables", []),
-                                    "forms": extracted_data.get("forms", []),
-                                    "queries": extracted_data.get("queries", []),
-                                    "blocks": extracted_data.get("blocks", []),
-                                    "metadata": {
-                                        "file_path": file_path,
-                                        "file_type": file_ext,
-                                        "pdf_fixed": True
-                                    }
-                                }
-                            except Exception as fixed_error:
-                                print(f"DEBUG: Textract still failed after PDF fix: {fixed_error}")
-                    except Exception as fix_error:
-                        print(f"DEBUG: PDF fix step failed: {fix_error}")
-                
-                # If it's an unsupported format error for PDF, reject it (no fallbacks)
-                if file_ext == '.pdf' and ("UnsupportedDocumentException" in error_str or "unsupported document format" in error_str.lower()):
-                    error_detail = f"PDF file is not compatible with AWS Textract. "
-                    error_detail += f"AWS Error: {error_str}. "
-                    error_detail += f"The PDF may be in an unsupported format, corrupted, or have structural issues. "
-                    error_detail += f"Please ensure the PDF is a valid, unencrypted PDF file. "
-                    error_detail += f"Try re-saving the PDF as a standard PDF using Adobe Acrobat or Microsoft Print to PDF."
-                    raise ValueError(error_detail)
-                
-                # If it's an unsupported format error for other formats, don't try QUERIES
-                if "UnsupportedDocumentException" in error_str or "unsupported document format" in error_str.lower():
-                    raise standard_error
-                
-                # If standard fails for other reasons and QUERIES is enabled, try with QUERIES
-                if settings.AWS_TEXTRACT_USE_QUERIES:
-                    try:
-                        print(f"DEBUG: Attempting AWS Textract analysis with QUERIES feature...")
-                        response = self.client.analyze_document(
-                            Document={'Bytes': file_bytes},
-                            FeatureTypes=['TABLES', 'FORMS', 'QUERIES'],
-                            QueriesConfig={
-                                'Queries': [
-                                    {
-                                        'Text': 'What is the annual limit?',
-                                        'Alias': 'ANNUAL_LIMIT'
-                                    },
-                                    {
-                                        'Text': 'What is the co-pay percentage?',
-                                        'Alias': 'COPAY'
-                                    },
-                                    {
-                                        'Text': 'What is the deductible amount?',
-                                        'Alias': 'DEDUCTIBLE'
-                                    },
-                                    {
-                                        'Text': 'What is the area of coverage?',
-                                        'Alias': 'COVERAGE_AREA'
-                                    },
-                                    {
-                                        'Text': 'What are the dental benefits?',
-                                        'Alias': 'DENTAL'
-                                    },
-                                    {
-                                        'Text': 'What are the maternity benefits?',
-                                        'Alias': 'MATERNITY'
-                                    },
-                                    {
-                                        'Text': 'What are the network details?',
-                                        'Alias': 'NETWORK'
-                                    }
-                                ]
-                            }
-                        )
-                        print(f"DEBUG: AWS Textract analysis successful (with QUERIES)")
-                    except Exception as query_error:
-                        # If QUERIES also fails, raise the original standard error
-                        print(f"DEBUG: QUERIES analysis also failed: {str(query_error)}")
-                        raise standard_error
-                else:
-                    raise standard_error
+            response = self.client.analyze_document(
+                Document={'Bytes': file_bytes},
+                FeatureTypes=['TABLES', 'FORMS']
+            )
+            print(f"DEBUG: AWS Textract analyze_document successful (standard mode)")
+        except Exception as standard_error:
+            error_str = str(standard_error)
             
-            # Extract text and structure
-            extracted_data = self._parse_textract_response(response)
+            # If it's an unsupported format error, fail fast - service layer will handle fallback to S3 async or OCR
+            is_unsupported_format = ("UnsupportedDocumentException" in error_str or "unsupported document format" in error_str.lower())
+            if is_unsupported_format:
+                print(f"DEBUG: AWS Textract analyze_document failed - unsupported format")
+                raise standard_error
             
-            return {
-                "status": "success",
-                "extraction_method": "aws_textract",
-                "raw_text": extracted_data.get("text", ""),
-                "tables": extracted_data.get("tables", []),
-                "forms": extracted_data.get("forms", []),
-                "queries": extracted_data.get("queries", []),
-                "blocks": extracted_data.get("blocks", []),
-                "metadata": {
-                    "file_path": file_path,
-                    "file_type": file_ext
-                }
-            }
-            
-        except Exception as e:
-            error_str = str(e)
-            error_type = type(e).__name__
-            
-            # Log the full error for debugging
-            print(f"DEBUG: AWS Textract Error Type: {error_type}")
-            print(f"DEBUG: AWS Textract Error Message: {error_str}")
-            print(f"DEBUG: File extension: {file_ext}")
-            print(f"DEBUG: File size: {len(file_bytes)} bytes ({len(file_bytes)/(1024*1024):.2f} MB)")
-            
-            # Try to extract AWS error details from boto3 error response
-            aws_error_code = None
-            aws_error_message = None
-            if hasattr(e, 'response'):
+            # For other errors, try QUERIES feature if enabled
+            if settings.AWS_TEXTRACT_USE_QUERIES:
+                print(f"DEBUG: Attempting AWS Textract analyze_document with QUERIES feature...")
                 try:
-                    error_response = e.response.get('Error', {})
-                    aws_error_code = error_response.get('Code', 'Unknown')
-                    aws_error_message = error_response.get('Message', str(e))
-                except:
-                    pass
-            
-            if aws_error_code:
-                print(f"DEBUG: AWS Error Code: {aws_error_code}")
-            if aws_error_message:
-                print(f"DEBUG: AWS Error Message: {aws_error_message}")
-            
-            # Check for specific AWS errors and provide helpful messages
-            if "UnsupportedDocumentException" in error_str or "unsupported document format" in error_str.lower() or (aws_error_code and "UnsupportedDocumentException" in aws_error_code):
-                # Build detailed error message
-                error_detail = f"Unsupported document format. AWS Textract only supports: PDF, PNG, JPEG, TIFF. "
-                error_detail += f"Your file extension is: {file_ext}. "
-                error_detail += f"File size: {len(file_bytes)/(1024*1024):.2f} MB. "
-                if aws_error_code:
-                    error_detail += f"AWS Error Code: {aws_error_code}. "
-                if aws_error_message:
-                    error_detail += f"AWS Message: {aws_error_message}. "
-                error_detail += (
-                    f"Please ensure the file is a valid {file_ext.upper()} file. "
-                    f"Common issues: password-protected PDFs, corrupted files, PDFs with embedded files, "
-                    f"or PDFs in unsupported variants (like PDF/A-3). "
-                    f"Try re-saving the PDF as a standard PDF 1.4 or later using Adobe Acrobat or Microsoft Print to PDF."
-                )
-                
-                raise ValueError(error_detail)
-            elif "InvalidParameterException" in error_str:
-                raise ValueError(
-                    f"Invalid file parameter: {error_str}. "
-                    f"Please check that the file is not corrupted and is in a supported format."
-                )
-            elif "InvalidS3ObjectException" in error_str:
-                raise ValueError(
-                    f"Invalid file object: {error_str}. "
-                    f"The file may be corrupted or in an unsupported format."
-                )
-            elif "ThrottlingException" in error_str or "ServiceQuotaExceededException" in error_str:
-                raise ValueError(
-                    f"AWS Textract service limit exceeded: {error_str}. "
-                    f"Please try again in a few moments."
-                )
+                    response = self.client.analyze_document(
+                        Document={'Bytes': file_bytes},
+                        FeatureTypes=['TABLES', 'FORMS', 'QUERIES'],
+                        QueriesConfig={
+                            'Queries': [
+                                {'Text': 'What is the annual limit?', 'Alias': 'ANNUAL_LIMIT'},
+                                {'Text': 'What is the co-pay percentage?', 'Alias': 'COPAY'},
+                                {'Text': 'What is the deductible amount?', 'Alias': 'DEDUCTIBLE'},
+                                {'Text': 'What is the area of coverage?', 'Alias': 'COVERAGE_AREA'},
+                                {'Text': 'What are the dental benefits?', 'Alias': 'DENTAL'},
+                                {'Text': 'What are the maternity benefits?', 'Alias': 'MATERNITY'},
+                                {'Text': 'What are the network details?', 'Alias': 'NETWORK'}
+                            ]
+                        }
+                    )
+                    print(f"DEBUG: AWS Textract analyze_document successful (with QUERIES)")
+                except Exception as query_error:
+                    print(f"DEBUG: AWS Textract analyze_document failed (both standard and QUERIES)")
+                    raise standard_error
             else:
-                raise Exception(f"Textract analysis failed: {error_str} (Type: {error_type})")
+                raise standard_error
+        
+        # Extract text and structure from successful response
+        extracted_data = self._parse_textract_response(response)
+        
+        return {
+            "status": "success",
+            "extraction_method": "aws_textract",
+            "raw_text": extracted_data.get("text", ""),
+            "tables": extracted_data.get("tables", []),
+            "forms": extracted_data.get("forms", []),
+            "queries": extracted_data.get("queries", []),
+            "blocks": extracted_data.get("blocks", []),
+            "metadata": {
+                "file_path": file_path,
+                "file_type": file_ext
+            }
+        }
     
     def _extract_with_llm(self, file_path: str) -> Dict[str, Any]:
         """

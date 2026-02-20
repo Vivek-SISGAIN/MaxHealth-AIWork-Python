@@ -254,16 +254,23 @@ class TOBBenefitExtractionService:
                 error_str = str(analyze_error)
                 print(f"DEBUG: AWS Textract analyze_document failed: {error_str}")
                 
-                # If analyze_document fails (unsupported format), try async API for multi-page PDFs
+                # If analyze_document fails (unsupported format), try async API first (faster if S3 available)
                 if "UnsupportedDocumentException" in error_str or "unsupported document format" in error_str.lower():
-                    print(f"DEBUG: PDF format not supported by analyze_document. Trying async StartDocumentTextDetection API for faster multi-page processing...")
-                    try:
-                        # Try async API first (much faster for multi-page PDFs - processes all pages in one job)
-                        textract_result = self._extract_text_using_async_api(file_path, textract_parser.client)
-                        print(f"DEBUG: Successfully used async API for faster extraction")
-                    except Exception as async_error:
-                        print(f"DEBUG: Async API failed: {str(async_error)}. Falling back to page-by-page image conversion...")
-                        # Fallback to image-based extraction (slower but more reliable)
+                    from app.config import settings
+                    
+                    # Try async API first if S3 is configured (much faster for multi-page PDFs)
+                    if getattr(settings, 'S3_BUCKET_NAME', None):
+                        print(f"DEBUG: PDF format not supported by analyze_document. Trying async Textract via S3 for faster multi-page processing...")
+                        try:
+                            textract_result = self._extract_text_using_async_api(file_path, textract_parser.client)
+                            print(f"DEBUG: Successfully used async S3 API")
+                        except Exception as async_error:
+                            print(f"DEBUG: Async S3 API failed: {str(async_error)}. Falling back to page-by-page image conversion...")
+                            # Fallback to image-based extraction (slower but always works)
+                            textract_result = self._extract_text_from_pdf_as_images(file_path, textract_parser.client)
+                    else:
+                        # No S3 configured, go straight to page-by-page OCR
+                        print(f"DEBUG: PDF format not supported by analyze_document and S3 not configured. Using page-by-page image conversion...")
                         textract_result = self._extract_text_from_pdf_as_images(file_path, textract_parser.client)
                 else:
                     # Re-raise other errors
@@ -328,168 +335,34 @@ class TOBBenefitExtractionService:
     
     def _extract_text_using_async_api(self, file_path: str, textract_client) -> Dict[str, Any]:
         """
-        Use AWS Textract async StartDocumentTextDetection API for multi-page PDFs
+        Use AWS Textract async StartDocumentTextDetection API with S3 for multi-page PDFs
         This is much faster than converting pages to images - processes all pages in one job
-        
-        RATE LIMIT OPTIMIZATION:
-        - Implements backoff when hitting rate limits
-        - Limits to first 5 pages for network detection when max_pages not specified
         
         Args:
             file_path: Path to PDF file
-            textract_client: AWS Textract client instance
+            textract_client: AWS Textract client instance (not used; S3Handler uses separate creds)
             
         Returns:
             Dictionary with raw_text extracted (similar to analyze_document format)
         """
-        import time
-        from botocore.exceptions import ClientError
         from app.config import settings
-
-        # Async Textract requires document in S3 (DocumentLocation). If no S3 bucket configured,
-        # do not attempt async API and raise so caller can fall back to image-based OCR.
-        if not getattr(settings, 'AWS_S3_BUCKET', None):
-            raise ValueError("Async Textract API requires an S3 bucket configured in settings.AWS_S3_BUCKET. Skipping async path.")
+        from app.utils.aws_s3_textract import S3TextractAsyncHandler
+        
+        # Async Textract requires S3 bucket. If not configured, raise error.
+        if not getattr(settings, 'S3_BUCKET_NAME', None):
+            raise ValueError("Async Textract API requires S3 bucket configured in settings.S3_BUCKET_NAME. Skipping async path.")
         
         try:
-            # Read PDF file
-            with open(file_path, 'rb') as document:
-                file_bytes = document.read()
+            # Initialize S3 + Async Textract handler (uses S3-specific credentials)
+            handler = S3TextractAsyncHandler()
             
-            # Check file size (async API supports up to 500MB)
-            file_size_mb = len(file_bytes) / (1024 * 1024)
-            if file_size_mb > 500:
-                raise ValueError(f"File size ({file_size_mb:.2f}MB) exceeds AWS Textract async limit of 500MB")
+            # Complete workflow: upload to S3, start async job, poll, cleanup
+            result = handler.extract_text_using_async_api(file_path)
             
-            print(f"DEBUG: Starting async Textract job for {file_size_mb:.2f}MB PDF...")
+            return result
             
-            # Start async text detection job with retry for rate limits
-            max_retries = 3
-            for attempt in range(max_retries):
-                try:
-                    response = textract_client.start_document_text_detection(
-                        Document={'Bytes': file_bytes}
-                    )
-                    break
-                except ClientError as e:
-                    error_code = e.response.get('Error', {}).get('Code', '')
-                    if error_code == 'ProvisionedThroughputExceededException' and attempt < max_retries - 1:
-                        wait_time = (2 ** attempt)  # Exponential backoff
-                        print(f"DEBUG: [RATE LIMIT] Async job start hit throughput limit. Backoff {wait_time}s (retry {attempt + 1}/{max_retries})")
-                        time.sleep(wait_time)
-                        continue
-                    else:
-                        raise
-            
-            job_id = response['JobId']
-            print(f"DEBUG: Async job started with ID: {job_id}")
-            
-            # Poll for job completion
-            max_wait_time = 300  # 5 minutes max
-            poll_interval = 2  # Check every 2 seconds
-            start_time = time.time()
-            
-            while True:
-                if time.time() - start_time > max_wait_time:
-                    raise ValueError(f"Async job timed out after {max_wait_time} seconds")
-                
-                try:
-                    status_response = textract_client.get_document_text_detection(JobId=job_id)
-                except ClientError as e:
-                    error_code = e.response.get('Error', {}).get('Code', '')
-                    if error_code == 'ProvisionedThroughputExceededException':
-                        print(f"DEBUG: [RATE LIMIT] Job status check hit limit. Waiting...")
-                        time.sleep(2)
-                        continue
-                    else:
-                        raise
-                
-                status = status_response['JobStatus']
-                
-                if status == 'SUCCEEDED':
-                    print(f"DEBUG: Async job completed successfully")
-                    
-                    # Extract text from all pages
-                    all_text_blocks = []
-                    pages_processed = set()
-                    
-                    # Get first page results
-                    blocks = status_response.get('Blocks', [])
-                    for block in blocks:
-                        if block.get('BlockType') == 'LINE':
-                            text = block.get('Text', '').strip()
-                            if text:
-                                page_num = block.get('Page', 1)
-                                pages_processed.add(page_num)
-                                all_text_blocks.append((page_num, text))
-                    
-                    # Get remaining pages if any
-                    next_token = status_response.get('NextToken')
-                    while next_token:
-                        try:
-                            next_response = textract_client.get_document_text_detection(
-                                JobId=job_id,
-                                NextToken=next_token
-                            )
-                        except ClientError as e:
-                            error_code = e.response.get('Error', {}).get('Code', '')
-                            if error_code == 'ProvisionedThroughputExceededException':
-                                print(f"DEBUG: [RATE LIMIT] Next token request hit limit. Waiting...")
-                                time.sleep(2)
-                                continue
-                            else:
-                                raise
-                        
-                        blocks = next_response.get('Blocks', [])
-                        for block in blocks:
-                            if block.get('BlockType') == 'LINE':
-                                text = block.get('Text', '').strip()
-                                if text:
-                                    page_num = block.get('Page', 1)
-                                    pages_processed.add(page_num)
-                                    all_text_blocks.append((page_num, text))
-                        next_token = next_response.get('NextToken')
-                    
-                    # Group by page and format
-                    pages_dict = {}
-                    for page_num, text in all_text_blocks:
-                        if page_num not in pages_dict:
-                            pages_dict[page_num] = []
-                        pages_dict[page_num].append(text)
-                    
-                    # Format text with page markers
-                    formatted_pages = []
-                    for page_num in sorted(pages_dict.keys()):
-                        page_text = f"--- Page {page_num} ---\n" + "\n".join(pages_dict[page_num])
-                        formatted_pages.append(page_text)
-                    
-                    combined_text = "\n\n".join(formatted_pages)
-                    
-                    if not combined_text.strip():
-                        raise ValueError("No text could be extracted from PDF using async API")
-                    
-                    print(f"DEBUG: Successfully extracted {len(combined_text)} characters from {len(pages_processed)} page(s) using async API")
-                    
-                    return {
-                        "raw_text": combined_text,
-                        "tables": [],  # detect_document_text doesn't extract tables
-                        "forms": [],   # detect_document_text doesn't extract forms
-                        "queries": [],
-                        "blocks": []
-                    }
-                    
-                elif status == 'FAILED':
-                    error_message = status_response.get('StatusMessage', 'Unknown error')
-                    raise ValueError(f"Async job failed: {error_message}")
-                    
-                elif status in ['IN_PROGRESS', 'SUBMITTED']:
-                    time.sleep(poll_interval)
-                    continue
-                else:
-                    raise ValueError(f"Unexpected job status: {status}")
-                    
         except Exception as e:
-            raise ValueError(f"Failed to extract text using async API: {str(e)}")
+            raise ValueError(f"Failed to extract text using async S3 Textract: {str(e)}")
     
     def _extract_text_from_pdf_as_images(self, file_path: str, textract_client, max_pages: Optional[int] = None) -> Dict[str, Any]:
         """
@@ -547,8 +420,8 @@ class TOBBenefitExtractionService:
                         pix = page.get_pixmap(matrix=mat)
                         img_data = pix.tobytes("png")
                         
-                        # Add small delay before Textract call to reduce rate limit issues
-                        time.sleep(0.2)  # 200ms delay between requests
+                        # NOTE: Minimal delay since page-by-page OCR is now fallback (async S3 Textract is primary path)
+                        time.sleep(0.05)  # 50ms delay between requests (minimal)
                         
                         # Use Textract detect_document_text on the image
                         response = textract_client.detect_document_text(
