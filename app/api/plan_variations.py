@@ -1392,7 +1392,25 @@ async def get_plan_variations_by_benefit_pointers(
         # If we found a currency value (non-AED), return it
         if currency_value is not None:
             return currency_value
-        
+
+        # For benefits that include both a session/visit count and a percentage (e.g.,
+        # "Covered 12 sessions PMPY subject to 0% coinsurance"), prefer the count.
+        # This is critical for Outpatient Physiotherapy comparisons where % is ancillary.
+        session_like_patterns = [
+            r'(\d+(?:\.\d+)?)\s*(?:sessions?|visits?|treatments?)\b',
+            r'\b(?:up to|maximum|max(?:imum)? of)?\s*(\d+(?:\.\d+)?)\s*(?:sessions?|visits?)\b',
+        ]
+        session_values: List[float] = []
+        for pattern in session_like_patterns:
+            for m in re.finditer(pattern, benefit_value, re.IGNORECASE):
+                try:
+                    session_values.append(float(m.group(1)))
+                except Exception:
+                    continue
+        if session_values:
+            # Session values are usually small positive integers; use the largest found.
+            return max(session_values)
+
         # For percentage-based benefits, extract percentage value
         # Check if this is a percentage-only benefit (no currency amounts found)
         if '%' in benefit_value and currency_value is None:
@@ -1581,6 +1599,22 @@ async def get_plan_variations_by_benefit_pointers(
                         amount_match = re.search(r'%\s+.*?(?:AED|USD|EUR|GBP)[:\s]+(\d+(?:\.\d+)?)', str(benefit_value), re.IGNORECASE)
                     if amount_match:
                         tob_numeric_value = float(amount_match.group(1))
+
+            # If benefit text is session/visit/treatment based and we extracted a positive
+            # count, do NOT treat incidental percentages (e.g., "0% coinsurance") as the
+            # primary comparison dimension.
+            benefit_value_text = str(benefit_value or "")
+            has_session_based_unit = bool(
+                re.search(r'\b(?:sessions?|visits?|treatments?)\b', benefit_value_text, re.IGNORECASE)
+            )
+            if has_session_based_unit and tob_numeric_value is not None and tob_numeric_value > 0:
+                if tob_percentage_value is not None:
+                    print(
+                        f"DEBUG: Session-based benefit detected. Ignoring percentage "
+                        f"{tob_percentage_value}% and using count {tob_numeric_value} "
+                        f"for comparison."
+                    )
+                tob_percentage_value = None
             
             # Detect currency in TOB benefit (for backward compatibility)
             tob_currency = _detect_currency(str(benefit_value))
