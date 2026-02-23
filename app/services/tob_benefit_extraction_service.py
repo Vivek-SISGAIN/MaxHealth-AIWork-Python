@@ -678,8 +678,9 @@ class TOBBenefitExtractionService:
         )
 
         # Safety fallback for category-based extraction:
-        # if requested/effective category produces mostly null values, retry once with
-        # the first alternative available category from the OCR text.
+        # if requested/effective category produces mostly null values, retry with
+        # alternative categories. Prefer OCR-detected categories; if detection is weak,
+        # try A/B/C alternatives to avoid null-heavy responses.
         if effective_category and not is_cigna_sc and not is_adnic:
             current_non_null = self._count_meaningful_benefits(llm_result)
             if current_non_null <= 3:
@@ -690,33 +691,53 @@ class TOBBenefitExtractionService:
                 )
                 current_index = self._category_to_index(effective_category)
                 alternative_indexes = [idx for idx in available_indexes if idx != current_index]
-                if alternative_indexes:
-                    alt_category = self._index_to_category(alternative_indexes[0])
-                    if alt_category:
+
+                fallback_candidates: List[str] = []
+                for idx in alternative_indexes:
+                    alt = self._index_to_category(idx)
+                    if alt:
+                        fallback_candidates.append(alt)
+
+                # If OCR category markers are weak/missing, still try A/B/C alternatives.
+                if not fallback_candidates:
+                    for alt in ["A", "B", "C"]:
+                        if alt != str(effective_category).strip().upper():
+                            fallback_candidates.append(alt)
+                    print(
+                        f"DEBUG: Sparse extraction for category '{effective_category}' "
+                        f"({current_non_null} non-null benefits) and no reliable OCR "
+                        f"category markers found. Trying heuristic fallbacks: {fallback_candidates}."
+                    )
+
+                for alt_category in fallback_candidates:
+                    print(
+                        f"DEBUG: Retrying sparse category extraction with fallback "
+                        f"category '{alt_category}'."
+                    )
+                    alt_result = self._extract_with_llm(
+                        text_sample,
+                        insurer=detected_insurer,
+                        is_cigna_sc=is_cigna_sc,
+                        is_adnic=is_adnic,
+                        category=alt_category,
+                        location=location,
+                        is_gig=is_gig_pdf,
+                        cigna_sc_plan=cigna_sc_plan,
+                        mapped_network=mapped_network
+                    )
+                    alt_non_null = self._count_meaningful_benefits(alt_result)
+                    if alt_non_null > current_non_null:
                         print(
-                            f"DEBUG: Sparse extraction for category '{effective_category}' "
-                            f"({current_non_null} non-null benefits). Retrying with "
-                            f"fallback category '{alt_category}'."
+                            f"DEBUG: Using fallback category '{alt_category}' result "
+                            f"({alt_non_null} non-null benefits) over category "
+                            f"'{effective_category}' ({current_non_null})."
                         )
-                        alt_result = self._extract_with_llm(
-                            text_sample,
-                            insurer=detected_insurer,
-                            is_cigna_sc=is_cigna_sc,
-                            is_adnic=is_adnic,
-                            category=alt_category,
-                            location=location,
-                            is_gig=is_gig_pdf,
-                            cigna_sc_plan=cigna_sc_plan,
-                            mapped_network=mapped_network
-                        )
-                        alt_non_null = self._count_meaningful_benefits(alt_result)
-                        if alt_non_null > current_non_null:
-                            print(
-                                f"DEBUG: Using fallback category '{alt_category}' result "
-                                f"({alt_non_null} non-null benefits) over category "
-                                f"'{effective_category}' ({current_non_null})."
-                            )
-                            llm_result = alt_result
+                        llm_result = alt_result
+                        current_non_null = alt_non_null
+
+                    # Good enough result - stop retry loop.
+                    if current_non_null >= 8:
+                        break
 
         # Apply CIGNA Flex-specific corrections if detected
         if is_cigna_flex:
@@ -739,6 +760,51 @@ class TOBBenefitExtractionService:
         # Co-Payment on Out Patient: correct "0%" when PDF has X-ray/MRI/CT-scan row with "Covered up to the AML"
         # (LLM often picks "Coinsurance on Other OP services... 0%" instead of the diagnostic imaging row)
         llm_result = self._correct_co_payment_out_patient_from_pdf(llm_result, pdf_text)
+
+        # Final safety pass: if output is still sparse for a category-specific request,
+        # retry A/B/C alternatives and keep the densest result.
+        if effective_category and not is_cigna_sc and not is_adnic:
+            final_non_null = self._count_meaningful_benefits(llm_result)
+            if final_non_null <= 3:
+                candidates = [c for c in ["A", "B", "C"] if c != str(effective_category).strip().upper()]
+                print(
+                    f"DEBUG: Final sparse result for category '{effective_category}' "
+                    f"({final_non_null} non-null). Running final fallback sweep: {candidates}."
+                )
+                best_result = llm_result
+                best_count = final_non_null
+                for alt_category in candidates:
+                    alt_result = self._extract_with_llm(
+                        text_sample,
+                        insurer=detected_insurer,
+                        is_cigna_sc=is_cigna_sc,
+                        is_adnic=is_adnic,
+                        category=alt_category,
+                        location=location,
+                        is_gig=is_gig_pdf,
+                        cigna_sc_plan=cigna_sc_plan,
+                        mapped_network=mapped_network
+                    )
+                    if is_cigna_flex:
+                        alt_result = self._apply_cigna_flex_corrections(alt_result)
+                    if is_cigna and cigna_network_co_insurance:
+                        alt_result = self._apply_cigna_network_co_insurance(alt_result, cigna_network_co_insurance)
+                    alt_result = self._correct_co_payment_out_patient_from_pdf(alt_result, pdf_text)
+
+                    alt_count = self._count_meaningful_benefits(alt_result)
+                    print(
+                        f"DEBUG: Final fallback category '{alt_category}' produced "
+                        f"{alt_count} non-null benefits."
+                    )
+                    if alt_count > best_count:
+                        best_result = alt_result
+                        best_count = alt_count
+                if best_count > final_non_null:
+                    print(
+                        f"DEBUG: Final fallback selected improved category result "
+                        f"({best_count} non-null vs {final_non_null})."
+                    )
+                    llm_result = best_result
         
         return llm_result
 
