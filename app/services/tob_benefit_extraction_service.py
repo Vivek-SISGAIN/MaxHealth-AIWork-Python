@@ -676,7 +676,48 @@ class TOBBenefitExtractionService:
             cigna_sc_plan=cigna_sc_plan,
             mapped_network=mapped_network
         )
-        
+
+        # Safety fallback for category-based extraction:
+        # if requested/effective category produces mostly null values, retry once with
+        # the first alternative available category from the OCR text.
+        if effective_category and not is_cigna_sc and not is_adnic:
+            current_non_null = self._count_meaningful_benefits(llm_result)
+            if current_non_null <= 3:
+                available_indexes = self._extract_available_category_indexes(
+                    text_for_extraction,
+                    is_cigna_sc=is_cigna_sc,
+                    is_adnic=is_adnic
+                )
+                current_index = self._category_to_index(effective_category)
+                alternative_indexes = [idx for idx in available_indexes if idx != current_index]
+                if alternative_indexes:
+                    alt_category = self._index_to_category(alternative_indexes[0])
+                    if alt_category:
+                        print(
+                            f"DEBUG: Sparse extraction for category '{effective_category}' "
+                            f"({current_non_null} non-null benefits). Retrying with "
+                            f"fallback category '{alt_category}'."
+                        )
+                        alt_result = self._extract_with_llm(
+                            text_sample,
+                            insurer=detected_insurer,
+                            is_cigna_sc=is_cigna_sc,
+                            is_adnic=is_adnic,
+                            category=alt_category,
+                            location=location,
+                            is_gig=is_gig_pdf,
+                            cigna_sc_plan=cigna_sc_plan,
+                            mapped_network=mapped_network
+                        )
+                        alt_non_null = self._count_meaningful_benefits(alt_result)
+                        if alt_non_null > current_non_null:
+                            print(
+                                f"DEBUG: Using fallback category '{alt_category}' result "
+                                f"({alt_non_null} non-null benefits) over category "
+                                f"'{effective_category}' ({current_non_null})."
+                            )
+                            llm_result = alt_result
+
         # Apply CIGNA Flex-specific corrections if detected
         if is_cigna_flex:
             llm_result = self._apply_cigna_flex_corrections(llm_result)
@@ -783,6 +824,22 @@ class TOBBenefitExtractionService:
         if not isinstance(index, int) or index < 1 or index > 26:
             return None
         return chr(ord("A") + index - 1)
+
+    def _count_meaningful_benefits(self, result: Dict[str, Any]) -> int:
+        """Count extracted benefit fields that are not empty/null-like values."""
+        if not isinstance(result, dict):
+            return 0
+
+        null_like = {"", "null", "none", "n/a", "na", "-", "--"}
+        count = 0
+        for value in result.values():
+            if value is None:
+                continue
+            value_str = str(value).strip().lower()
+            if value_str in null_like:
+                continue
+            count += 1
+        return count
     
     def _extract_benefits_section(self, full_text: str) -> str:
         """
