@@ -4106,11 +4106,26 @@ async def extract_tob_benefits(
             # Normalize any extracted pointers that equal "0%" (or numeric 0) to "nil"
             try:
                 import re as _re
+                # Apply 0% -> nil only for co-pay/deductible style fields.
+                # Coverage fields (e.g., Outpatient Physiotherapy) may legitimately include
+                # "0% coinsurance" alongside limits/sessions and should not be collapsed to nil.
+                zero_to_nil_fields = {
+                    "deductible_excess_on_consultation",
+                    "co_payment_on_out_patient",
+                    "co_payment_on_pharmacy",
+                    "health_check_co_payment",
+                    "dental_co_payment",
+                    "alternative_medicine_co_payment",
+                    "maternity_co_pay_op",
+                    "maternity_co_pay_ip",
+                    "psychiatry_co_payment",
+                    "optical_co_payment",
+                }
                 for _k, _v in list(benefit_pointers.items()):
                     if _v is None:
                         continue
                     # Handle numeric zeros
-                    if isinstance(_v, (int, float)) and _v == 0:
+                    if _k in zero_to_nil_fields and isinstance(_v, (int, float)) and _v == 0:
                         benefit_pointers[_k] = "nil"
                         continue
                     _s = str(_v).strip().lower()
@@ -4118,11 +4133,11 @@ async def extract_tob_benefits(
                     # treat it as 'nil'. This handles cases like '0% co-insurance for Class one'.
                     zero_pct_found = bool(_re.search(r'(?<!\d)(?:0+(?:\.0+)?\s*(?:%|percent))', _s))
                     non_zero_pct_found = bool(_re.search(r'(?<!\d)(?:[1-9]\d*(?:\.\d+)?\s*(?:%|percent))', _s))
-                    if zero_pct_found and not non_zero_pct_found:
+                    if _k in zero_to_nil_fields and zero_pct_found and not non_zero_pct_found:
                         benefit_pointers[_k] = "nil"
                         continue
                     # Also handle exact-zero textual forms
-                    if _s == '0' or _s == '0.0':
+                    if _k in zero_to_nil_fields and (_s == '0' or _s == '0.0'):
                         benefit_pointers[_k] = "nil"
             except Exception:
                 # Be forgiving - if normalization fails, proceed without blocking extraction
