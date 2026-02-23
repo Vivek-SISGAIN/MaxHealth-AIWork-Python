@@ -543,21 +543,35 @@ class TOBBenefitExtractionService:
         is_cigna_sc = False
         if not is_adnic:
             is_cigna_sc = self._detect_cigna_sc_format(pdf_text, file_path)
-        
+
+        # Resolve requested category to the first available category if missing in document.
+        # Example: requested C but document has only Category 1/2 -> fallback to A.
+        effective_category = category
+        text_for_extraction = filtered_pdf_text if is_gig_pdf and location else pdf_text
+        if category:
+            effective_category, used_fallback = self._resolve_requested_category(
+                text_for_extraction,
+                category,
+                is_cigna_sc=is_cigna_sc,
+                is_adnic=is_adnic
+            )
+            if used_fallback:
+                print(
+                    f"DEBUG: Requested category '{category}' not found in TOB. "
+                    f"Using first available category '{effective_category}'."
+                )
+
         # For CIGNA SC, extract category-specific section first, then detect plan from that section
         cigna_sc_plan = None
         mapped_network = None
         if is_cigna_sc:
-            # Use filtered text for GIG PDFs, otherwise use original
-            text_for_extraction = filtered_pdf_text if is_gig_pdf and location else pdf_text
-            
             # Extract category-specific section (CAT 1 -> A, CAT 2 -> B, CAT 3 -> C) first
-            if category:
+            if effective_category:
                 # Map category to CAT label for plan detection
                 cat_mapping = {"A": "CAT 1", "B": "CAT 2", "C": "CAT 3"}
-                cat_label = cat_mapping.get(category.upper().strip(), "")
+                cat_label = cat_mapping.get(effective_category.upper().strip(), "")
                 
-                text_sample = self._extract_cigna_sc_category_section(text_for_extraction, category)
+                text_sample = self._extract_cigna_sc_category_section(text_for_extraction, effective_category)
                 if not text_sample:
                     # Fallback to general benefits section if category section not found
                     text_sample = self._extract_benefits_section(text_for_extraction)
@@ -588,7 +602,7 @@ class TOBBenefitExtractionService:
                     if cigna_sc_plan:
                         # Map plan to network
                         mapped_network = self._map_cigna_sc_plan_to_network(cigna_sc_plan)
-                        print(f"DEBUG: [CIGNA SC] Detected plan from category {category} ({cat_label}) section: '{cigna_sc_plan}' → Mapped network: '{mapped_network}'")
+                        print(f"DEBUG: [CIGNA SC] Detected plan from category {effective_category} ({cat_label}) section: '{cigna_sc_plan}' → Mapped network: '{mapped_network}'")
             else:
                 # No category provided, detect plan from full PDF
                 cigna_sc_plan = self._detect_cigna_sc_plan(text_for_extraction)
@@ -596,21 +610,17 @@ class TOBBenefitExtractionService:
                     mapped_network = self._map_cigna_sc_plan_to_network(cigna_sc_plan)
                     print(f"DEBUG: [CIGNA SC] Detected plan: '{cigna_sc_plan}' → Mapped network: '{mapped_network}'")
                 text_sample = self._extract_benefits_section(text_for_extraction)
-        elif is_adnic and category:
+        elif is_adnic and effective_category:
             # For ADNIC, extract class/category-specific section if category is provided
-            # Use filtered text for GIG PDFs, otherwise use original
-            text_for_extraction = filtered_pdf_text if is_gig_pdf and location else pdf_text
-            text_sample = self._extract_adnic_class_section(text_for_extraction, category)
+            text_sample = self._extract_adnic_class_section(text_for_extraction, effective_category)
             if not text_sample:
                 # Fallback to general benefits section if class section not found
-                print(f"DEBUG: [ADNIC] Class {category} section not found in PDF. Using general extraction.")
+                print(f"DEBUG: [ADNIC] Class {effective_category} section not found in PDF. Using general extraction.")
                 text_sample = self._extract_benefits_section(text_for_extraction)
             else:
-                print(f"DEBUG: [ADNIC] Extracted Class {category} section from PDF.")
+                print(f"DEBUG: [ADNIC] Extracted Class {effective_category} section from PDF.")
         else:
             # Smart text extraction: prioritize benefits section
-            # Use filtered text for GIG PDFs, otherwise use original
-            text_for_extraction = filtered_pdf_text if is_gig_pdf and location else pdf_text
             text_sample = self._extract_benefits_section(text_for_extraction)
         
         # Detect general CIGNA format (for network co-insurance extraction)
@@ -660,7 +670,7 @@ class TOBBenefitExtractionService:
             insurer=detected_insurer, 
             is_cigna_sc=is_cigna_sc,
             is_adnic=is_adnic,
-            category=category,
+            category=effective_category,
             location=location,
             is_gig=is_gig_pdf,
             cigna_sc_plan=cigna_sc_plan,
@@ -690,6 +700,89 @@ class TOBBenefitExtractionService:
         llm_result = self._correct_co_payment_out_patient_from_pdf(llm_result, pdf_text)
         
         return llm_result
+
+    def _resolve_requested_category(
+        self,
+        pdf_text: str,
+        requested_category: str,
+        is_cigna_sc: bool = False,
+        is_adnic: bool = False
+    ) -> Tuple[str, bool]:
+        """
+        Resolve requested category against available categories in document.
+        If requested category is missing, fallback to first available category.
+        """
+        if not requested_category or not pdf_text:
+            return requested_category, False
+
+        requested_index = self._category_to_index(requested_category)
+        if requested_index is None:
+            return requested_category, False
+
+        available_indexes = self._extract_available_category_indexes(
+            pdf_text,
+            is_cigna_sc=is_cigna_sc,
+            is_adnic=is_adnic
+        )
+        if not available_indexes or requested_index in available_indexes:
+            return requested_category, False
+
+        fallback_index = available_indexes[0]
+        fallback_category = self._index_to_category(fallback_index)
+        if not fallback_category:
+            return requested_category, False
+
+        return fallback_category, True
+
+    def _extract_available_category_indexes(
+        self,
+        pdf_text: str,
+        is_cigna_sc: bool = False,
+        is_adnic: bool = False
+    ) -> List[int]:
+        """Extract available category indexes from TOB text."""
+        indexes = set()
+        if not pdf_text:
+            return []
+
+        if is_cigna_sc:
+            for match in re.finditer(r"\bCAT\s*([1-9]\d*)\b", pdf_text, re.IGNORECASE):
+                indexes.add(int(match.group(1)))
+        elif is_adnic:
+            for match in re.finditer(r"\bClass\s+([A-Z])\b", pdf_text, re.IGNORECASE):
+                class_index = self._category_to_index(match.group(1))
+                if class_index is not None:
+                    indexes.add(class_index)
+            for match in re.finditer(r"\bClass\s+([1-9]\d*)\b", pdf_text, re.IGNORECASE):
+                indexes.add(int(match.group(1)))
+        else:
+            for match in re.finditer(r"\bCategory\s+([1-9]\d*)\b", pdf_text, re.IGNORECASE):
+                indexes.add(int(match.group(1)))
+
+        return sorted(indexes)
+
+    def _category_to_index(self, category: str) -> Optional[int]:
+        """Convert category label (A/B/C or 1/2/3) to numeric index."""
+        if not category:
+            return None
+
+        value = str(category).strip().upper()
+        if not value:
+            return None
+
+        if value.isdigit():
+            return int(value)
+
+        if len(value) == 1 and "A" <= value <= "Z":
+            return ord(value) - ord("A") + 1
+
+        return None
+
+    def _index_to_category(self, index: int) -> Optional[str]:
+        """Convert numeric category index to letter (1->A, 2->B, ...)."""
+        if not isinstance(index, int) or index < 1 or index > 26:
+            return None
+        return chr(ord("A") + index - 1)
     
     def _extract_benefits_section(self, full_text: str) -> str:
         """
@@ -3722,4 +3815,3 @@ EXAMPLES OF GOOD EXTRACTIONS:
             print(f"DEBUG: [CIGNA] Applied network co-insurance '{network_co_insurance}' to {pointer} (overriding any existing value)")
         
         return normalized_result
-
