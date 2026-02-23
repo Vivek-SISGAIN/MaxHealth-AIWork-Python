@@ -1156,7 +1156,9 @@ async def get_plan_variations_by_benefit_pointers(
         
         # First, try to extract currency amount (prioritize amount over percentage)
         # Pattern: "AED 50", "USD 100", "EUR 25", "max. AED 100", "20% Co-Payment max. AED 100", etc.
-        currency_amount_pattern = r'\b(AED|USD|EUR|GBP|$)[:\s]*\(?\s*(\d{1,3}(?:,\d{2,3})*(?:\.\d+)?)'
+        # Support both comma and non-comma amounts:
+        # "AED 20,000", "AED 20000", "USD: 1000", etc.
+        currency_amount_pattern = r'\b(AED|USD|EUR|GBP|\$)[:\s]*\(?\s*((?:\d{1,3}(?:,\d{2,3})+|\d+)(?:\.\d+)?)'
         currency_match = re.search(currency_amount_pattern, text, re.IGNORECASE)
         if currency_match:
             amount_str = currency_match.group(2).replace(',', '').replace(' ', '')
@@ -1212,9 +1214,8 @@ async def get_plan_variations_by_benefit_pointers(
         # Pattern 1: Match currency codes with amounts (with or without commas)
         # Handles: "USD 1,000", "AED 3,673", "USD: 1000", "USD 1,000 (AED 3,673)", "USD 14"
         currency_patterns = [
-            r'\b(USD|AED|EUR|GBP|$)[:\s]*\(?\s*(\d{1,3}(?:,\d{2,3})*(?:\.\d+)?)',  # With commas
-            r'\b(USD|AED|EUR|GBP|$)[:\s\(\)]+(\d{4,}(?:\.\d+)?)',  # Without commas (4+ digits)
-            r'\b(USD|AED|EUR|GBP|$)[:\s]+(\d+(?:\.\d+)?)',  # Simple format: "USD 14", "AED 100"
+            r'\b(USD|AED|EUR|GBP|\$)[:\s]*\(?\s*((?:\d{1,3}(?:,\d{2,3})+|\d+)(?:\.\d+)?)',
+            r'\b(USD|AED|EUR|GBP|\$)[:\s]+(\d+(?:\.\d+)?)',
         ]
         
         for pattern in currency_patterns:
@@ -1250,14 +1251,14 @@ async def get_plan_variations_by_benefit_pointers(
         # Handle multi-currency format: "USD: 1000000; AED: 3672500; GBP: 750000; EUR: 900000"
         # Prefer AED, then USD, then others
         # Only trigger if format looks like explicit currency assignments (currency code immediately followed by colon and number)
-        multi_currency_pattern = r'\b(USD|AED|EUR|GBP|$)\s*:\s*\d'
+        multi_currency_pattern = r'\b(USD|AED|EUR|GBP|\$)\s*:\s*\d'
         if re.search(multi_currency_pattern, benefit_value, re.IGNORECASE):
             currency_values = {}
             # Split by semicolon first (multi-currency format uses semicolons)
             parts = re.split(r';', benefit_value)
             for part in parts:
                 # Look for pattern like "AED: 1000000" or "USD: 3672500"
-                currency_match = re.search(r'\b(USD|AED|EUR|GBP|$)\s*:\s*(\d{1,3}(?:,\d{3})*(?:\.\d+)?)', part, re.IGNORECASE)
+                currency_match = re.search(r'\b(USD|AED|EUR|GBP|\$)\s*:\s*((?:\d{1,3}(?:,\d{2,3})+|\d+)(?:\.\d+)?)', part, re.IGNORECASE)
                 if currency_match:
                     currency = currency_match.group(1).upper()
                     value_str = currency_match.group(2).replace(',', '')
@@ -1485,15 +1486,15 @@ async def get_plan_variations_by_benefit_pointers(
         
         # Process each benefit pointer
         for benefit_name, benefit_value in benefit_pointers.items():
-            # Skip if benefit value is None or empty
-            if benefit_value is None or (isinstance(benefit_value, str) and not benefit_value.strip()):
-                continue
-            
-            # Get variation category name
+            # Map benefit name to variation category name
             variation_category_name = benefit_to_variation_mapping.get(benefit_name)
             if not variation_category_name:
+                # Benefit not in mapping, skip
                 continue
             
+            # Process even if benefit_value is None or empty - we still want to return results for unmapped benefits
+            # Only skip if the benefit name itself is not in our mapping
+            # If benefit_value is None/empty, we'll still create a response entry
             # Get variation category ID from database
             category_query = text("""
                 SELECT ID, VariationCategoryName
@@ -1522,7 +1523,10 @@ async def get_plan_variations_by_benefit_pointers(
             tob_percentage_value = None
             tob_numeric_value = None
             
-            if variation_category_name == "Deductible / Excess on Consultation":
+            if benefit_value is None:
+                # No value provided - skip processing but still create response entry
+                print(f"DEBUG: Skipping benefit '{benefit_name}' - no value provided (None)")
+            elif variation_category_name == "Deductible / Excess on Consultation" and benefit_value:
                 benefit_value_str = str(benefit_value).lower()
                 
                 # Pattern 1: "X% paid (Y% co-insurance up to CURRENCY AMOUNT)"
@@ -2372,104 +2376,66 @@ async def get_plan_variations_by_benefit_pointers(
                 
                 # EARLY CHECK: If TOB indicates exclusion (not covered, remove, etc.), handle it immediately
                 # This should happen BEFORE any other comparison logic
-                tob_lower_early = str(benefit_value).lower() if benefit_value else ""
+                # IMPORTANT: When benefit_value is None/null, treat it as "nil" (exclusion)
+                if benefit_value is None:
+                    tob_lower_early = "nil"  # Treat None/null as nil/not provided
+                else:
+                    tob_lower_early = str(benefit_value).lower()
                 exclusion_phrases_early = ["not covered", "excluded", "remove", "nil", "no benefit", "no benefits"]
                 tob_indicates_exclusion_early = any(phrase in tob_lower_early for phrase in exclusion_phrases_early)
                 
                 if tob_indicates_exclusion_early:
                     endpoint_logger.info(f"[EARLY EXCLUSION CHECK] TOB indicates exclusion: '{benefit_value}', checking {len(all_variations)} variations")
+                    print(f"DEBUG: [EARLY EXCLUSION] TOB indicates exclusion: '{benefit_value}' (tob_lower_early='{tob_lower_early}')")
                     
-                    # Determine which exclusion phrase TOB uses
-                    tob_exclusion_phrase_early = None
-                    for phrase in exclusion_phrases_early:
-                        if phrase in tob_lower_early:
-                            tob_exclusion_phrase_early = phrase
-                            break
+                    # SEMANTIC MATCHING: When TOB indicates ANY exclusion (nil, not covered, excluded, remove),
+                    # match ANY variation that indicates ANY exclusion (not just the same phrase)
+                    # Examples: 
+                    # - TOB="nil" can match variation="Nil" or variation="Not Covered" or variation="Removed"
+                    # - TOB="not covered" can match variation="Nil" or variation="Not Covered" or variation="Removed"
                     
-                    # Map semantically equivalent phrases for matching
-                    # "no benefit" and "no benefits" are equivalent to "not covered"
-                    equivalent_phrases_map = {
-                        "no benefit": "not covered",
-                        "no benefits": "not covered"
-                    }
-                    # Get equivalent phrase if TOB uses "no benefit"
-                    equivalent_phrase_early = equivalent_phrases_map.get(tob_exclusion_phrase_early)
-                    
-                    # Find exact matches first
-                    exact_exclusion_matches_early = []
-                    partial_exclusion_matches_early = []
+                    exclusion_variations_early = []
+                    exclusion_variations_with_exact_match = []
                     
                     for v in all_variations:
                         var_desc_lower = (v.benefit_description or "").lower().strip()
                         var_name_lower = (v.benefit_name or "").lower().strip()
                         
-                        if tob_exclusion_phrase_early:
-                            # Check for exact word match with original phrase
-                            # This handles cases like "nil" TOB matching "Nil" description
-                            phrase_is_exact_word_in_desc = (var_desc_lower == tob_exclusion_phrase_early or 
-                                                           tob_exclusion_phrase_early in var_desc_lower.split())
-                            phrase_is_exact_word_in_name = (var_name_lower == tob_exclusion_phrase_early or 
-                                                           tob_exclusion_phrase_early in var_name_lower.split())
-                            phrase_in_desc = tob_exclusion_phrase_early in var_desc_lower
-                            phrase_in_name = tob_exclusion_phrase_early in var_name_lower
+                        # Check if variation indicates any exclusion (semantically equivalent)
+                        var_indicates_exclusion = any(phrase in var_desc_lower or phrase in var_name_lower for phrase in exclusion_phrases_early)
+                        
+                        if var_indicates_exclusion:
+                            exclusion_variations_early.append(v)
                             
-                            # Check for exact match with original phrase (prioritize exact word matches)
-                            if phrase_is_exact_word_in_desc or phrase_is_exact_word_in_name or phrase_in_desc or phrase_in_name:
-                                exact_exclusion_matches_early.append(v)
-                                match_type = "exact word" if (phrase_is_exact_word_in_desc or phrase_is_exact_word_in_name) else "substring"
-                                endpoint_logger.info(f"[EARLY EXCLUSION] Found {match_type} EXACT match in {'description' if (phrase_is_exact_word_in_desc or phrase_in_desc) else 'name'}: '{v.benefit_name}' - '{v.benefit_description}'")
-                            # Also check for equivalent phrase match (e.g., "no benefit" -> "not covered")
-                            elif equivalent_phrase_early:
-                                equiv_is_exact_word_in_desc = (var_desc_lower == equivalent_phrase_early or 
-                                                              equivalent_phrase_early in var_desc_lower.split())
-                                equiv_is_exact_word_in_name = (var_name_lower == equivalent_phrase_early or 
-                                                              equivalent_phrase_early in var_name_lower.split())
-                                equiv_in_desc = equivalent_phrase_early in var_desc_lower
-                                equiv_in_name = equivalent_phrase_early in var_name_lower
-                                
-                                if equiv_is_exact_word_in_desc or equiv_is_exact_word_in_name or equiv_in_desc or equiv_in_name:
-                                    exact_exclusion_matches_early.append(v)
-                                    match_type = "exact word" if (equiv_is_exact_word_in_desc or equiv_is_exact_word_in_name) else "substring"
-                                    endpoint_logger.info(f"[EARLY EXCLUSION] Found {match_type} EXACT match (equivalent phrase) in {'description' if (equiv_is_exact_word_in_desc or equiv_in_desc) else 'name'}: '{v.benefit_name}' - '{v.benefit_description}'")
-                        
-                        # Check for partial matches
-                        is_exact_match_early = tob_exclusion_phrase_early and (
-                            (tob_exclusion_phrase_early in var_desc_lower) or
-                            (tob_exclusion_phrase_early in var_name_lower) or
-                            (equivalent_phrase_early and (equivalent_phrase_early in var_desc_lower or equivalent_phrase_early in var_name_lower))
-                        )
-                        
-                        if not is_exact_match_early:
-                            var_indicates_exclusion_early = any(phrase in var_desc_lower or phrase in var_name_lower for phrase in exclusion_phrases_early)
-                            if var_indicates_exclusion_early:
-                                partial_exclusion_matches_early.append(v)
+                            # Check if this variation has any exact phrase match with TOB
+                            tob_found_exact_match = any(phrase in tob_lower_early for phrase in exclusion_phrases_early)
+                            if tob_found_exact_match:
+                                # Check if the exact phrase also appears in variation
+                                for phrase in exclusion_phrases_early:
+                                    if phrase in tob_lower_early and phrase in (var_desc_lower + "|" + var_name_lower):
+                                        exclusion_variations_with_exact_match.append(v)
+                                        print(f"DEBUG: [EARLY EXCLUSION] Found exact match for phrase '{phrase}': variation='{v.benefit_name}' - '{v.benefit_description}'")
+                                        break
                     
-                    # Select best match
+                    # Select best match: prioritize exact matches, then any exclusion match
                     exclusion_variation_early = None
-                    if exact_exclusion_matches_early:
-                        desc_matches_early = [v for v in exact_exclusion_matches_early if tob_exclusion_phrase_early in (v.benefit_description or "").lower()]
-                        exclusion_variation_early = desc_matches_early[0] if desc_matches_early else exact_exclusion_matches_early[0]
+                    if exclusion_variations_with_exact_match:
+                        # Prefer exact matches at position 0
+                        exclusion_variation_early = exclusion_variations_with_exact_match[0]
                         endpoint_logger.info(f"[EARLY EXCLUSION] Selected EXACT match: '{exclusion_variation_early.benefit_name}' - '{exclusion_variation_early.benefit_description}'")
-                    elif partial_exclusion_matches_early:
-                        # Prioritize variations with "not covered" in description when TOB says "no benefit" or similar
-                        # Also prioritize "remove" variations over "nil" variations
-                        prioritized_matches = []
-                        other_matches = []
-                        for v in partial_exclusion_matches_early:
-                            var_desc_lower = (v.benefit_description or "").lower()
-                            var_name_lower = (v.benefit_name or "").lower()
-                            # Prioritize "not covered" or "remove" variations
-                            if "not covered" in var_desc_lower or "remove" in var_name_lower or "remove" in var_desc_lower:
-                                prioritized_matches.append(v)
-                            else:
-                                other_matches.append(v)
-                        
-                        # Use prioritized matches first, then others
-                        exclusion_variation_early = prioritized_matches[0] if prioritized_matches else (other_matches[0] if other_matches else partial_exclusion_matches_early[0])
-                        endpoint_logger.info(f"[EARLY EXCLUSION] Selected PARTIAL match: '{exclusion_variation_early.benefit_name}' - '{exclusion_variation_early.benefit_description}'")
+                        print(f"DEBUG: [EARLY EXCLUSION] Selected EXACT match: '{exclusion_variation_early.benefit_name}' - '{exclusion_variation_early.benefit_description}'")
+                    elif exclusion_variations_early:
+                        # Use first exclusion match (semantic match)
+                        exclusion_variation_early = exclusion_variations_early[0]
+                        endpoint_logger.info(f"[EARLY EXCLUSION] Selected SEMANTIC match: '{exclusion_variation_early.benefit_name}' - '{exclusion_variation_early.benefit_description}'")
+                        print(f"DEBUG: [EARLY EXCLUSION] Selected SEMANTIC match: '{exclusion_variation_early.benefit_name}' - '{exclusion_variation_early.benefit_description}' (Total exclusion variations: {len(exclusion_variations_early)})")
                     
                     # If we found an exclusion match, mark it and skip other comparison logic
                     if exclusion_variation_early:
+                        # Only mark as recommended if additional_premium > 0 (not default/base variation)
+                        should_recommend_exclusion = (exclusion_variation_early.additional_premium is not None and 
+                                                      exclusion_variation_early.additional_premium > 0.0)
+                        
                         for i, var in enumerate(all_variations):
                             if (var.plan_coverage_id == exclusion_variation_early.plan_coverage_id and 
                                 var.benefit_id == exclusion_variation_early.benefit_id):
@@ -2484,7 +2450,7 @@ async def get_plan_variations_by_benefit_pointers(
                                     sequence=var.sequence,
                                     limit_value=var.limit_value,
                                     additional_premium=var.additional_premium,
-                                    ai_recommended=True  # Mark as recommended
+                                    ai_recommended=should_recommend_exclusion  # Mark as recommended only if premium > 0
                                 )
                                 break
                         # Set flags to skip other comparison logic

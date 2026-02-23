@@ -4103,6 +4103,31 @@ async def extract_tob_benefits(
                     )
                 )
             
+            # Normalize any extracted pointers that equal "0%" (or numeric 0) to "nil"
+            try:
+                import re as _re
+                for _k, _v in list(benefit_pointers.items()):
+                    if _v is None:
+                        continue
+                    # Handle numeric zeros
+                    if isinstance(_v, (int, float)) and _v == 0:
+                        benefit_pointers[_k] = "nil"
+                        continue
+                    _s = str(_v).strip().lower()
+                    # If the value contains a zero-percent indicator anywhere and does NOT contain any non-zero percentage,
+                    # treat it as 'nil'. This handles cases like '0% co-insurance for Class one'.
+                    zero_pct_found = bool(_re.search(r'(?<!\d)(?:0+(?:\.0+)?\s*(?:%|percent))', _s))
+                    non_zero_pct_found = bool(_re.search(r'(?<!\d)(?:[1-9]\d*(?:\.\d+)?\s*(?:%|percent))', _s))
+                    if zero_pct_found and not non_zero_pct_found:
+                        benefit_pointers[_k] = "nil"
+                        continue
+                    # Also handle exact-zero textual forms
+                    if _s == '0' or _s == '0.0':
+                        benefit_pointers[_k] = "nil"
+            except Exception:
+                # Be forgiving - if normalization fails, proceed without blocking extraction
+                pass
+
             # Convert annual limit from text to numeric value (e.g., "AED 1 Million" -> "1000000")
             if "annual_limit" in benefit_pointers and benefit_pointers["annual_limit"]:
                 benefit_pointers["annual_limit"] = _convert_annual_limit_to_numeric(benefit_pointers["annual_limit"])

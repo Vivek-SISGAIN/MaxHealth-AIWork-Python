@@ -1086,7 +1086,7 @@
         "Neuron": "GN+"
       },
       "Cigna Open 3": {
-        "Neuron": "RN"
+        "Neuron": "GN"
       }
     },
     "Cigna": {
@@ -1115,7 +1115,7 @@
         "Neuron": "GN+"
       },
       "Cigna Open 3": {
-        "Neuron": "RN"
+        "Neuron": "GN"
       }
     }
   }

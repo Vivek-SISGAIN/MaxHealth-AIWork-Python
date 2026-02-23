@@ -52,6 +52,11 @@ jobs:
             export AWS_SECRET_ACCESS_KEY="${{ secrets.AWS_SECRET_ACCESS_KEY }}"
             export AWS_REGION="${{ secrets.AWS_REGION }}"
             export AWS_SECRETS_MANAGER_ARN="${{ secrets.AWS_SECRETS_MANAGER_ARN }}"
+            export AWS_S3_BUCKET="${{ secrets.S3_BUCKET_NAME }}"
+            export S3_ACCESS_KEY_ID="${{ secrets.S3_ACCESS_KEY_ID }}"
+            export S3_SECRET_ACCESS_KEY="${{ secrets.S3_SECRET_ACCESS_KEY }}"
+            export S3_REGION="${{ secrets.S3_REGION }}"
+
             # Debug: Print environment variables (without sensitive values)
             echo "Checking environment variables..."
             echo "SQL_SERVER_HOST is set: $([ -n "$SQL_SERVER_HOST" ] && echo 'yes' || echo 'no')"
@@ -59,6 +64,10 @@ jobs:
             echo "OPENAI_API_KEY is set: $([ -n "$OPENAI_API_KEY" ] && echo 'yes' || echo 'no')"
             echo "AWS_ACCESS_KEY_ID is set: $([ -n "$AWS_ACCESS_KEY_ID" ] && echo 'yes' || echo 'no')"
             echo "AWS_SECRET_ACCESS_KEY is set: $([ -n "$AWS_SECRET_ACCESS_KEY" ] && echo 'yes' || echo 'no')"
+            echo "AWS_S3_BUCKET is set: $([ -n "$AWS_S3_BUCKET" ] && echo 'yes' || echo 'no')"
+            echo "S3_ACCESS_KEY_ID is set: $([ -n "$S3_ACCESS_KEY_ID" ] && echo 'yes' || echo 'no')"
+            echo "S3_SECRET_ACCESS_KEY is set: $([ -n "$S3_SECRET_ACCESS_KEY" ] && echo 'yes' || echo 'no')"
+            echo "S3_REGION is set: $([ -n "$S3_REGION" ] && echo 'yes' || echo 'no')"
             # Update docker-compose.yml to include ALL environment variables from .env file
             sudo -E python3 << 'PYEOF'
             import yaml
@@ -120,7 +129,11 @@ jobs:
                 'AWS_ACCESS_KEY_ID': os.environ.get('AWS_ACCESS_KEY_ID', ''),
                 'AWS_SECRET_ACCESS_KEY': os.environ.get('AWS_SECRET_ACCESS_KEY', ''),
                 'AWS_REGION': os.environ.get('AWS_REGION', ''),
-                'AWS_SECRETS_MANAGER_ARN': os.environ.get('AWS_SECRETS_MANAGER_ARN', '')
+                'AWS_SECRETS_MANAGER_ARN': os.environ.get('AWS_SECRETS_MANAGER_ARN', ''),
+                'S3_BUCKET_NAME': os.environ.get('AWS_S3_BUCKET', ''),
+                'S3_ACCESS_KEY_ID': os.environ.get('S3_ACCESS_KEY_ID', ''),
+                'S3_SECRET_ACCESS_KEY': os.environ.get('S3_SECRET_ACCESS_KEY', ''),
+                'S3_REGION': os.environ.get('S3_REGION', '')
             }
             
             # Merge: secrets override .env file values

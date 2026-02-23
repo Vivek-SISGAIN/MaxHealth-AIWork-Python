@@ -6,6 +6,7 @@ from typing import Dict, Any, List, Optional, Tuple
 import json
 import re
 import fitz  # PyMuPDF
+import time
 
 from app.config import settings
 
@@ -86,9 +87,84 @@ class TOBBenefitExtractionService:
         self.anthropic_client = anthropic.Anthropic(api_key=api_key)
         return self.anthropic_client
     
+    def _is_text_garbled(self, text: str) -> bool:
+        """
+        Detect if extracted text appears to be garbled (encrypted PDF with bad encoding).
+        Garbled PDFs typically have:
+        - Unusual unicode characters mixed with special symbols
+        - Patterns like ">DBH<$IJ@H$" or similar
+        - Very high ratio of non-ASCII characters
+        - Non-readable character sequences
+        - Low ratio of common English words
+        - Very high ratio of repeated characters
+        """
+        if not text or len(text) < 50:
+            return False
+        
+        # Count non-ASCII and suspicious characters
+        non_ascii_count = sum(1 for c in text if ord(c) > 127)
+        suspicious_chars = sum(1 for c in text if c in r'><$@#%^&*()[]{}|\\')
+        
+        total_chars = len(text)
+        non_ascii_ratio = non_ascii_count / total_chars if total_chars > 0 else 0
+        suspicious_ratio = suspicious_chars / total_chars if total_chars > 0 else 0
+        
+        # Check 1: High ratio of non-ASCII and suspicious characters
+        # If more than 20% non-ASCII OR more than 15% suspicious characters, likely garbled
+        is_likely_garbled = (non_ascii_ratio > 0.20) or (suspicious_ratio > 0.15)
+        
+        if is_likely_garbled:
+            print(f"DEBUG: Text appears garbled (Check 1) - non_ascii_ratio: {non_ascii_ratio:.2%}, suspicious_ratio: {suspicious_ratio:.2%}")
+            return True
+        
+        # Check 2: Look for patterns like ">DBH<$IJ@H$" (repeated symbol groups)
+        garbled_patterns = [
+            r'>[A-Z]{2,4}<\$[A-Z]{2,4}\$',  # Pattern like >DBH<$IJ@H$
+            r'[\x80-\xFF]{5,}',              # Long sequences of high bytes
+            r'(\d{1,3}[>\$<\|]{1,2}){5,}',  # Patterns like 123>456<789
+            r'[>\$<\|@#%^&]{5,}',            # Long sequences of special chars
+        ]
+        
+        for pattern in garbled_patterns:
+            if re.search(pattern, text):
+                print(f"DEBUG: Text appears garbled (Check 2) - Detected garbled pattern '{pattern}' in extracted text")
+                is_likely_garbled = True
+                break
+        
+        if is_likely_garbled:
+            return True
+        
+        # Check 3: Very low ratio of common English words (indicator of corrupted text)
+        # Common English words that should appear in any readable document
+        common_words = ['the', 'a', 'and', 'to', 'of', 'in', 'is', 'that', 'it', 'for', 'with', 'be', 'on', 'as', 'by', 'or', 'an', 'are', 'at', 'was', 'have', 'has', 'not', 'this', 'from']
+        
+        text_lower = text.lower()
+        text_words = re.findall(r'\b[a-z]{3,}\b', text_lower)  # Get words of 3+ characters
+        
+        if len(text_words) > 50:  # Only check if we have enough words to analyze
+            common_word_count = sum(1 for word in text_words if word in common_words)
+            common_word_ratio = common_word_count / len(text_words) if len(text_words) > 0 else 0
+            
+            # If less than 5% of words are common English words, likely corrupted
+            if common_word_ratio < 0.05:
+                print(f"DEBUG: Text appears garbled (Check 3) - common_word_ratio: {common_word_ratio:.2%} (too low for readable text)")
+                print(f"DEBUG: Sample words extracted: {text_words[:20]}")
+                return True
+        
+        # Check 4: Repeated character sequences (encrypted text often has repetitive patterns)
+        # Look for sequences where same char repeats 8+ times
+        repeated_char_pattern = r'(.)\1{7,}'
+        repeated_sequences = re.findall(repeated_char_pattern, text)
+        if len(repeated_sequences) > 5:  # More than 5 long repeated sequences
+            print(f"DEBUG: Text appears garbled (Check 4) - Found {len(repeated_sequences)} long repeated character sequences")
+            return True
+        
+        return False
+
     def extract_text_from_pdf(self, file_path: str) -> str:
         """
         Extract text from PDF file - automatically handles both text-based and image-based PDFs
+        Includes detection for encrypted/obfuscated PDFs that extract garbled text.
         
         Args:
             file_path: Path to PDF file
@@ -138,11 +214,16 @@ class TOBBenefitExtractionService:
             # This prevents treating image PDFs with just metadata/headers as text-based
             is_text_based = (text_length > 500 and keyword_matches >= 3) or (text_length > 5000 and keyword_matches >= 5 and word_count > 100)
             
-            # If we have text but it doesn't meet quality criteria, it's likely image-based
+            # If we have text but it doesn't meet quality criteria, check if it's garbled
             if text_length > 100 and not is_text_based:
-                print(f"DEBUG: Extracted {text_length} chars ({word_count} words) but only {keyword_matches} meaningful keywords. Text quality insufficient - treating as image-based PDF.")
+                # Check if text is garbled (encrypted PDF with bad encoding)
+                if self._is_text_garbled(combined_text):
+                    print(f"DEBUG: Extracted text looks garbled ({text_length} chars). PDF may be encrypted with bad encoding. Using AWS Textract OCR instead...")
+                    # Fall through to OCR
+                else:
+                    print(f"DEBUG: Extracted {text_length} chars ({word_count} words) but only {keyword_matches} meaningful keywords. Text quality insufficient - treating as image-based PDF.")
             
-            if is_text_based:
+            if is_text_based and not self._is_text_garbled(combined_text):
                 print(f"DEBUG: Successfully extracted {text_length} characters from text-based PDF (found {keyword_matches} meaningful keywords)")
                 return combined_text
             
@@ -173,16 +254,23 @@ class TOBBenefitExtractionService:
                 error_str = str(analyze_error)
                 print(f"DEBUG: AWS Textract analyze_document failed: {error_str}")
                 
-                # If analyze_document fails (unsupported format), try async API for multi-page PDFs
+                # If analyze_document fails (unsupported format), try async API first (faster if S3 available)
                 if "UnsupportedDocumentException" in error_str or "unsupported document format" in error_str.lower():
-                    print(f"DEBUG: PDF format not supported by analyze_document. Trying async StartDocumentTextDetection API for faster multi-page processing...")
-                    try:
-                        # Try async API first (much faster for multi-page PDFs - processes all pages in one job)
-                        textract_result = self._extract_text_using_async_api(file_path, textract_parser.client)
-                        print(f"DEBUG: Successfully used async API for faster extraction")
-                    except Exception as async_error:
-                        print(f"DEBUG: Async API failed: {str(async_error)}. Falling back to page-by-page image conversion...")
-                        # Fallback to image-based extraction (slower but more reliable)
+                    from app.config import settings
+                    
+                    # Try async API first if S3 is configured (much faster for multi-page PDFs)
+                    if getattr(settings, 'S3_BUCKET_NAME', None):
+                        print(f"DEBUG: PDF format not supported by analyze_document. Trying async Textract via S3 for faster multi-page processing...")
+                        try:
+                            textract_result = self._extract_text_using_async_api(file_path, textract_parser.client)
+                            print(f"DEBUG: Successfully used async S3 API")
+                        except Exception as async_error:
+                            print(f"DEBUG: Async S3 API failed: {str(async_error)}. Falling back to page-by-page image conversion...")
+                            # Fallback to image-based extraction (slower but always works)
+                            textract_result = self._extract_text_from_pdf_as_images(file_path, textract_parser.client)
+                    else:
+                        # No S3 configured, go straight to page-by-page OCR
+                        print(f"DEBUG: PDF format not supported by analyze_document and S3 not configured. Using page-by-page image conversion...")
                         textract_result = self._extract_text_from_pdf_as_images(file_path, textract_parser.client)
                 else:
                     # Re-raise other errors
@@ -247,134 +335,50 @@ class TOBBenefitExtractionService:
     
     def _extract_text_using_async_api(self, file_path: str, textract_client) -> Dict[str, Any]:
         """
-        Use AWS Textract async StartDocumentTextDetection API for multi-page PDFs
+        Use AWS Textract async StartDocumentTextDetection API with S3 for multi-page PDFs
         This is much faster than converting pages to images - processes all pages in one job
         
         Args:
             file_path: Path to PDF file
-            textract_client: AWS Textract client instance
+            textract_client: AWS Textract client instance (not used; S3Handler uses separate creds)
             
         Returns:
             Dictionary with raw_text extracted (similar to analyze_document format)
         """
-        import time
+        from app.config import settings
+        from app.utils.aws_s3_textract import S3TextractAsyncHandler
+        
+        # Async Textract requires S3 bucket. If not configured, raise error.
+        if not getattr(settings, 'S3_BUCKET_NAME', None):
+            raise ValueError("Async Textract API requires S3 bucket configured in settings.S3_BUCKET_NAME. Skipping async path.")
         
         try:
-            # Read PDF file
-            with open(file_path, 'rb') as document:
-                file_bytes = document.read()
+            # Initialize S3 + Async Textract handler (uses S3-specific credentials)
+            handler = S3TextractAsyncHandler()
             
-            # Check file size (async API supports up to 500MB)
-            file_size_mb = len(file_bytes) / (1024 * 1024)
-            if file_size_mb > 500:
-                raise ValueError(f"File size ({file_size_mb:.2f}MB) exceeds AWS Textract async limit of 500MB")
+            # Complete workflow: upload to S3, start async job, poll, cleanup
+            result = handler.extract_text_using_async_api(file_path)
             
-            print(f"DEBUG: Starting async Textract job for {file_size_mb:.2f}MB PDF...")
+            return result
             
-            # Start async text detection job
-            response = textract_client.start_document_text_detection(
-                Document={'Bytes': file_bytes}
-            )
-            
-            job_id = response['JobId']
-            print(f"DEBUG: Async job started with ID: {job_id}")
-            
-            # Poll for job completion
-            max_wait_time = 300  # 5 minutes max
-            poll_interval = 2  # Check every 2 seconds
-            start_time = time.time()
-            
-            while True:
-                if time.time() - start_time > max_wait_time:
-                    raise ValueError(f"Async job timed out after {max_wait_time} seconds")
-                
-                status_response = textract_client.get_document_text_detection(JobId=job_id)
-                status = status_response['JobStatus']
-                
-                if status == 'SUCCEEDED':
-                    print(f"DEBUG: Async job completed successfully")
-                    
-                    # Extract text from all pages
-                    all_text_blocks = []
-                    pages_processed = set()
-                    
-                    # Get first page results
-                    blocks = status_response.get('Blocks', [])
-                    for block in blocks:
-                        if block.get('BlockType') == 'LINE':
-                            text = block.get('Text', '').strip()
-                            if text:
-                                page_num = block.get('Page', 1)
-                                pages_processed.add(page_num)
-                                all_text_blocks.append((page_num, text))
-                    
-                    # Get remaining pages if any
-                    next_token = status_response.get('NextToken')
-                    while next_token:
-                        next_response = textract_client.get_document_text_detection(
-                            JobId=job_id,
-                            NextToken=next_token
-                        )
-                        blocks = next_response.get('Blocks', [])
-                        for block in blocks:
-                            if block.get('BlockType') == 'LINE':
-                                text = block.get('Text', '').strip()
-                                if text:
-                                    page_num = block.get('Page', 1)
-                                    pages_processed.add(page_num)
-                                    all_text_blocks.append((page_num, text))
-                        next_token = next_response.get('NextToken')
-                    
-                    # Group by page and format
-                    pages_dict = {}
-                    for page_num, text in all_text_blocks:
-                        if page_num not in pages_dict:
-                            pages_dict[page_num] = []
-                        pages_dict[page_num].append(text)
-                    
-                    # Format text with page markers
-                    formatted_pages = []
-                    for page_num in sorted(pages_dict.keys()):
-                        page_text = f"--- Page {page_num} ---\n" + "\n".join(pages_dict[page_num])
-                        formatted_pages.append(page_text)
-                    
-                    combined_text = "\n\n".join(formatted_pages)
-                    
-                    if not combined_text.strip():
-                        raise ValueError("No text could be extracted from PDF using async API")
-                    
-                    print(f"DEBUG: Successfully extracted {len(combined_text)} characters from {len(pages_processed)} page(s) using async API")
-                    
-                    return {
-                        "raw_text": combined_text,
-                        "tables": [],  # detect_document_text doesn't extract tables
-                        "forms": [],   # detect_document_text doesn't extract forms
-                        "queries": [],
-                        "blocks": []
-                    }
-                    
-                elif status == 'FAILED':
-                    error_message = status_response.get('StatusMessage', 'Unknown error')
-                    raise ValueError(f"Async job failed: {error_message}")
-                    
-                elif status in ['IN_PROGRESS', 'SUBMITTED']:
-                    time.sleep(poll_interval)
-                    continue
-                else:
-                    raise ValueError(f"Unexpected job status: {status}")
-                    
         except Exception as e:
-            raise ValueError(f"Failed to extract text using async API: {str(e)}")
+            raise ValueError(f"Failed to extract text using async S3 Textract: {str(e)}")
     
     def _extract_text_from_pdf_as_images(self, file_path: str, textract_client, max_pages: Optional[int] = None) -> Dict[str, Any]:
         """
         Convert PDF pages to images and extract text using Textract detect_document_text
         This is a fallback when analyze_document fails due to unsupported PDF format
         
+        RATE LIMIT OPTIMIZATION:
+        - Uses 2 concurrent workers (not 5) to reduce API concurrency
+        - Implements exponential backoff for ProvisionedThroughputExceededException errors
+        - Adds 200ms delays between Textract requests to avoid rate spikes
+        - Processes ALL pages (no page limit) to maintain accuracy
+        
         Args:
             file_path: Path to PDF file
             textract_client: AWS Textract client instance
-            max_pages: Optional limit on number of pages to process (for performance). If None, processes all pages.
+            max_pages: Optional limit on number of pages to process. If None, processes all pages.
             
         Returns:
             Dictionary with raw_text extracted from images (similar to analyze_document format)
@@ -384,53 +388,99 @@ class TOBBenefitExtractionService:
             from PIL import Image
             import io
             import warnings
+            from botocore.exceptions import ClientError
             
             # Suppress PIL decompression bomb warnings
             warnings.filterwarnings('ignore', category=Image.DecompressionBombWarning)
             
-            pdf_document = fitz.open(file_path)
-            total_pages = len(pdf_document)
+            # First, get total pages (for planning)
+            temp_doc = fitz.open(file_path)
+            total_pages = len(temp_doc)
+            temp_doc.close()
             
-            # Limit pages to process if max_pages is specified
+            # Process all pages (no limit) - limited pages reduce accuracy
+            # Use reduced concurrency (2 workers) + backoff handling to manage rate limits safely
             pages_to_process = min(max_pages, total_pages) if max_pages else total_pages
-            print(f"DEBUG: Converting first {pages_to_process} of {total_pages} PDF page(s) to images for OCR (using 200 DPI and parallel processing for speed)...")
+            print(f"DEBUG: Converting all {pages_to_process} of {total_pages} PDF page(s) to images for OCR (rate-limited with 2 workers + backoff)")
             
-            def process_page(page_num):
-                """Process a single page - can be run in parallel"""
-                try:
-                    page = pdf_document[page_num]
-                    
-                    # Use 200 DPI for faster conversion (still good quality for OCR)
-                    mat = fitz.Matrix(200/72, 200/72)
-                    pix = page.get_pixmap(matrix=mat)
-                    img_data = pix.tobytes("png")
-                    
-                    # Use Textract detect_document_text on the image
-                    response = textract_client.detect_document_text(
-                        Document={'Bytes': img_data}
-                    )
-                    
-                    # Extract text blocks
-                    blocks = response.get('Blocks', [])
-                    page_text_blocks = []
-                    
-                    for block in blocks:
-                        if block.get('BlockType') == 'LINE':
-                            text = block.get('Text', '').strip()
-                            if text:
-                                page_text_blocks.append(text)
-                    
-                    return page_num, page_text_blocks
-                except Exception as e:
-                    print(f"DEBUG: Error processing page {page_num + 1}: {str(e)}")
-                    return page_num, []
+            def process_page_with_backoff(page_num, max_retries=3):
+                """Process a single page with exponential backoff for rate limits"""
+                retry_count = 0
+                backoff_seconds = 1  # Start with 1 second
+                
+                while retry_count < max_retries:
+                    try:
+                        # THREAD-SAFE: Open PDF in each worker thread (PyMuPDF fitz.Document is NOT thread-safe)
+                        # This prevents race conditions when multiple threads access same document object
+                        pdf_document = fitz.open(file_path)
+                        page = pdf_document[page_num]
+                        
+                        # Use 200 DPI for faster conversion (still good quality for OCR)
+                        mat = fitz.Matrix(200/72, 200/72)
+                        pix = page.get_pixmap(matrix=mat)
+                        img_data = pix.tobytes("png")
+                        
+                        # NOTE: Minimal delay since page-by-page OCR is now fallback (async S3 Textract is primary path)
+                        time.sleep(0.05)  # 50ms delay between requests (minimal)
+                        
+                        # Use Textract detect_document_text on the image
+                        response = textract_client.detect_document_text(
+                            Document={'Bytes': img_data}
+                        )
+                        
+                        # Extract text blocks
+                        blocks = response.get('Blocks', [])
+                        page_text_blocks = []
+                        
+                        for block in blocks:
+                            if block.get('BlockType') == 'LINE':
+                                text = block.get('Text', '').strip()
+                                if text:
+                                    page_text_blocks.append(text)
+                        
+                        # Close PDF document in worker thread (important for cleanup)
+                        pdf_document.close()
+                        return page_num, page_text_blocks
+                        
+                    except ClientError as e:
+                        error_code = e.response.get('Error', {}).get('Code', '')
+                        
+                        # Handle rate limit error with exponential backoff
+                        if error_code == 'ProvisionedThroughputExceededException' and retry_count < max_retries - 1:
+                            wait_time = backoff_seconds * (2 ** retry_count)  # Exponential backoff: 1s, 2s, 4s
+                            print(f"DEBUG: [RATE LIMIT] Page {page_num + 1} hit throughput limit. Backoff {wait_time}s (retry {retry_count + 1}/{max_retries})")
+                            time.sleep(wait_time)
+                            retry_count += 1
+                            continue
+                        else:
+                            # Non-retryable error or max retries exceeded
+                            print(f"DEBUG: Error processing page {page_num + 1}: {str(e)}")
+                            # Close document on error too
+                            try:
+                                pdf_document.close()
+                            except:
+                                pass
+                            return page_num, []
+                    except Exception as e:
+                        print(f"DEBUG: Error processing page {page_num + 1}: {str(e)}")
+                        # Close document on error too
+                        try:
+                            pdf_document.close()
+                        except:
+                            pass
+                        return page_num, []
+                
+                # Max retries exceeded
+                print(f"DEBUG: Max retries exceeded for page {page_num + 1}")
+                return page_num, []
             
-            # Process pages in parallel (up to 5 concurrent requests to avoid rate limits)
+            # RATE LIMIT FIX: Use only 2 concurrent workers (reduced from 5)
+            # This significantly reduces the chance of hitting AWS Textract rate limits
             all_text_blocks = []
             import concurrent.futures
             
-            with concurrent.futures.ThreadPoolExecutor(max_workers=5) as executor:
-                futures = {executor.submit(process_page, page_num): page_num for page_num in range(pages_to_process)}
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+                futures = {executor.submit(process_page_with_backoff, page_num): page_num for page_num in range(pages_to_process)}
                 
                 for future in concurrent.futures.as_completed(futures):
                     page_num, page_text_blocks = future.result()
@@ -439,7 +489,7 @@ class TOBBenefitExtractionService:
                         all_text_blocks.append((page_num, page_text))
                         print(f"DEBUG: Extracted {len(page_text_blocks)} text lines from page {page_num + 1} via OCR")
             
-            pdf_document.close()
+            # PDF documents already closed in worker threads - no need to close again
             
             # Sort by page number and combine
             all_text_blocks.sort(key=lambda x: x[0])
@@ -448,7 +498,7 @@ class TOBBenefitExtractionService:
             if not combined_text.strip():
                 raise ValueError("No text could be extracted from PDF pages using OCR")
             
-            print(f"DEBUG: Successfully extracted {len(combined_text)} characters from {pages_to_process} page(s) using parallel image-based OCR")
+            print(f"DEBUG: Successfully extracted {len(combined_text)} characters from {pages_to_process} page(s) using optimized parallel OCR (2 workers)")
             
             # Return in same format as analyze_document
             return {
@@ -493,21 +543,35 @@ class TOBBenefitExtractionService:
         is_cigna_sc = False
         if not is_adnic:
             is_cigna_sc = self._detect_cigna_sc_format(pdf_text, file_path)
-        
+
+        # Resolve requested category to the first available category if missing in document.
+        # Example: requested C but document has only Category 1/2 -> fallback to A.
+        effective_category = category
+        text_for_extraction = filtered_pdf_text if is_gig_pdf and location else pdf_text
+        if category:
+            effective_category, used_fallback = self._resolve_requested_category(
+                text_for_extraction,
+                category,
+                is_cigna_sc=is_cigna_sc,
+                is_adnic=is_adnic
+            )
+            if used_fallback:
+                print(
+                    f"DEBUG: Requested category '{category}' not found in TOB. "
+                    f"Using first available category '{effective_category}'."
+                )
+
         # For CIGNA SC, extract category-specific section first, then detect plan from that section
         cigna_sc_plan = None
         mapped_network = None
         if is_cigna_sc:
-            # Use filtered text for GIG PDFs, otherwise use original
-            text_for_extraction = filtered_pdf_text if is_gig_pdf and location else pdf_text
-            
             # Extract category-specific section (CAT 1 -> A, CAT 2 -> B, CAT 3 -> C) first
-            if category:
+            if effective_category:
                 # Map category to CAT label for plan detection
                 cat_mapping = {"A": "CAT 1", "B": "CAT 2", "C": "CAT 3"}
-                cat_label = cat_mapping.get(category.upper().strip(), "")
+                cat_label = cat_mapping.get(effective_category.upper().strip(), "")
                 
-                text_sample = self._extract_cigna_sc_category_section(text_for_extraction, category)
+                text_sample = self._extract_cigna_sc_category_section(text_for_extraction, effective_category)
                 if not text_sample:
                     # Fallback to general benefits section if category section not found
                     text_sample = self._extract_benefits_section(text_for_extraction)
@@ -538,7 +602,7 @@ class TOBBenefitExtractionService:
                     if cigna_sc_plan:
                         # Map plan to network
                         mapped_network = self._map_cigna_sc_plan_to_network(cigna_sc_plan)
-                        print(f"DEBUG: [CIGNA SC] Detected plan from category {category} ({cat_label}) section: '{cigna_sc_plan}' → Mapped network: '{mapped_network}'")
+                        print(f"DEBUG: [CIGNA SC] Detected plan from category {effective_category} ({cat_label}) section: '{cigna_sc_plan}' → Mapped network: '{mapped_network}'")
             else:
                 # No category provided, detect plan from full PDF
                 cigna_sc_plan = self._detect_cigna_sc_plan(text_for_extraction)
@@ -546,21 +610,17 @@ class TOBBenefitExtractionService:
                     mapped_network = self._map_cigna_sc_plan_to_network(cigna_sc_plan)
                     print(f"DEBUG: [CIGNA SC] Detected plan: '{cigna_sc_plan}' → Mapped network: '{mapped_network}'")
                 text_sample = self._extract_benefits_section(text_for_extraction)
-        elif is_adnic and category:
+        elif is_adnic and effective_category:
             # For ADNIC, extract class/category-specific section if category is provided
-            # Use filtered text for GIG PDFs, otherwise use original
-            text_for_extraction = filtered_pdf_text if is_gig_pdf and location else pdf_text
-            text_sample = self._extract_adnic_class_section(text_for_extraction, category)
+            text_sample = self._extract_adnic_class_section(text_for_extraction, effective_category)
             if not text_sample:
                 # Fallback to general benefits section if class section not found
-                print(f"DEBUG: [ADNIC] Class {category} section not found in PDF. Using general extraction.")
+                print(f"DEBUG: [ADNIC] Class {effective_category} section not found in PDF. Using general extraction.")
                 text_sample = self._extract_benefits_section(text_for_extraction)
             else:
-                print(f"DEBUG: [ADNIC] Extracted Class {category} section from PDF.")
+                print(f"DEBUG: [ADNIC] Extracted Class {effective_category} section from PDF.")
         else:
             # Smart text extraction: prioritize benefits section
-            # Use filtered text for GIG PDFs, otherwise use original
-            text_for_extraction = filtered_pdf_text if is_gig_pdf and location else pdf_text
             text_sample = self._extract_benefits_section(text_for_extraction)
         
         # Detect general CIGNA format (for network co-insurance extraction)
@@ -610,7 +670,7 @@ class TOBBenefitExtractionService:
             insurer=detected_insurer, 
             is_cigna_sc=is_cigna_sc,
             is_adnic=is_adnic,
-            category=category,
+            category=effective_category,
             location=location,
             is_gig=is_gig_pdf,
             cigna_sc_plan=cigna_sc_plan,
@@ -640,6 +700,89 @@ class TOBBenefitExtractionService:
         llm_result = self._correct_co_payment_out_patient_from_pdf(llm_result, pdf_text)
         
         return llm_result
+
+    def _resolve_requested_category(
+        self,
+        pdf_text: str,
+        requested_category: str,
+        is_cigna_sc: bool = False,
+        is_adnic: bool = False
+    ) -> Tuple[str, bool]:
+        """
+        Resolve requested category against available categories in document.
+        If requested category is missing, fallback to first available category.
+        """
+        if not requested_category or not pdf_text:
+            return requested_category, False
+
+        requested_index = self._category_to_index(requested_category)
+        if requested_index is None:
+            return requested_category, False
+
+        available_indexes = self._extract_available_category_indexes(
+            pdf_text,
+            is_cigna_sc=is_cigna_sc,
+            is_adnic=is_adnic
+        )
+        if not available_indexes or requested_index in available_indexes:
+            return requested_category, False
+
+        fallback_index = available_indexes[0]
+        fallback_category = self._index_to_category(fallback_index)
+        if not fallback_category:
+            return requested_category, False
+
+        return fallback_category, True
+
+    def _extract_available_category_indexes(
+        self,
+        pdf_text: str,
+        is_cigna_sc: bool = False,
+        is_adnic: bool = False
+    ) -> List[int]:
+        """Extract available category indexes from TOB text."""
+        indexes = set()
+        if not pdf_text:
+            return []
+
+        if is_cigna_sc:
+            for match in re.finditer(r"\bCAT\s*([1-9]\d*)\b", pdf_text, re.IGNORECASE):
+                indexes.add(int(match.group(1)))
+        elif is_adnic:
+            for match in re.finditer(r"\bClass\s+([A-Z])\b", pdf_text, re.IGNORECASE):
+                class_index = self._category_to_index(match.group(1))
+                if class_index is not None:
+                    indexes.add(class_index)
+            for match in re.finditer(r"\bClass\s+([1-9]\d*)\b", pdf_text, re.IGNORECASE):
+                indexes.add(int(match.group(1)))
+        else:
+            for match in re.finditer(r"\bCategory\s+([1-9]\d*)\b", pdf_text, re.IGNORECASE):
+                indexes.add(int(match.group(1)))
+
+        return sorted(indexes)
+
+    def _category_to_index(self, category: str) -> Optional[int]:
+        """Convert category label (A/B/C or 1/2/3) to numeric index."""
+        if not category:
+            return None
+
+        value = str(category).strip().upper()
+        if not value:
+            return None
+
+        if value.isdigit():
+            return int(value)
+
+        if len(value) == 1 and "A" <= value <= "Z":
+            return ord(value) - ord("A") + 1
+
+        return None
+
+    def _index_to_category(self, index: int) -> Optional[str]:
+        """Convert numeric category index to letter (1->A, 2->B, ...)."""
+        if not isinstance(index, int) or index < 1 or index > 26:
+            return None
+        return chr(ord("A") + index - 1)
     
     def _extract_benefits_section(self, full_text: str) -> str:
         """
@@ -3672,4 +3815,3 @@ EXAMPLES OF GOOD EXTRACTIONS:
             print(f"DEBUG: [CIGNA] Applied network co-insurance '{network_co_insurance}' to {pointer} (overriding any existing value)")
         
         return normalized_result
-

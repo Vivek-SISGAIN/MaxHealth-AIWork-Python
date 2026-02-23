@@ -25,6 +25,7 @@ import io
 import httpx
 import re
 import asyncio
+import time
 
 router = APIRouter()
 
@@ -138,15 +139,11 @@ def _create_upload_file_from_base64(base64_data: str, filename: str) -> UploadFi
             detail=f"Invalid base64 data for file '{filename}': {str(e)}"
         )
     
-    # Validate PDF header after decoding
+    # Validate PDF header after decoding — but don't fail early for image-based or encoded PDFs.
     if not file_bytes.startswith(b'%PDF'):
-        # Safely convert binary preview to hex for error message (avoid encoding issues)
+        # Safely convert binary preview to hex for debug (avoid encoding issues)
         preview_hex = file_bytes[:20].hex() if len(file_bytes) >= 20 else file_bytes.hex()
-        raise HTTPException(
-            status_code=400,
-            detail=f"Decoded file '{filename}' does not appear to be a valid PDF file. "
-                   f"Expected PDF header '%PDF', got hex: {preview_hex}"
-        )
+        print(f"DEBUG: Decoded file '{filename}' does not start with '%PDF' (hex: {preview_hex}). Continuing — will attempt image-based/Textract processing.")
     
     print(f"DEBUG: Successfully decoded base64 PDF: {filename} ({len(file_bytes)} bytes)")
     
@@ -179,15 +176,10 @@ async def _fetch_file_from_url(url: str, filename: str) -> UploadFile:
                     detail=f"Empty file received from URL '{url}' for file '{filename}'"
                 )
             
-            # Validate PDF header (PDF files start with %PDF)
+            # Validate PDF header (PDF files start with %PDF). If missing, log and continue
             if not file_bytes.startswith(b'%PDF'):
-                # Safely convert binary preview to hex for error message (avoid encoding issues)
                 preview_hex = file_bytes[:20].hex() if len(file_bytes) >= 20 else file_bytes.hex()
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"File fetched from URL '{url}' does not appear to be a valid PDF file. "
-                           f"Expected PDF header '%PDF', got hex: {preview_hex}"
-                )
+                print(f"DEBUG: File fetched from URL '{url}' does not start with '%PDF' (hex: {preview_hex}). Continuing — will attempt image-based/Textract processing.")
             
             print(f"DEBUG: Successfully fetched PDF from URL: {url} ({len(file_bytes)} bytes)")
             
@@ -215,7 +207,7 @@ async def _fetch_file_from_url(url: str, filename: str) -> UploadFile:
         )
 
 
-async def _process_file_for_network_recommendation(file: UploadFile, db: Session) -> NetworkRecommendationResponse:
+async def _process_file_for_network_recommendation(file: UploadFile, db: Session, extracted_text: Optional[str] = None) -> NetworkRecommendationResponse:
     """
     Process a single file and return network recommendation based on logo detection
     
@@ -241,15 +233,11 @@ async def _process_file_for_network_recommendation(file: UploadFile, db: Session
     try:
         # Read file content
         content = await file.read()
-        
-        # Validate PDF header
+
+        # Validate PDF header — if missing, log and continue (we'll attempt Textract OCR)
         if not content.startswith(b'%PDF'):
             preview_hex = content[:20].hex() if len(content) >= 20 else content.hex()
-            raise HTTPException(
-                status_code=400,
-                detail=f"File '{file.filename}' does not appear to be a valid PDF file. "
-                       f"Expected PDF header '%PDF', got hex: {preview_hex}"
-            )
+            print(f"DEBUG: Uploaded file '{file.filename}' does not start with '%PDF' (hex: {preview_hex}). Continuing — will attempt image-based/Textract processing.")
         
         # Create temporary file (required for PDF processing)
         with tempfile.NamedTemporaryFile(delete=False, suffix='.pdf', mode='w+b') as temp_file:
@@ -352,15 +340,22 @@ async def _process_file_for_network_recommendation(file: UploadFile, db: Session
         
         # FALLBACK: Use LLM to detect product from PDF text if logo detection failed
         try:
-            # Extract text from first page for LLM analysis
-            import fitz
-            pdf_doc = fitz.open(temp_file_path)
-            if len(pdf_doc) > 0:
-                first_page_text = pdf_doc[0].get_text()
+            # If full extracted_text is provided use that (covers image-based or encrypted PDFs)
+            if extracted_text:
+                llm_input_text = extracted_text
+            else:
+                # Extract text from first page for LLM analysis
+                import fitz
+                pdf_doc = fitz.open(temp_file_path)
+                if len(pdf_doc) > 0:
+                    llm_input_text = pdf_doc[0].get_text()
+                else:
+                    llm_input_text = ""
                 pdf_doc.close()
-                
+
+            if llm_input_text:
                 # Use LLM to detect product from text (run in thread pool to avoid blocking)
-                llm_product_result = await asyncio.to_thread(_detect_product_with_llm, first_page_text)
+                llm_product_result = await asyncio.to_thread(_detect_product_with_llm, llm_input_text)
                 if llm_product_result:
                     print(f"DEBUG: LLM detected product: {llm_product_result}")
                     return NetworkRecommendationResponse(
@@ -369,7 +364,8 @@ async def _process_file_for_network_recommendation(file: UploadFile, db: Session
                         reason=llm_product_result.get('reason', 'Product detected via LLM text analysis'),
                         company_name=llm_product_result.get('company_name'),
                         detected_type=llm_product_result.get('detected_type', 'company'),
-                        detected_from="llm_text"
+                        detected_from="llm_text",
+                        extracted_text_preview=(llm_input_text[:200] + '...') if len(llm_input_text) > 200 else llm_input_text
                     )
         except Exception as e:
             print(f"DEBUG: LLM product detection failed: {e}. Falling back to default.")
@@ -689,7 +685,23 @@ async def scan_tob_and_recommend_network(
             )
         
         # Process the first file
-        result = await _process_file_for_network_recommendation(upload_file, db)
+        # Attempt to pre-extract text once (useful for image-based PDFs so LLM gets full OCR)
+        await upload_file.seek(0)
+        extracted_text_for_reuse = None
+        try:
+            content = await upload_file.read()
+            with tempfile.NamedTemporaryFile(delete=False, suffix='.pdf', mode='w+b') as temp_file:
+                temp_file.write(content)
+                temp_file.flush()
+                temp_file_path = temp_file.name
+
+            extracted_text_for_reuse = _extract_text_from_first_two_pages(temp_file_path, max_pages_for_image_pdf=3)
+            print(f"DEBUG: Extracted text once for reuse ({len(extracted_text_for_reuse)} chars) - will pass to network detection and policy holder type")
+            os.unlink(temp_file_path)
+        except Exception as e:
+            print(f"DEBUG: Could not pre-extract text for reuse: {e}. Functions will extract independently.")
+
+        result = await _process_file_for_network_recommendation(upload_file, db, extracted_text=extracted_text_for_reuse)
         return NetworkRecommendationWrapperResponse(data=result)
     
     # Handle multipart/form-data (original implementation for backward compatibility)
@@ -704,7 +716,23 @@ async def scan_tob_and_recommend_network(
         print(f"DEBUG: Received category '{category}' in multipart/form-data (not used in processing)")
     
     # Process the file (category is ignored - always processes the file regardless of category)
-    result = await _process_file_for_network_recommendation(file, db)
+    # Attempt to pre-extract text for image-based PDFs so LLM gets full OCR
+    await file.seek(0)
+    extracted_text_for_reuse = None
+    try:
+        content = await file.read()
+        with tempfile.NamedTemporaryFile(delete=False, suffix='.pdf', mode='w+b') as temp_file:
+            temp_file.write(content)
+            temp_file.flush()
+            temp_file_path = temp_file.name
+
+        extracted_text_for_reuse = _extract_text_from_first_two_pages(temp_file_path, max_pages_for_image_pdf=3)
+        print(f"DEBUG: Extracted text once for reuse ({len(extracted_text_for_reuse)} chars) - will pass to network detection and policy holder type")
+        os.unlink(temp_file_path)
+    except Exception as e:
+        print(f"DEBUG: Could not pre-extract text for reuse: {e}. Functions will extract independently.")
+
+    result = await _process_file_for_network_recommendation(file, db, extracted_text=extracted_text_for_reuse)
     return NetworkRecommendationWrapperResponse(data=result)
 
 
@@ -779,6 +807,7 @@ def _extract_text_from_first_two_pages(file_path: str, max_pages_for_image_pdf: 
     Handles both text-based and image-based PDFs:
     - For text-based PDFs: Uses PyMuPDF directly (extracts all pages for better LLM analysis)
     - For image-based PDFs: Falls back to AWS Textract OCR (extracts ALL pages - not limited)
+    - For encrypted/obfuscated PDFs: Detects garbled text and falls back to OCR
     
     This matches the behavior of TOBBenefitExtractionService.extract_text_from_pdf()
     """
@@ -789,6 +818,81 @@ def _extract_text_from_first_two_pages(file_path: str, max_pages_for_image_pdf: 
             status_code=500,
             detail="PyMuPDF is required for PDF text extraction. Please install PyMuPDF."
         )
+    
+    def _is_text_garbled(text: str) -> bool:
+        """
+        Detect if extracted text appears to be garbled (encrypted PDF with bad encoding).
+        Garbled PDFs typically have:
+        - Unusual unicode characters mixed with special symbols
+        - Patterns like ">DBH<$IJ@H$" or similar
+        - Very high ratio of non-ASCII characters
+        - Non-readable character sequences
+        - Low ratio of common English words
+        - Very high ratio of repeated characters
+        """
+        if not text or len(text) < 50:
+            return False
+        
+        # Count non-ASCII and suspicious characters
+        non_ascii_count = sum(1 for c in text if ord(c) > 127)
+        suspicious_chars = sum(1 for c in text if c in r'><$@#%^&*()[]{}|\\')
+        
+        total_chars = len(text)
+        non_ascii_ratio = non_ascii_count / total_chars if total_chars > 0 else 0
+        suspicious_ratio = suspicious_chars / total_chars if total_chars > 0 else 0
+        
+        # Check 1: High ratio of non-ASCII and suspicious characters
+        # If more than 20% non-ASCII OR more than 15% suspicious characters, likely garbled
+        is_likely_garbled = (non_ascii_ratio > 0.20) or (suspicious_ratio > 0.15)
+        
+        if is_likely_garbled:
+            print(f"DEBUG: Text appears garbled (Check 1) - non_ascii_ratio: {non_ascii_ratio:.2%}, suspicious_ratio: {suspicious_ratio:.2%}")
+            return True
+        
+        # Check 2: Look for patterns like ">DBH<$IJ@H$" (repeated symbol groups)
+        import re
+        garbled_patterns = [
+            r'>[A-Z]{2,4}<\$[A-Z]{2,4}\$',  # Pattern like >DBH<$IJ@H$
+            r'[\x80-\xFF]{5,}',              # Long sequences of high bytes
+            r'(\d{1,3}[>\$<\|]{1,2}){5,}',  # Patterns like 123>456<789
+            r'[>\$<\|@#%^&]{5,}',            # Long sequences of special chars
+        ]
+        
+        for pattern in garbled_patterns:
+            if re.search(pattern, text):
+                print(f"DEBUG: Text appears garbled (Check 2) - Detected garbled pattern '{pattern}' in extracted text")
+                is_likely_garbled = True
+                break
+        
+        if is_likely_garbled:
+            return True
+        
+        # Check 3: Very low ratio of common English words (indicator of corrupted text)
+        # Common English words that should appear in any readable document
+        common_words = ['the', 'a', 'and', 'to', 'of', 'in', 'is', 'that', 'it', 'for', 'with', 'be', 'on', 'as', 'by', 'or', 'an', 'are', 'at', 'was', 'have', 'has', 'not', 'this', 'from']
+        
+        text_lower = text.lower()
+        text_words = re.findall(r'\b[a-z]{3,}\b', text_lower)  # Get words of 3+ characters
+        
+        if len(text_words) > 50:  # Only check if we have enough words to analyze
+            common_word_count = sum(1 for word in text_words if word in common_words)
+            common_word_ratio = common_word_count / len(text_words) if len(text_words) > 0 else 0
+            
+            # If less than 5% of words are common English words, likely corrupted
+            if common_word_ratio < 0.05:
+                print(f"DEBUG: Text appears garbled (Check 3) - common_word_ratio: {common_word_ratio:.2%} (too low for readable text)")
+                print(f"DEBUG: Sample words extracted: {text_words[:20]}")
+                return True
+        
+        # Check 4: Repeated character sequences (encrypted text often has repetitive patterns)
+        # Look for sequences where same char repeats 8+ times
+        repeated_char_pattern = r'(.)\1{7,}'
+        repeated_sequences = re.findall(repeated_char_pattern, text)
+        if len(repeated_sequences) > 5:  # More than 5 long repeated sequences
+            print(f"DEBUG: Text appears garbled (Check 4) - Found {len(repeated_sequences)} long repeated character sequences")
+            return True
+        
+        return False
     
     # Step 1: Try extracting text directly from PDF (for text-based PDFs)
     try:
@@ -811,10 +915,16 @@ def _extract_text_from_first_two_pages(file_path: str, max_pages_for_image_pdf: 
         pdf_doc.close()
         combined_text = "\n\n".join(text_parts)
         
-        # If we got substantial text, return it (text-based PDF)
+        # If we got substantial text, check if it's garbled or legitimate
         if combined_text.strip() and len(combined_text.strip()) > 100:
-            print(f"DEBUG: Successfully extracted {len(combined_text)} characters from text-based PDF ({total_pages} pages)")
-            return combined_text
+            # Check if text looks garbled (encrypted PDF with wrong encoding)
+            if _is_text_garbled(combined_text):
+                print(f"DEBUG: Extracted text looks garbled ({len(combined_text)} chars). PDF may be encrypted with bad encoding. Using AWS Textract OCR instead...")
+                # Fall through to OCR
+            else:
+                # Text looks good, return it
+                print(f"DEBUG: Successfully extracted {len(combined_text)} characters from text-based PDF ({total_pages} pages)")
+                return combined_text
         
         # If no text or very little text, PDF is likely image-based
         print(f"DEBUG: No text extracted from PDF (extracted {len(combined_text)} chars). PDF appears to be image-based. Using AWS Textract OCR...")
@@ -830,40 +940,40 @@ def _extract_text_from_first_two_pages(file_path: str, max_pages_for_image_pdf: 
         if not textract_parser.client:
             raise ValueError("AWS Textract client not initialized. Check AWS credentials in environment variables.")
         
-        print(f"DEBUG: Using AWS Textract to extract text from image-based PDF (extracting ALL pages for network detection)...")
+        print(f"DEBUG: Using AWS Textract to extract text from image-based or encrypted PDF...")
         
-        # For image-based PDFs, extract ALL pages (not limited to 3) because network info can be on any page
-        # This matches the behavior of extract_text_from_pdf()
+        # For image-based PDFs, prioritize async S3 for speed (20-30s), then fallback to page-by-page OCR
         from app.services.tob_benefit_extraction_service import TOBBenefitExtractionService
+        from app.config import settings
         extraction_service = TOBBenefitExtractionService()
         
         textract_result = None
-        try:
-            # Use image-based extraction WITHOUT page limit (extract all pages for network detection)
-            textract_result = extraction_service._extract_text_from_pdf_as_images(file_path, textract_parser.client, max_pages=None)
-            print(f"DEBUG: Successfully extracted text from all pages using image-based OCR")
-        except Exception as image_error:
-            print(f"DEBUG: Image-based extraction failed: {str(image_error)}. Trying analyze_document as fallback...")
+        
+        # Strategy 1: Try async S3 API first (faster, 20-30s) if bucket is configured
+        if getattr(settings, 'AWS_S3_BUCKET', None):
+            print(f"DEBUG: S3 configured. Trying async Textract API first for faster multi-page processing...")
             try:
-                # Fallback to analyze_document (processes whole PDF but supports tables/forms)
-                textract_result = textract_parser.analyze_document(file_path)
-                print(f"DEBUG: AWS Textract analyze_document successful (fallback)")
-            except Exception as analyze_error:
-                error_str = str(analyze_error)
-                print(f"DEBUG: AWS Textract analyze_document also failed: {error_str}")
-                
-                # If analyze_document fails, try async API for multi-page PDFs
-                if "UnsupportedDocumentException" in error_str or "unsupported document format" in error_str.lower():
-                    print(f"DEBUG: PDF format not supported by analyze_document. Trying async StartDocumentTextDetection API...")
-                    try:
-                        # Fallback to async API (processes all pages for network detection)
-                        textract_result = extraction_service._extract_text_using_async_api(file_path, textract_parser.client)
-                        print(f"DEBUG: Successfully used async API for faster extraction")
-                    except Exception as async_error2:
-                        print(f"DEBUG: Async API also failed: {str(async_error2)}")
-                        raise
-                else:
-                    # Re-raise other errors
+                textract_result = extraction_service._extract_text_using_async_api(file_path, textract_parser.client)
+                print(f"DEBUG: Successfully extracted text using async S3 Textract API")
+            except Exception as async_error:
+                print(f"DEBUG: Async S3 Textract failed: {str(async_error)}. Falling back to page-by-page OCR...")
+                textract_result = None  # Reset and try fallback
+        
+        # Strategy 2: If async S3 unavailable or failed, use page-by-page OCR (slower, 45-50s)
+        if not textract_result:
+            try:
+                print(f"DEBUG: Using page-by-page OCR with rate-limiting (2 workers + exponential backoff)...")
+                textract_result = extraction_service._extract_text_from_pdf_as_images(file_path, textract_parser.client, max_pages=None)
+                print(f"DEBUG: Successfully extracted text from all pages using rate-limited OCR")
+            except Exception as image_error:
+                print(f"DEBUG: Page-by-page OCR failed: {str(image_error)}. Trying analyze_document as fallback...")
+                try:
+                    # Fallback to analyze_document (processes whole PDF but supports tables/forms)
+                    textract_result = textract_parser.analyze_document(file_path)
+                    print(f"DEBUG: AWS Textract analyze_document successful (fallback)")
+                except Exception as analyze_error:
+                    error_str = str(analyze_error)
+                    print(f"DEBUG: AWS Textract analyze_document also failed: {error_str}")
                     raise
         
         if not textract_result:
@@ -875,15 +985,45 @@ def _extract_text_from_first_two_pages(file_path: str, max_pages_for_image_pdf: 
         if not extracted_text or not extracted_text.strip():
             raise ValueError("AWS Textract extracted no text from PDF. The PDF may be corrupted or unreadable.")
         
-        print(f"DEBUG: Successfully extracted {len(extracted_text)} characters from image-based PDF using AWS Textract OCR (all pages)")
+        print(f"DEBUG: Successfully extracted {len(extracted_text)} characters from image-based or encrypted PDF using AWS Textract (async S3 or page-by-page OCR)")
         return extracted_text
         
     except Exception as e:
         # If Textract also fails, raise an error
         raise HTTPException(
             status_code=500,
-            detail=f"Failed to extract text from PDF (both PyMuPDF and AWS Textract failed): {str(e)}. The PDF may be corrupted or unreadable."
+            detail=f"Failed to extract text from PDF (both PyMuPDF and AWS Textract failed): {str(e)}. The PDF may be corrupted, encrypted, or unreadable."
         )
+
+
+def _load_insurers_cache(sql_server_db: Session) -> Dict[str, tuple]:
+    """
+    Load all insurers into memory once for fast caching during request.
+    Returns dict mapping uppercase insurer name -> (ID, name) tuple
+    
+    Optimization: Eliminates repeated database queries for insurance matching.
+    """
+    from sqlalchemy import text
+    
+    try:
+        query = text("""
+            SELECT ID, InsurerName
+            FROM dbo.Insurers
+            WHERE IsArchived = 0
+            ORDER BY ID
+        """)
+        result = sql_server_db.execute(query)
+        insurers = {}
+        for row in result.fetchall():
+            insurer_id, insurer_name = row[0], row[1]
+            # Map by uppercase name for case-insensitive lookup
+            insurers[insurer_name.upper()] = (insurer_id, insurer_name)
+        
+        print(f"DEBUG: Loaded {len(insurers)} insurers into cache")
+        return insurers
+    except Exception as e:
+        print(f"WARNING: Failed to load insurers cache: {e}. Proceeding without cache.")
+        return {}
 
 
 def _map_insurer_to_tpa(insurer_name: Optional[str], local_network: Optional[str] = None) -> Optional[str]:
@@ -999,9 +1139,15 @@ def _map_insurer_to_tpa(insurer_name: Optional[str], local_network: Optional[str
     return None
 
 
-def _match_insurer_name(sql_server_db: Session, extracted_insurer_name: Optional[str]) -> Dict[str, Any]:
+def _match_insurer_name(sql_server_db: Session, extracted_insurer_name: Optional[str], insurers_cache: Optional[Dict[str, tuple]] = None) -> Dict[str, Any]:
     """
     Match extracted insurer name to database insurers
+    Uses cache if provided, otherwise falls back to limited SQL queries (optimized version)
+    
+    Args:
+        sql_server_db: Database session
+        extracted_insurer_name: Insurer name to match
+        insurers_cache: Dict mapping uppercase insurer names to (ID, name) tuples
     
     Returns:
         Dict with 'insurer' (name), 'insurer_id' (ID)
@@ -1013,14 +1159,12 @@ def _match_insurer_name(sql_server_db: Session, extracted_insurer_name: Optional
     from sqlalchemy import text
     import re
     
-    # Limit extracted name length to avoid SQL errors (nvarchar vs ntext issues)
-    # Insurer names are typically short (under 100 chars), so limit to 200 chars for safety
+    # Limit extracted name length to avoid SQL errors
     if len(extracted_insurer_name) > 200:
         extracted_insurer_name = extracted_insurer_name[:200]
         print(f"DEBUG: Truncated insurer name to 200 chars to avoid SQL errors")
     
-    # Map product/brand names to actual insurer names
-    # SmartCare is a Cigna product, so map it to CIGNA
+    # Product-to-insurer mapping
     insurer_name_mapping = {
         "smartcare": "CIGNA",
         "smart care": "CIGNA",
@@ -1028,14 +1172,25 @@ def _match_insurer_name(sql_server_db: Session, extracted_insurer_name: Optional
         "cigna smart care": "CIGNA",
         "smartcare by cigna": "CIGNA",
         "smart care by cigna": "CIGNA",
+        "SmartCare plan": "CIGNA",
+        "smartcare plan": "CIGNA",
+        "Smartcare plan": "CIGNA",
     }
     
-    # Check if extracted name matches any mapped product names (exact match)
     extracted_lower = extracted_insurer_name.strip().lower()
+    
+    # Check if extracted name matches mapped product names (exact match)
     if extracted_lower in insurer_name_mapping:
         mapped_insurer = insurer_name_mapping[extracted_lower]
         print(f"DEBUG: Mapped '{extracted_insurer_name}' to insurer '{mapped_insurer}'")
-        # Now match the mapped insurer name
+        
+        # Use cache if available
+        if insurers_cache:
+            if mapped_insurer in insurers_cache:
+                insurer_id, insurer_name = insurers_cache[mapped_insurer]
+                return {"insurer": insurer_name, "insurer_id": insurer_id}
+        
+        # Fallback to database
         query_mapped = text("""
             SELECT ID, InsurerName
             FROM dbo.Insurers
@@ -1047,11 +1202,15 @@ def _match_insurer_name(sql_server_db: Session, extracted_insurer_name: Optional
         if match_mapped:
             return {"insurer": match_mapped[1], "insurer_id": match_mapped[0]}
     
-    # Check if extracted name contains SmartCare/Cigna keywords (substring match)
-    # This handles variations like "Cigna SmartCare", "SmartCare by Cigna", etc.
+    # Check if SmartCare/Cigna keywords (substring match)
     if "smartcare" in extracted_lower or "smart care" in extracted_lower:
         if "cigna" in extracted_lower or extracted_lower.startswith("smart"):
             print(f"DEBUG: Detected SmartCare/Cigna product in '{extracted_insurer_name}', mapping to CIGNA")
+            
+            if insurers_cache and "CIGNA" in insurers_cache:
+                insurer_id, insurer_name = insurers_cache["CIGNA"]
+                return {"insurer": insurer_name, "insurer_id": insurer_id}
+            
             query_cigna = text("""
                 SELECT ID, InsurerName
                 FROM dbo.Insurers
@@ -1063,9 +1222,14 @@ def _match_insurer_name(sql_server_db: Session, extracted_insurer_name: Optional
             if match_cigna:
                 return {"insurer": match_cigna[1], "insurer_id": match_cigna[0]}
     
-    # Check if extracted name contains just "Cigna" (for cases where LLM extracts just "Cigna")
+    # Check if just "Cigna"
     if extracted_lower == "cigna" or extracted_lower == "cigna insurance" or extracted_lower == "cigna international":
         print(f"DEBUG: Detected 'Cigna' in '{extracted_insurer_name}', matching to CIGNA")
+        
+        if insurers_cache and "CIGNA" in insurers_cache:
+            insurer_id, insurer_name = insurers_cache["CIGNA"]
+            return {"insurer": insurer_name, "insurer_id": insurer_id}
+        
         query_cigna_direct = text("""
             SELECT ID, InsurerName
             FROM dbo.Insurers
@@ -1077,129 +1241,101 @@ def _match_insurer_name(sql_server_db: Session, extracted_insurer_name: Optional
         if match_cigna_direct:
             return {"insurer": match_cigna_direct[1], "insurer_id": match_cigna_direct[0]}
     
-    # Normalize the extracted name for matching
     normalized_extracted = extracted_insurer_name.strip().upper()
     
-    # Extract key words from extracted name (remove common words like "AND", "CO", "COMPANY", etc.)
-    common_words = {"AND", "OR", "THE", "CO", "COMPANY", "INSURANCE", "REINSURANCE", "NATIONAL", "INTERNATIONAL", "GROUP", "HOLDING", "LLC", "LTD", "LIMITED"}
-    extracted_words = set(re.findall(r'\b\w+\b', normalized_extracted))
-    extracted_key_words = extracted_words - common_words
-    
-    # Try exact match first (case-insensitive)
-    query = text("""
-        SELECT ID, InsurerName
-        FROM dbo.Insurers
-        WHERE IsArchived = 0
-          AND UPPER(InsurerName) = :insurer_name
-    """)
-    
-    result = sql_server_db.execute(query, {"insurer_name": normalized_extracted})
-    match = result.fetchone()
-    
-    if match:
-        print(f"DEBUG: Exact match found for '{extracted_insurer_name}': {match[1]}")
-        return {"insurer": match[1], "insurer_id": match[0]}
-    
-    # Try partial match (extracted name contains insurer name)
-    query_partial = text("""
-        SELECT ID, InsurerName
-        FROM dbo.Insurers
-        WHERE IsArchived = 0
-          AND UPPER(InsurerName) LIKE :insurer_name
-    """)
-    
-    result_partial = sql_server_db.execute(query_partial, {"insurer_name": f"%{normalized_extracted}%"})
-    match_partial = result_partial.fetchone()
-    
-    if match_partial:
-        print(f"DEBUG: Partial match (insurer contains extracted) found for '{extracted_insurer_name}': {match_partial[1]}")
-        return {"insurer": match_partial[1], "insurer_id": match_partial[0]}
-    
-    # Try reverse partial match (extracted name contains insurer name)
-    query_reverse = text("""
-        SELECT ID, InsurerName
-        FROM dbo.Insurers
-        WHERE IsArchived = 0
-          AND :insurer_name LIKE '%' + UPPER(InsurerName) + '%'
-    """)
-    
-    result_reverse = sql_server_db.execute(query_reverse, {"insurer_name": normalized_extracted})
-    match_reverse = result_reverse.fetchone()
-    
-    if match_reverse:
-        print(f"DEBUG: Reverse partial match (extracted contains insurer) found for '{extracted_insurer_name}': {match_reverse[1]}")
-        return {"insurer": match_reverse[1], "insurer_id": match_reverse[0]}
-    
-    # Try keyword-based matching (extract key words and match against insurer names)
-    if extracted_key_words:
-        # Get all insurers and check for keyword matches
-        query_all = text("""
-            SELECT ID, InsurerName
-            FROM dbo.Insurers
-            WHERE IsArchived = 0
-        """)
-        result_all = sql_server_db.execute(query_all)
-        all_insurers = result_all.fetchall()
+    # **OPTIMIZED: Use cache if provided, otherwise do limited queries**
+    if insurers_cache:
+        print(f"DEBUG: Searching insurers cache for '{extracted_insurer_name}'")
+        
+        # Try exact match in cache
+        if normalized_extracted in insurers_cache:
+            insurer_id, insurer_name = insurers_cache[normalized_extracted]
+            print(f"DEBUG: Exact match found in cache for '{extracted_insurer_name}': {insurer_name}")
+            return {"insurer": insurer_name, "insurer_id": insurer_id}
+        
+        # Try partial matches in cache (extracted contains insurer name or vice versa)
+        common_words = {"AND", "OR", "THE", "CO", "COMPANY", "INSURANCE", "REINSURANCE", "NATIONAL", "INTERNATIONAL", "GROUP", "HOLDING", "LLC", "LTD", "LIMITED"}
+        extracted_words = set(re.findall(r'\b\w+\b', normalized_extracted)) - common_words
         
         best_match = None
-        best_match_score = 0
+        best_score = 0
         
-        for insurer in all_insurers:
-            insurer_id = insurer[0]
-            insurer_name = insurer[1].upper()
-            
-            # Skip "OTHER / NOT AVAILABLE"
-            if insurer_id == 5:
+        for insurer_name_upper, (insurer_id, insurer_name) in insurers_cache.items():
+            if insurer_id == 5:  # Skip NOT AVAILABLE
                 continue
             
-            # Extract key words from insurer name
-            insurer_words = set(re.findall(r'\b\w+\b', insurer_name))
-            insurer_key_words = insurer_words - common_words
+            # Exact match
+            if insurer_name_upper == normalized_extracted:
+                print(f"DEBUG: Exact cache match found for '{extracted_insurer_name}': {insurer_name}")
+                return {"insurer": insurer_name, "insurer_id": insurer_id}
             
-            # Calculate match score based on common key words
-            common_key_words = extracted_key_words & insurer_key_words
-            if common_key_words:
-                # Calculate score: more common words = better match
-                # Also prioritize matches where key words appear in similar positions
-                score = len(common_key_words)
-                
-                # Bonus for acronym matches (e.g., "DNI" in both)
-                extracted_acronyms = re.findall(r'\b[A-Z]{2,}\b', normalized_extracted)
-                insurer_acronyms = re.findall(r'\b[A-Z]{2,}\b', insurer_name)
-                if extracted_acronyms and insurer_acronyms:
-                    if any(acr in insurer_acronyms for acr in extracted_acronyms):
-                        score += 5  # Strong bonus for acronym match
-                
-                # Bonus if main words match (first few key words)
-                extracted_main_words = sorted(list(extracted_key_words))[:3]
-                insurer_main_words = sorted(list(insurer_key_words))[:3]
-                if extracted_main_words and insurer_main_words:
-                    if extracted_main_words[0] in insurer_main_words:
-                        score += 3
-                
-                if score > best_match_score:
-                    best_match_score = score
-                    best_match = insurer
+            # Substring matches
+            if normalized_extracted in insurer_name_upper or insurer_name_upper in normalized_extracted:
+                print(f"DEBUG: Substring match in cache for '{extracted_insurer_name}': {insurer_name}")
+                return {"insurer": insurer_name, "insurer_id": insurer_id}
+            
+            # Keyword match
+            insurer_words = set(re.findall(r'\b\w+\b', insurer_name_upper)) - common_words
+            common_keyw = extracted_words & insurer_words
+            if common_keyw:
+                score = len(common_keyw)
+                if score > best_score:
+                    best_score = score
+                    best_match = (insurer_id, insurer_name)
         
-        if best_match and best_match_score >= 2:  # Require at least 2 matching keywords
-            print(f"DEBUG: Keyword match found for '{extracted_insurer_name}': {best_match[1]} (score: {best_match_score})")
-            return {"insurer": best_match[1], "insurer_id": best_match[0]}
+        if best_match and best_score >= 2:
+            insurer_id, insurer_name = best_match
+            print(f"DEBUG: Keyword match in cache for '{extracted_insurer_name}': {insurer_name} (score: {best_score})")
+            return {"insurer": insurer_name, "insurer_id": insurer_id}
     
-    # No match found - return "OTHER / NOT AVAILABLE" insurer (ID: 5)
+    # **FALLBACK: If no cache, use optimized single batch query instead of 4-5 queries**
+    print(f"DEBUG: No cache match, using batch SQL query for '{extracted_insurer_name}'")
+    
+    # Single optimized query with UNION for multiple strategies
+    query_optimized = text("""
+        SELECT TOP 1 ID, InsurerName, 1 AS match_priority
+        FROM dbo.Insurers
+        WHERE IsArchived = 0 AND UPPER(InsurerName) = :name
+        UNION ALL
+        SELECT TOP 1 ID, InsurerName, 2
+        FROM dbo.Insurers
+        WHERE IsArchived = 0 AND UPPER(InsurerName) LIKE :name_partial
+        UNION ALL
+        SELECT TOP 1 ID, InsurerName, 3
+        FROM dbo.Insurers
+        WHERE IsArchived = 0 AND :name LIKE '%' + UPPER(InsurerName) + '%'
+        ORDER BY match_priority
+    """)
+    
+    result_optimized = sql_server_db.execute(
+        query_optimized,
+        {"name": normalized_extracted, "name_partial": f"%{normalized_extracted}%"}
+    )
+    match_optimized = result_optimized.fetchone()
+    
+    if match_optimized:
+        print(f"DEBUG: Batch query match found for '{extracted_insurer_name}': {match_optimized[1]}")
+        return {"insurer": match_optimized[1], "insurer_id": match_optimized[0]}
+    
+    # Return NOT AVAILABLE as fallback
     print(f"DEBUG: No match found for '{extracted_insurer_name}', returning OTHER / NOT AVAILABLE")
+    
+    if insurers_cache and "OTHER / NOT AVAILABLE" in insurers_cache:
+        insurer_id, insurer_name = insurers_cache["OTHER / NOT AVAILABLE"]
+        return {"insurer": insurer_name, "insurer_id": insurer_id}
+    
+    # Fallback query
     query_not_available = text("""
         SELECT ID, InsurerName
         FROM dbo.Insurers
         WHERE ID = 5 AND IsArchived = 0
     """)
-    
     result_not_available = sql_server_db.execute(query_not_available)
     not_available_insurer = result_not_available.fetchone()
     
     if not_available_insurer:
         return {"insurer": not_available_insurer[1], "insurer_id": not_available_insurer[0]}
     else:
-        # Fallback if ID 5 doesn't exist or is archived
         return {"insurer": "NOT AVAILABLE", "insurer_id": None}
 
 
@@ -2544,33 +2680,45 @@ async def _get_plan_recommendation_for_category(
                 print(f"DEBUG: MAXGLOBAL + NEURON detected but local_network '{local_network}' is not SmartCare 1/2/3. Only SmartCare mappings allowed. Rejecting local_network for TPA/old logic.")
                 local_network = None  # Clear local_network to prevent fallback mapping
         
-        # NEW LOGIC: If TPA is not provided, use "(Other)" TPA based on claim handler
+        # NEW LOGIC: If TPA is not provided, infer it from local_network and claim_handler
         # This handles cases where TPA is not found in PDF but we have claim handler + local network
         effective_tpa = tpa
         effective_local_network = local_network
         
         if not effective_tpa and claim_handler_name and local_network:
-            # Map claim handler to corresponding "(Other)" TPA
-            claim_handler_upper = claim_handler_name.upper()
-            if claim_handler_upper == "NAS":
-                effective_tpa = "NAS  (Other)"  # Note: double space in JSON
-            elif claim_handler_upper == "MEDNET":
-                effective_tpa = "Mednet (Other)"
-            elif claim_handler_upper == "NEURON":
-                effective_tpa = "Neuron  (Other)"  # Note: double space in JSON
+            # CRITICAL: For MAXGLOBAL + NEURON, check if local_network is SmartCare/Cigna Open
+            # If so, infer TPA as "Cigna SmartCare" instead of "Neuron (Other)"
+            local_network_upper = local_network.upper().strip()
+            is_cigna_smartcare_network = ("CIGNA" in local_network_upper and "OPEN" in local_network_upper) or \
+                                         ("SMARTCARE" in local_network_upper) or \
+                                         ("SMART CARE" in local_network_upper)
             
-            # Extract tier from local network if it contains claim handler name
-            # Examples: "NAS RN" -> "RN", "NEURON CN" -> "CN", "MEDNET Gold" -> "Gold"
-            if effective_tpa:
-                local_network_upper = local_network.upper().strip()
-                claim_handler_upper_stripped = claim_handler_upper.strip()
+            if is_maxglobal_neuron and is_cigna_smartcare_network:
+                # For Cigna SmartCare networks, use "Cigna SmartCare" as TPA
+                effective_tpa = "Cigna SmartCare"
+                print(f"DEBUG: MAXGLOBAL+NEURON detected with Cigna SmartCare network. Using TPA='Cigna SmartCare' for network_engine mapping")
+            else:
+                # Map claim handler to corresponding "(Other)" TPA for non-SmartCare networks
+                claim_handler_upper = claim_handler_name.upper()
+                if claim_handler_upper == "NAS":
+                    effective_tpa = "NAS  (Other)"  # Note: double space in JSON
+                elif claim_handler_upper == "MEDNET":
+                    effective_tpa = "Mednet (Other)"
+                elif claim_handler_upper == "NEURON":
+                    effective_tpa = "Neuron  (Other)"  # Note: double space in JSON
                 
-                # Remove claim handler name from local network to get tier
-                if local_network_upper.startswith(claim_handler_upper_stripped):
-                    tier_part = local_network_upper.replace(claim_handler_upper_stripped, "").strip()
-                    if tier_part:
-                        effective_local_network = tier_part
-                        print(f"DEBUG: Extracted tier '{tier_part}' from local_network '{local_network}' for claim handler '{claim_handler_name}'")
+                # Extract tier from local network if it contains claim handler name
+                # Examples: "NAS RN" -> "RN", "NEURON CN" -> "CN", "MEDNET Gold" -> "Gold"
+                if effective_tpa:
+                    local_network_upper = local_network.upper().strip()
+                    claim_handler_upper_stripped = claim_handler_upper.strip()
+                    
+                    # Remove claim handler name from local network to get tier
+                    if local_network_upper.startswith(claim_handler_upper_stripped):
+                        tier_part = local_network_upper.replace(claim_handler_upper_stripped, "").strip()
+                        if tier_part:
+                            effective_local_network = tier_part
+                            print(f"DEBUG: Extracted tier '{tier_part}' from local_network '{local_network}' for claim handler '{claim_handler_name}'")
                 
                 print(f"DEBUG: TPA is null, using '(Other)' TPA based on claim handler: '{effective_tpa}', effective_local_network: '{effective_local_network}'")
         
@@ -2948,7 +3096,8 @@ async def _process_file_for_network_detection(
     allowed_networks: List[str],
     sql_server_db: Session,
     extracted_text: Optional[str] = None,  # Optional pre-extracted text to avoid re-extraction
-    category: Optional[str] = None  # When set, extract network from this category's section only (e.g. "B" -> NAS SRN from CATEGORY B page)
+    category: Optional[str] = None,  # When set, extract network from this category's section only (e.g. "B" -> NAS SRN from CATEGORY B page)
+    insurers_cache: Optional[Dict[str, tuple]] = None  # **OPTIMIZATION: Cached insurers dict**
 ) -> NetworkDetectionResponse:
     """
     Process a single file and return network detection result
@@ -3027,27 +3176,42 @@ async def _process_file_for_network_detection(
                             img_bytes.seek(0)
                             image_bytes = img_bytes.read()
                             
-                            # Use AWS Textract to extract text from image
-                            response = textract_parser.client.detect_document_text(
-                                Document={'Bytes': image_bytes}
-                            )
+                            # Use AWS Textract to extract text from image (with backoff for rate limits)
+                            from botocore.exceptions import ClientError
+                            response = None
+                            for attempt in range(2):  # Retry once on rate limit
+                                try:
+                                    time.sleep(0.3)  # Delay before calling Textract
+                                    response = textract_parser.client.detect_document_text(
+                                        Document={'Bytes': image_bytes}
+                                    )
+                                    break
+                                except ClientError as e:
+                                    error_code = e.response.get('Error', {}).get('Code', '')
+                                    if error_code == 'ProvisionedThroughputExceededException' and attempt < 1:
+                                        print(f"DEBUG: [RATE LIMIT] Logo OCR hit throughput limit. Backoff 2s...")
+                                        time.sleep(2)
+                                        continue
+                                    else:
+                                        raise
                             
-                            # Extract text from response
-                            logo_text_blocks = []
-                            for block in response.get('Blocks', []):
-                                if block.get('BlockType') == 'LINE':
-                                    text = block.get('Text', '').strip()
-                                    if text:
-                                        logo_text_blocks.append(text)
-                            
-                            logo_text = ' '.join(logo_text_blocks)
-                            if logo_text:
-                                print(f"DEBUG: Extracted text from logo image {img_idx + 1}: {logo_text[:100]}")
+                            if response:
+                                # Extract text from response
+                                logo_text_blocks = []
+                                for block in response.get('Blocks', []):
+                                    if block.get('BlockType') == 'LINE':
+                                        text = block.get('Text', '').strip()
+                                        if text:
+                                            logo_text_blocks.append(text)
                                 
-                                # Extract just company name keywords from logo text (remove policy numbers, dates, etc.)
-                                # Limit logo text to first 200 chars to avoid SQL errors with very long strings
-                                logo_text_limited = logo_text[:200] if len(logo_text) > 200 else logo_text
-                                
+                                logo_text = ' '.join(logo_text_blocks)
+                                if logo_text:
+                                    print(f"DEBUG: Extracted text from logo image {img_idx + 1}: {logo_text[:100]}")
+                                    
+                                    # Extract just company name keywords from logo text (remove policy numbers, dates, etc.)
+                                    # Limit logo text to first 200 chars to avoid SQL errors with very long strings
+                                    logo_text_limited = logo_text[:200] if len(logo_text) > 200 else logo_text
+                                    
                                 # Extract company name keywords - look for common insurer name patterns
                                 logo_text_lower = logo_text_limited.lower()
                                 company_name_parts = []
@@ -3093,12 +3257,12 @@ async def _process_file_for_network_detection(
                                 
                                 # Try to match this text against Insurers table
                                 try:
-                                    insurer_match_logo = _match_insurer_name(sql_server_db, logo_text_for_matching)
+                                    insurer_match_logo = _match_insurer_name(sql_server_db, logo_text_for_matching, insurers_cache)
                                 except Exception as match_error:
                                     print(f"DEBUG: Error matching insurer from logo text: {match_error}. Trying with shorter text...")
                                     # Try with just first 50 chars
                                     logo_text_for_matching = logo_text_limited[:50]
-                                    insurer_match_logo = _match_insurer_name(sql_server_db, logo_text_for_matching)
+                                    insurer_match_logo = _match_insurer_name(sql_server_db, logo_text_for_matching, insurers_cache)
                                 if insurer_match_logo.get('insurer') and insurer_match_logo.get('insurer') != "NOT AVAILABLE":
                                     insurer_from_logo = insurer_match_logo.get('insurer')
                                     matched_insurer_id = insurer_match_logo.get('insurer_id')
@@ -3336,7 +3500,7 @@ async def _process_file_for_network_detection(
         elif extracted_insurer_name:
             # Match insurer name from text to database
             print(f"DEBUG: Extracted insurer name from LLM text: '{extracted_insurer_name}'")
-            insurer_match = _match_insurer_name(sql_server_db, extracted_insurer_name)
+            insurer_match = _match_insurer_name(sql_server_db, extracted_insurer_name, insurers_cache)
             matched_insurer = insurer_match.get('insurer')
             matched_insurer_id = insurer_match.get('insurer_id')
             insurer_source = "text"
@@ -3634,11 +3798,15 @@ async def _process_file_for_network_detection(
         mapped_local_network = None
         
         # If LLM provided original local_network, use it directly (no database validation)
-        # Return what LLM found from PDF - don't check database
+        # BUT: if we have a Cigna/SmartCare plan mapping from the category section, prefer that
         if original_llm_local_network:
-            # Use the original LLM value directly - return what was found in PDF
-            local_network = original_llm_local_network
-            print(f"DEBUG: Using LLM-detected local_network from PDF: '{local_network}' (no database validation)")
+            if cigna_plan_from_section:
+                # Prefer plan-derived mapping for Cigna/SmartCare over LLM's picked tier
+                print(f"DEBUG: cigna_plan_from_section present ('{cigna_plan_from_section[1]}') - preferring plan mapping over LLM-detected local_network '{original_llm_local_network}'")
+            else:
+                # Use the original LLM value directly - return what was found in PDF
+                local_network = original_llm_local_network
+                print(f"DEBUG: Using LLM-detected local_network from PDF: '{local_network}' (no database validation)")
         else:
             # Validate local_network against database - but keep original value if not found (user will do mapping later)
             # Also exclude local networks that contain claim handler names (NAS, NEURON, MEDNET, etc.)
@@ -4034,7 +4202,8 @@ async def _process_single_file(
     total_members_value: Optional[int],
     db: Session,
     sql_server_db: Session,
-    default_insurer_cache: Optional[Dict[str, Any]] = None
+    default_insurer_cache: Optional[Dict[str, Any]] = None,
+    insurers_cache: Optional[Dict[str, tuple]] = None  # **OPTIMIZATION: Cached insurers dict**
 ) -> CombinedTOBAnalysisWithCategoryResponse:
     """
     Process a single file completely and return analysis result.
@@ -4082,7 +4251,7 @@ async def _process_single_file(
         upload_file2 = _create_upload_file_from_bytes(file_bytes, filename)
         
         network_task = _process_file_for_network_detection(upload_file1, product_name, allowed_networks, sql_server_db, extracted_text=extracted_text_for_reuse, category=category)
-        product_task = _process_file_for_network_recommendation(upload_file2, db)
+        product_task = _process_file_for_network_recommendation(upload_file2, db, extracted_text=extracted_text_for_reuse)
         
         # Wait for both to complete in parallel
         network_result, product_result = await asyncio.gather(network_task, product_task)
@@ -4124,7 +4293,7 @@ async def _process_single_file(
             # Skip common non-insurer terms that might be detected as company names
             skip_terms = ["individual", "personal", "family", "group", "company", "corporate"]
             if company_name_lower not in skip_terms:
-                company_insurer_match = _match_insurer_name(sql_server_db, product_result.company_name)
+                company_insurer_match = _match_insurer_name(sql_server_db, product_result.company_name, insurers_cache)
                 if company_insurer_match.get('insurer') and company_insurer_match.get('insurer') != "OTHER / NOT AVAILABLE":
                     final_insurer = company_insurer_match.get('insurer')
                     final_insurer_id = company_insurer_match.get('insurer_id')
@@ -4193,7 +4362,7 @@ async def _process_single_file(
         )
     else:
         # PARALLEL: Run product recommendation first, then network detection in parallel with policy holder type
-        product_result = await _process_file_for_network_recommendation(upload_file, db)
+        product_result = await _process_file_for_network_recommendation(upload_file, db, extracted_text=extracted_text_for_reuse)
         product_name = product_result.recommended_network.lower()
         
         allowed_networks = _get_allowed_networks_for_product(product_name)
@@ -4412,7 +4581,7 @@ async def _process_single_file(
             # Skip common non-insurer terms that might be detected as company names
             skip_terms = ["individual", "personal", "family", "group", "company", "corporate"]
             if company_name_lower not in skip_terms:
-                company_insurer_match = _match_insurer_name(sql_server_db, product_result.company_name)
+                company_insurer_match = _match_insurer_name(sql_server_db, product_result.company_name, insurers_cache)
                 if company_insurer_match.get('insurer') and company_insurer_match.get('insurer') != "OTHER / NOT AVAILABLE":
                     final_insurer = company_insurer_match.get('insurer')
                     final_insurer_id = company_insurer_match.get('insurer_id')
@@ -4581,6 +4750,9 @@ async def analyze_tob(
     - policy_holder_type: Policy holder type determined from number of members (when manual=true or when TOB is processed)
     - tpa: TPA (Third Party Administrator) name if available in PDF (e.g., "DubaiCare", "Aafiya TPA", etc.) or null if not found
     """
+    # **OPTIMIZATION: Load insurers cache once per request (Phase 2)**
+    insurers_cache = _load_insurers_cache(sql_server_db)
+    
     # Detect content type and handle JSON vs multipart/form-data
     content_type = request.headers.get("content-type", "").lower()
     
@@ -4886,7 +5058,7 @@ async def analyze_tob(
         
         # Step 2: Process all files in parallel (with shared cache)
         processing_tasks = [
-            _process_single_file(file_data, file_bytes, total_members_value, db, sql_server_db, default_insurer_cache)
+            _process_single_file(file_data, file_bytes, total_members_value, db, sql_server_db, default_insurer_cache, insurers_cache)
             for file_data, file_bytes in validated_files
         ]
         results = await asyncio.gather(*processing_tasks, return_exceptions=True)
@@ -5188,7 +5360,7 @@ async def analyze_tob(
             # Still detect local network from TOB (use category so we get network from Cat B page, e.g. NAS SRN)
             allowed_networks = _get_allowed_networks_for_product(product_name)
             await upload_file.seek(0)
-            network_result = await _process_file_for_network_detection(upload_file, product_name, allowed_networks, sql_server_db, extracted_text=extracted_text_for_reuse, category=category)
+            network_result = await _process_file_for_network_detection(upload_file, product_name, allowed_networks, sql_server_db, extracted_text=extracted_text_for_reuse, category=category, insurers_cache=insurers_cache)
             
             # Override claim handler to MEDNET but keep local_network from detection
             network_result.detected_network = claim_handler_name
@@ -5213,7 +5385,7 @@ async def analyze_tob(
             
             # Get product result for company_name and other fields (still detect from TOB for reference)
             await upload_file.seek(0)
-            product_result = await _process_file_for_network_recommendation(upload_file, db)
+            product_result = await _process_file_for_network_recommendation(upload_file, db, extracted_text=extracted_text_for_reuse)
             
             # Use company_name as fallback for insurer matching if insurer not found
             # Skip if company_name is "Individual" (this is a policy type, not an insurer name)
@@ -5243,7 +5415,7 @@ async def analyze_tob(
                 skip_terms = ["individual", "personal", "family", "group", "company", "corporate"]
                 if company_name_lower not in skip_terms:
                     print(f"DEBUG: Insurer not found from logo/text, trying company_name '{product_result.company_name}' as fallback")
-                    company_insurer_match = _match_insurer_name(sql_server_db, product_result.company_name)
+                    company_insurer_match = _match_insurer_name(sql_server_db, product_result.company_name, insurers_cache)
                     if company_insurer_match.get('insurer') and company_insurer_match.get('insurer') != "OTHER / NOT AVAILABLE":
                         final_insurer = company_insurer_match.get('insurer')
                         final_insurer_id = company_insurer_match.get('insurer_id')
@@ -5337,15 +5509,8 @@ async def analyze_tob(
             )
         else:
             # Existing flow for total_members > 1 or not provided
-            # Step 1: Detect product from TOB (using logo/company detection)
-            product_result = await _process_file_for_network_recommendation(upload_file, db)
-            product_name = product_result.recommended_network.lower()  # This is actually the product name
-            
-            # Step 2: Based on detected product, detect claim handler and local network
-            # Get allowed networks for this product
-            allowed_networks = _get_allowed_networks_for_product(product_name)
-            
-            # Extract text once and reuse it for both network detection and policy holder type detection
+            # Extract text once and reuse it for both product detection, network detection
+            # and policy holder type detection (important for image-based PDFs)
             await upload_file.seek(0)
             extracted_text_for_reuse = None
             try:
@@ -5355,12 +5520,20 @@ async def analyze_tob(
                     temp_file.write(content)
                     temp_file.flush()
                     temp_file_path = temp_file.name
-                
+
                 extracted_text_for_reuse = _extract_text_from_first_two_pages(temp_file_path, max_pages_for_image_pdf=3)
                 print(f"DEBUG: Extracted text once for reuse ({len(extracted_text_for_reuse)} chars) - will pass to network detection and policy holder type")
                 os.unlink(temp_file_path)
             except Exception as e:
                 print(f"DEBUG: Could not pre-extract text for reuse: {e}. Functions will extract independently.")
+
+            # Step 1: Detect product from TOB (using logo/company detection)
+            product_result = await _process_file_for_network_recommendation(upload_file, db, extracted_text=extracted_text_for_reuse)
+            product_name = product_result.recommended_network.lower()  # This is actually the product name
+
+            # Step 2: Based on detected product, detect claim handler and local network
+            # Get allowed networks for this product
+            allowed_networks = _get_allowed_networks_for_product(product_name)
 
             # Keep payload category for response; resolve for internal processing (form-data multi-member path)
             payload_category = (str(category).strip() if category is not None and str(category).strip() else "") or ""
@@ -5589,7 +5762,7 @@ async def analyze_tob(
                 skip_terms = ["individual", "personal", "family", "group", "company", "corporate"]
                 if company_name_lower not in skip_terms:
                     print(f"DEBUG: Insurer not found from logo/text, trying company_name '{product_result.company_name}' as fallback")
-                    company_insurer_match = _match_insurer_name(sql_server_db, product_result.company_name)
+                    company_insurer_match = _match_insurer_name(sql_server_db, product_result.company_name, insurers_cache)
                     if company_insurer_match.get('insurer') and company_insurer_match.get('insurer') != "OTHER / NOT AVAILABLE":
                         final_insurer = company_insurer_match.get('insurer')
                         final_insurer_id = company_insurer_match.get('insurer_id')
