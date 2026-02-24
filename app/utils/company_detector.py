@@ -209,16 +209,17 @@ class CompanyDetector:
             "detected_type": "company"
         }
     
-    def extract_images_from_pdf(self, file_path: str, max_images: int = 2) -> List[Image.Image]:
+    def extract_images_from_pdf(self, file_path: str, max_images: int = 2, max_pages: int = 1) -> List[Image.Image]:
         """
-        Extract images from PDF file - ONLY FIRST PAGE for performance
+        Extract images from first N pages of a PDF file.
         
         Args:
             file_path: Path to PDF file
             max_images: Maximum number of images to extract (default: 2)
+            max_pages: Number of starting pages to scan (default: 1)
             
         Returns:
-            List of PIL Image objects (limited to first page, first max_images images)
+            List of PIL Image objects (limited to first max_pages, first max_images images)
         """
         try:
             import fitz  # PyMuPDF
@@ -226,37 +227,41 @@ class CompanyDetector:
             images = []
             pdf_document = fitz.open(file_path)
             
-            # ONLY check FIRST PAGE (page 0) - logos are always on first page - SPEED OPTIMIZATION
             if len(pdf_document) == 0:
                 pdf_document.close()
                 return []
-            
-            page = pdf_document[0]  # First page only
-            image_list = page.get_images()
-            
-            print(f"DEBUG: Found {len(image_list)} images on first page, extracting first {max_images}...")
-            
-            # Limit to first max_images images from first page only
-            for img_index, img in enumerate(image_list[:max_images]):
-                try:
-                    xref = img[0]
-                    base_image = pdf_document.extract_image(xref)
-                    image_bytes = base_image["image"]
-                    image = Image.open(io.BytesIO(image_bytes))
-                    
-                    # Filter: Only process reasonably sized images (likely logos) - SPEED OPTIMIZATION
-                    width, height = image.size
-                    print(f"DEBUG: Extracted image {img_index} from page 0: {width}x{height} pixels")
-                    # Lower threshold: logos can be wide but short (like banner logos)
-                    # Process if width > 50 OR height > 30 (to catch banner-style logos)
-                    if width > 50 or height > 30:  # Skip only very tiny icons
-                        images.append(image)
-                        print(f"DEBUG: Added image {len(images)} to processing list ({width}x{height})")
-                    else:
-                        print(f"DEBUG: Skipped tiny image ({width}x{height} - too small)")
-                except Exception as e:
-                    print(f"Warning: Could not extract image {img_index} from page 0: {e}")
-                    continue
+
+            pages_to_scan = min(max_pages, len(pdf_document))
+            print(f"DEBUG: Scanning first {pages_to_scan} page(s) for logos, max_images={max_images}")
+
+            for page_idx in range(pages_to_scan):
+                if len(images) >= max_images:
+                    break
+
+                page = pdf_document[page_idx]
+                image_list = page.get_images()
+                print(f"DEBUG: Found {len(image_list)} images on page {page_idx}")
+
+                for img_index, img in enumerate(image_list):
+                    if len(images) >= max_images:
+                        break
+                    try:
+                        xref = img[0]
+                        base_image = pdf_document.extract_image(xref)
+                        image_bytes = base_image["image"]
+                        image = Image.open(io.BytesIO(image_bytes))
+                        
+                        # Filter: Only process reasonably sized images (likely logos).
+                        width, height = image.size
+                        print(f"DEBUG: Extracted image {img_index} from page {page_idx}: {width}x{height} pixels")
+                        if width > 50 or height > 30:  # Skip only very tiny icons
+                            images.append(image)
+                            print(f"DEBUG: Added image {len(images)} to processing list ({width}x{height})")
+                        else:
+                            print(f"DEBUG: Skipped tiny image ({width}x{height} - too small)")
+                    except Exception as e:
+                        print(f"Warning: Could not extract image {img_index} from page {page_idx}: {e}")
+                        continue
             
             pdf_document.close()
             return images

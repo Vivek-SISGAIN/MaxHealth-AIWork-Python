@@ -269,10 +269,10 @@ async def _process_file_for_network_recommendation(file: UploadFile, db: Session
                 extracted_text_preview=None
             )
         
-        # Extract images from PDF (first page only - logos are always on first page)
+        # Extract images from PDF (scan first 2 pages for logos)
         images = []
         try:
-            images = company_detector.extract_images_from_pdf(temp_file_path, max_images=2)
+            images = company_detector.extract_images_from_pdf(temp_file_path, max_images=5, max_pages=2)
         except Exception as e:
             print(f"Warning: Could not extract images from PDF: {e}")
         
@@ -341,19 +341,80 @@ async def _process_file_for_network_recommendation(file: UploadFile, db: Session
         # FALLBACK: Use LLM to detect product from PDF text if logo detection failed
         try:
             # If full extracted_text is provided use that (covers image-based or encrypted PDFs)
+            # and treat it as primary input for first-two-page header checks.
             if extracted_text:
                 llm_input_text = extracted_text
+                header_scan_text = extracted_text
             else:
-                # Extract text from first page for LLM analysis
+                # Extract text from first two pages for LLM/header analysis.
                 import fitz
                 pdf_doc = fitz.open(temp_file_path)
                 if len(pdf_doc) > 0:
-                    llm_input_text = pdf_doc[0].get_text()
+                    pages = [pdf_doc[i].get_text() for i in range(min(2, len(pdf_doc)))]
+                    llm_input_text = "\n".join(pages)
                 else:
                     llm_input_text = ""
+                header_scan_text = llm_input_text
                 pdf_doc.close()
 
             if llm_input_text:
+                # Business rule: force Maxmed only if BOTH MaxHealth and Maxmed are
+                # present in first-two-page header text.
+                header_text_lower = (header_scan_text or "").lower()
+                has_maxhealth = ("maxhealth" in header_text_lower or "max health" in header_text_lower)
+                has_maxmed = ("maxmed" in header_text_lower or "max med" in header_text_lower)
+                has_maxglobal = ("maxglobal" in header_text_lower or "max global" in header_text_lower)
+                has_maxflex = ("maxflex" in header_text_lower or "max flex" in header_text_lower)
+                has_maxwell = ("maxwell" in header_text_lower or "max well" in header_text_lower)
+
+                if has_maxhealth and has_maxglobal:
+                    print("DEBUG: MaxHealth+Maxglobal header rule applied (both found in first two pages). Forcing product to Maxglobal.")
+                    return NetworkRecommendationResponse(
+                        recommended_network="Maxglobal",
+                        confidence="high",
+                        reason="Detected both 'MaxHealth' and 'Maxglobal' in first-two-page header/summary text. Product set to Maxglobal.",
+                        company_name=None,
+                        detected_type="company",
+                        detected_from="header_text",
+                        extracted_text_preview=(llm_input_text[:200] + '...') if len(llm_input_text) > 200 else llm_input_text
+                    )
+
+                if has_maxhealth and has_maxmed:
+                    print("DEBUG: MaxHealth+Maxmed header rule applied (both found in first two pages). Forcing product to Maxmed.")
+                    return NetworkRecommendationResponse(
+                        recommended_network="Maxmed",
+                        confidence="high",
+                        reason="Detected both 'MaxHealth' and 'Maxmed' in first-two-page header/summary text. Product set to Maxmed.",
+                        company_name=None,
+                        detected_type="company",
+                        detected_from="header_text",
+                        extracted_text_preview=(llm_input_text[:200] + '...') if len(llm_input_text) > 200 else llm_input_text
+                    )
+
+                if has_maxhealth and has_maxflex:
+                    print("DEBUG: MaxHealth+Maxflex header rule applied (both found in first two pages). Forcing product to Maxflex.")
+                    return NetworkRecommendationResponse(
+                        recommended_network="Maxflex",
+                        confidence="high",
+                        reason="Detected both 'MaxHealth' and 'Maxflex' in first-two-page header/summary text. Product set to Maxflex.",
+                        company_name=None,
+                        detected_type="company",
+                        detected_from="header_text",
+                        extracted_text_preview=(llm_input_text[:200] + '...') if len(llm_input_text) > 200 else llm_input_text
+                    )
+
+                if has_maxhealth and has_maxwell:
+                    print("DEBUG: MaxHealth+Maxwell header rule applied (both found in first two pages). Forcing product to Maxwell.")
+                    return NetworkRecommendationResponse(
+                        recommended_network="Maxwell",
+                        confidence="high",
+                        reason="Detected both 'MaxHealth' and 'Maxwell' in first-two-page header/summary text. Product set to Maxwell.",
+                        company_name=None,
+                        detected_type="individual",
+                        detected_from="header_text",
+                        extracted_text_preview=(llm_input_text[:200] + '...') if len(llm_input_text) > 200 else llm_input_text
+                    )
+
                 # Use LLM to detect product from text (run in thread pool to avoid blocking)
                 llm_product_result = await asyncio.to_thread(_detect_product_with_llm, llm_input_text)
                 if llm_product_result:
@@ -2093,15 +2154,17 @@ def _extract_local_network_from_table_layout(text: str, category: str, all_local
                 idx = scan_lower.find(db_net.lower())
                 if idx >= 0:
                     matches_with_pos.append((idx, db_net))
-            for tier in tier_names:
-                idx = scan_lower.find(tier)
-                if idx >= 0:
-                    end = idx + len(tier)
-                    while end < len(scan_line) and (scan_line[end].isalnum() or scan_line[end] in " -"):
-                        end += 1
-                    phrase = scan_line[idx:end].strip()
-                    if phrase and not any(m[1].lower() == phrase.lower() for m in matches_with_pos):
-                        matches_with_pos.append((idx, phrase))
+            # Only consider generic tier names when the line looks like a network row.
+            if "network" in scan_lower:
+                for tier in tier_names:
+                    idx = scan_lower.find(tier)
+                    if idx >= 0:
+                        end = idx + len(tier)
+                        while end < len(scan_line) and (scan_line[end].isalnum() or scan_line[end] in " -"):
+                            end += 1
+                        phrase = scan_line[idx:end].strip()
+                        if phrase and not any(m[1].lower() == phrase.lower() for m in matches_with_pos):
+                            matches_with_pos.append((idx, phrase))
 
             if len(matches_with_pos) >= 2:
                 matches_with_pos.sort(key=lambda x: x[0])
@@ -2655,26 +2718,52 @@ async def _get_plan_recommendation_for_category(
         # Store original local_network for MAXGLOBAL + NEURON SmartCare detection
         original_local_network_for_smartcare = local_network
         
-        # Check if local_network is SmartCare for MAXGLOBAL + NEURON
-        # When plan request already passed a mapped tier (e.g. "CN" from Cigna Open 1 via network_engine), use it directly
+        # Check if local_network is SmartCare for MAXGLOBAL + NEURON.
+        # Also accept direct NEURON tier codes embedded in local_network (e.g. "Neuron General Plus (GN+) Network")
+        # so MAXGLOBAL can recommend the correct tier (CN/GN+/GN/RN) instead of falling back to "any plan".
         is_smartcare_local_network = False
-        neuron_tier_codes = ("CN", "GN+", "GN", "RN")
+        neuron_tier_codes = ("CN", "GN+", "GN", "RN", "SRN")
         if is_maxglobal_neuron and local_network:
             local_network_upper = local_network.upper().strip()
             is_smartcare_local_network = any(keyword in local_network_upper for keyword in 
                               ["SMARTCARE 1", "SMARTCARE 2", "SMARTCARE 3", 
                                "SMART CARE 1", "SMART CARE 2", "SMART CARE 3",
-                               "CIGNA OPEN 1", "CIGNA OPEN 2", "CIGNA OPEN 3"])
-            # Pre-mapped tier from multi-file flow (e.g. Cigna Open 1 -> CN): use as-is so we recommend CN plans
-            if not is_smartcare_local_network and local_network_upper in neuron_tier_codes:
-                mapped_tier_names = [local_network_upper if local_network_upper != "GN+" else "GN+"]
-                maxhealth_network = tier_mapping_service.get_maxhealth_network("NEURON")
-                if maxhealth_network:
-                    tier_number = tier_mapping_service.get_tier_number_for_network(maxhealth_network, mapped_tier_names[0])
-                    if tier_number:
-                        mapped_tier_numbers = [tier_number]
-                print(f"DEBUG: MAXGLOBAL+NEURON using pre-mapped tier from request: '{local_network_upper}' -> mapped_tier_names={mapped_tier_names}")
-                is_smartcare_local_network = True  # Avoid clearing and skip wrong fallback
+                                "CIGNA OPEN 1", "CIGNA OPEN 2", "CIGNA OPEN 3"])
+
+            def _extract_neuron_tier(text_upper: str) -> Optional[str]:
+                # Prefer tier in parentheses: "(GN+)" etc
+                paren_match = re.search(r"\((CN|GN\+|GN|RN|SRN)\)", text_upper)
+                if paren_match:
+                    return paren_match.group(1).strip()
+                # Handle loose forms like "GN +" / "GN+"
+                if "GN+" in text_upper or "GN +" in text_upper:
+                    return "GN+"
+                # Word-boundary-ish matches for other tiers
+                for tier in ("SRN", "RN", "GN", "CN"):
+                    if re.search(rf"(^|[^A-Z0-9]){re.escape(tier)}([^A-Z0-9]|$)", text_upper):
+                        return tier
+                return None
+
+            # Pre-mapped tier from request, or tier embedded in local_network string: use it directly.
+            if not is_smartcare_local_network:
+                tier_candidate = None
+                if local_network_upper in neuron_tier_codes:
+                    tier_candidate = local_network_upper
+                else:
+                    tier_candidate = _extract_neuron_tier(local_network_upper)
+
+                if tier_candidate:
+                    mapped_tier_names = [tier_candidate]
+                    maxhealth_network = tier_mapping_service.get_maxhealth_network("NEURON")
+                    if maxhealth_network:
+                        tier_number = tier_mapping_service.get_tier_number_for_network(maxhealth_network, mapped_tier_names[0])
+                        if tier_number:
+                            mapped_tier_numbers = [tier_number]
+                    print(
+                        f"DEBUG: MAXGLOBAL+NEURON using NEURON tier from local_network: "
+                        f"'{local_network}' -> tier='{tier_candidate}', mapped_tier_names={mapped_tier_names}"
+                    )
+                    is_smartcare_local_network = True  # Avoid clearing and skip wrong fallback
             if not is_smartcare_local_network:
                 # For MAXGLOBAL + NEURON, reject non-SmartCare local networks for TPA/old logic
                 print(f"DEBUG: MAXGLOBAL + NEURON detected but local_network '{local_network}' is not SmartCare 1/2/3. Only SmartCare mappings allowed. Rejecting local_network for TPA/old logic.")
@@ -2857,7 +2946,6 @@ async def _get_plan_recommendation_for_category(
                 tier_part = local_network_upper.replace(claim_handler_upper, "").strip()
                 
                 # Also try to extract tier from parentheses: "NAS Restricted (RN) Network" -> "RN"
-                import re
                 paren_match = re.search(r'\(([A-Z0-9+]+)\)', local_network_upper)
                 if paren_match:
                     tier_part = paren_match.group(1).strip()
@@ -3143,6 +3231,52 @@ async def _process_file_for_network_detection(
             print(f"DEBUG: Extracted text for network detection ({len(extracted_text)} chars)")
         else:
             print(f"DEBUG: Using pre-extracted text for network detection ({len(extracted_text)} chars)")
+
+        # Resolve payload category to the first available category in the TOB
+        # (e.g., payload "C" but TOB only has "A" -> use "A").
+        if category:
+            available_categories = _get_available_categories_from_tob_text(extracted_text or "")
+            resolved_category = _resolve_payload_category_to_tob_category(category, available_categories)
+            if resolved_category and resolved_category != category:
+                print(
+                    f"DEBUG: Payload category '{category}' not found in TOB; "
+                    f"using first available category '{resolved_category}' for network extraction"
+                )
+                category = resolved_category
+
+        # Header rule context (first 2 pages): used only as a narrow override for
+        # MaxHealth templates where product/claim-handler/network are explicitly branded.
+        header_rule_profile = None
+        try:
+            import fitz
+            pdf_doc = fitz.open(temp_file_path)
+            first_two_pages_text = ""
+            if len(pdf_doc) > 0:
+                pages = [pdf_doc[i].get_text() for i in range(min(2, len(pdf_doc)))]
+                first_two_pages_text = "\n".join(pages)
+            pdf_doc.close()
+
+            header_text_lower = (first_two_pages_text or "").lower()
+            has_maxhealth = ("maxhealth" in header_text_lower or "max health" in header_text_lower)
+            has_maxmed = ("maxmed" in header_text_lower or "max med" in header_text_lower)
+            has_maxglobal = ("maxglobal" in header_text_lower or "max global" in header_text_lower)
+            has_maxflex = ("maxflex" in header_text_lower or "max flex" in header_text_lower)
+            has_maxwell = ("maxwell" in header_text_lower or "max well" in header_text_lower)
+
+            if has_maxhealth and has_maxmed:
+                header_rule_profile = "maxmed"
+                print("DEBUG: Header profile detected in network detection: MaxHealth+Maxmed")
+            elif has_maxhealth and has_maxglobal:
+                header_rule_profile = "maxglobal"
+                print("DEBUG: Header profile detected in network detection: MaxHealth+Maxglobal")
+            elif has_maxhealth and has_maxflex:
+                header_rule_profile = "maxflex"
+                print("DEBUG: Header profile detected in network detection: MaxHealth+Maxflex")
+            elif has_maxhealth and has_maxwell:
+                header_rule_profile = "maxwell"
+                print("DEBUG: Header profile detected in network detection: MaxHealth+Maxwell")
+        except Exception as header_err:
+            print(f"DEBUG: Header profile detection skipped due to error: {header_err}")
         
         # Get all possible local network values from database (use cached version if available)
         from app.services.product_service import ProductService
@@ -3164,7 +3298,7 @@ async def _process_file_for_network_detection(
         if textract_parser.client:
             try:
                 # Extract images from PDF (first 2 pages - logos are usually on first page)
-                images = company_detector.extract_images_from_pdf(temp_file_path, max_images=2)
+                images = company_detector.extract_images_from_pdf(temp_file_path, max_images=5, max_pages=2)
                 if images:
                     print(f"DEBUG: Extracted {len(images)} images from PDF for insurer logo detection")
                     # Use Textract to extract text from logo images
@@ -3889,6 +4023,21 @@ async def _process_file_for_network_detection(
                 # If "Gold" is not in database, use "Gold" anyway as fallback
                 local_network = "Gold"
                 print(f"DEBUG: 'Gold' not found in database, using 'Gold' as fallback.")
+
+        # Header-based profile detection only forces product (handled elsewhere).
+        # Claim handler should come from "Plan Administered By" and local network from category "Network".
+        if header_rule_profile in ("maxmed", "maxglobal", "maxflex", "maxwell"):
+            print(
+                f"DEBUG: Header profile '{header_rule_profile}' detected; "
+                f"no claim_handler/local_network override applied (category='{category}')."
+            )
+
+        # For MaxHealth-branded TOBs, always set insurer to MaxHealth (ID: 47).
+        if header_rule_profile in ("maxmed", "maxglobal", "maxflex", "maxwell"):
+            matched_insurer = "MaxHealth"
+            matched_insurer_id = 47
+            insurer_source = "header"
+            print("DEBUG: Header profile detected - forcing insurer to MaxHealth (ID: 47)")
         
         # Helper function to get default network
         # DEFAULT RULE:
