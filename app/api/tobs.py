@@ -4419,9 +4419,17 @@ async def _process_single_file(
         # Skip if company_name is "Individual" (this is a policy type, not an insurer name)
         final_insurer = network_result.insurer
         final_insurer_id = network_result.insurer_id
+
+        # Header rule: if MaxHealth+Max* was detected from header_text, force insurer to MaxHealth
+        if (
+            product_result.detected_from == "header_text"
+            and product_name.lower() in ("maxmed", "maxglobal", "maxflex", "maxwell")
+        ):
+            final_insurer = "MaxHealth"
+            final_insurer_id = 47
         
         # CRITICAL FIX: If product is maxglobal (Cigna SmartCare), default to CIGNA insurer
-        if (not final_insurer or final_insurer == "OTHER / NOT AVAILABLE" or final_insurer_id == 5) and product_name.lower() == "maxglobal":
+        if (not final_insurer or final_insurer == "OTHER / NOT AVAILABLE" or final_insurer_id == 5) and product_name.lower() == "maxglobal" and not (network_result.insurer == "MaxHealth" or network_result.insurer_id == 47):
             print(f"DEBUG: Product is maxglobal (Cigna SmartCare) but insurer not found. Defaulting to CIGNA.")
             from sqlalchemy import text as sql_text
             query_cigna_fallback = sql_text("""
@@ -4707,9 +4715,17 @@ async def _process_single_file(
         # Skip if company_name is "Individual" (this is a policy type, not an insurer name)
         final_insurer = network_result.insurer
         final_insurer_id = network_result.insurer_id
+
+        # Header rule: if MaxHealth+Max* was detected from header_text, force insurer to MaxHealth
+        if (
+            product_result.detected_from == "header_text"
+            and product_name.lower() in ("maxmed", "maxglobal", "maxflex", "maxwell")
+        ):
+            final_insurer = "MaxHealth"
+            final_insurer_id = 47
         
         # CRITICAL FIX: If product is maxglobal (Cigna SmartCare), default to CIGNA insurer
-        if (not final_insurer or final_insurer == "OTHER / NOT AVAILABLE" or final_insurer_id == 5) and product_name.lower() == "maxglobal":
+        if (not final_insurer or final_insurer == "OTHER / NOT AVAILABLE" or final_insurer_id == 5) and product_name.lower() == "maxglobal" and not (network_result.insurer == "MaxHealth" or network_result.insurer_id == 47):
             print(f"DEBUG: Product is maxglobal (Cigna SmartCare) but insurer not found. Defaulting to CIGNA.")
             from sqlalchemy import text as sql_text
             query_cigna_fallback = sql_text("""
@@ -5540,9 +5556,17 @@ async def analyze_tob(
             # Skip if company_name is "Individual" (this is a policy type, not an insurer name)
             final_insurer = network_result.insurer
             final_insurer_id = network_result.insurer_id
+
+            # Header rule: if MaxHealth+Max* was detected from header_text, force insurer to MaxHealth
+            if (
+                product_result.detected_from == "header_text"
+                and product_name.lower() in ("maxmed", "maxglobal", "maxflex", "maxwell")
+            ):
+                final_insurer = "MaxHealth"
+                final_insurer_id = 47
             
             # CRITICAL FIX: If product is maxglobal (Cigna SmartCare), default to CIGNA insurer
-            if (not final_insurer or final_insurer == "OTHER / NOT AVAILABLE" or final_insurer_id == 5) and product_name.lower() == "maxglobal":
+            if (not final_insurer or final_insurer == "OTHER / NOT AVAILABLE" or final_insurer_id == 5) and product_name.lower() == "maxglobal" and not (network_result.insurer == "MaxHealth" or network_result.insurer_id == 47):
                 print(f"DEBUG: Product is maxglobal (Cigna SmartCare) but insurer not found. Defaulting to CIGNA.")
                 from sqlalchemy import text as sql_text
                 query_cigna_fallback = sql_text("""
@@ -5887,9 +5911,17 @@ async def analyze_tob(
             # Skip if company_name is "Individual" (this is a policy type, not an insurer name)
             final_insurer = network_result.insurer
             final_insurer_id = network_result.insurer_id
+
+            # Header rule: if MaxHealth+Max* was detected from header_text, force insurer to MaxHealth
+            if (
+                product_result.detected_from == "header_text"
+                and product_name.lower() in ("maxmed", "maxglobal", "maxflex", "maxwell")
+            ):
+                final_insurer = "MaxHealth"
+                final_insurer_id = 47
             
             # CRITICAL FIX: If product is maxglobal (Cigna SmartCare), default to CIGNA insurer
-            if (not final_insurer or final_insurer == "OTHER / NOT AVAILABLE" or final_insurer_id == 5) and product_name.lower() == "maxglobal":
+            if (not final_insurer or final_insurer == "OTHER / NOT AVAILABLE" or final_insurer_id == 5) and product_name.lower() == "maxglobal" and not (network_result.insurer == "MaxHealth" or network_result.insurer_id == 47):
                 print(f"DEBUG: Product is maxglobal (Cigna SmartCare) but insurer not found. Defaulting to CIGNA.")
                 from sqlalchemy import text as sql_text
                 query_cigna_fallback = sql_text("""
