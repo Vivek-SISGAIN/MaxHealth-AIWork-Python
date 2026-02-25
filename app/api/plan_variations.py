@@ -3291,6 +3291,7 @@ async def get_plan_variations_by_benefit_pointers(
             if not (tob_indicates_full_coverage and meets_requirement):
                 # Extract numeric value from frontend payload (needed for both cases)
                 frontend_numeric_value = _extract_numeric_value_from_benefit_pointer(benefit_value)
+                frontend_numeric_value_converted = frontend_numeric_value
                 
                 # Detect if this is a complex variation (has both percentage AND amount)
                 # Examples: "20% up to max of AED 50", "10% max. of AED 25"
@@ -3909,7 +3910,18 @@ async def get_plan_variations_by_benefit_pointers(
                                 
                                 # Convert TOB amount to variation currency if needed
                                 tob_amount_converted = tob_numeric_value
-                                if tob_currency and var_currency and tob_currency != var_currency:
+                                if var_currency and tob_currencies:
+                                    if var_currency in tob_currencies:
+                                        tob_amount_converted = tob_currencies[var_currency]
+                                    else:
+                                        primary_tob_currency = tob_currency or (list(tob_currencies.keys())[0] if tob_currencies else None)
+                                        if primary_tob_currency and primary_tob_currency in tob_currencies:
+                                            tob_amount_converted = _convert_currency(
+                                                tob_currencies[primary_tob_currency],
+                                                primary_tob_currency,
+                                                var_currency
+                                            )
+                                elif tob_currency and var_currency and tob_currency != var_currency:
                                     tob_amount_converted = _convert_currency(tob_numeric_value, tob_currency, var_currency)
                                 
                                 # Only consider actual variations (additional_premium > 0) for recommendation
@@ -4011,6 +4023,27 @@ async def get_plan_variations_by_benefit_pointers(
                                             ai_recommended=True
                                         )
                                         break
+
+                    # Convert frontend numeric value to variation currency for clearer comparison_reason
+                    if frontend_numeric_value is not None and all_variations:
+                        var_currency_for_reason = _detect_currency(all_variations[0].benefit_description or all_variations[0].benefit_name or "")
+                        if var_currency_for_reason:
+                            if tob_currencies and var_currency_for_reason in tob_currencies:
+                                frontend_numeric_value_converted = tob_currencies[var_currency_for_reason]
+                            else:
+                                primary_tob_currency = tob_currency or (list(tob_currencies.keys())[0] if tob_currencies else None)
+                                if primary_tob_currency and primary_tob_currency in tob_currencies and primary_tob_currency != var_currency_for_reason:
+                                    frontend_numeric_value_converted = _convert_currency(
+                                        tob_currencies[primary_tob_currency],
+                                        primary_tob_currency,
+                                        var_currency_for_reason
+                                    )
+                                elif tob_currency and tob_currency != var_currency_for_reason:
+                                    frontend_numeric_value_converted = _convert_currency(
+                                        frontend_numeric_value,
+                                        tob_currency,
+                                        var_currency_for_reason
+                                    )
                     
                     # Build comparison reason for simple comparison
                     # Don't overwrite meets_requirement if we already found a match earlier
@@ -4025,8 +4058,8 @@ async def get_plan_variations_by_benefit_pointers(
                             if is_percentage_comparison:
                                 comparison_reason = f"Found matching variation: {recommended_variation.benefit_name}"
                             else:
-                                if frontend_numeric_value:
-                                    comparison_reason = f"Found matching variation for {frontend_numeric_value:,.0f}"
+                                if frontend_numeric_value_converted:
+                                    comparison_reason = f"Found matching variation for {frontend_numeric_value_converted:,.0f}"
                                 else:
                                     comparison_reason = f"Found matching variation: {recommended_variation.benefit_name}"
                             meets_requirement = True
