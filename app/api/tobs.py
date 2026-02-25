@@ -3341,106 +3341,122 @@ async def _process_file_for_network_detection(
                                 logo_text = ' '.join(logo_text_blocks)
                                 if logo_text:
                                     print(f"DEBUG: Extracted text from logo image {img_idx + 1}: {logo_text[:100]}")
-                                    
+
                                     # Extract just company name keywords from logo text (remove policy numbers, dates, etc.)
                                     # Limit logo text to first 200 chars to avoid SQL errors with very long strings
                                     logo_text_limited = logo_text[:200] if len(logo_text) > 200 else logo_text
-                                    
-                                # Extract company name keywords - look for common insurer name patterns
-                                logo_text_lower = logo_text_limited.lower()
-                                company_name_parts = []
-                                
-                                # Common insurer name patterns to look for
-                                insurer_patterns = [
-                                    'dubai insurance', 'dubaiinsurance', 'daman', 'allianz', 'bupa', 'cigna',
-                                    'adnic', 'orient', 'sukoon', 'takaful emarat', 'takaful', 'emarat', 'nextcare',
-                                    'hansemerkur', 'april', 'national', 'islamic', 'ison secure', 'ison'
-                                ]
-                                
-                                # Find insurer name patterns in logo text
-                                for pattern in insurer_patterns:
-                                    if pattern in logo_text_lower:
-                                        # Extract the phrase containing this pattern (up to 5 words)
-                                        pattern_index = logo_text_lower.find(pattern)
-                                        if pattern_index >= 0:
-                                            # Get words around the pattern
-                                            words = logo_text_limited.split()
-                                            pattern_words = pattern.split()
-                                            # Find where pattern starts in words
-                                            for i in range(len(words) - len(pattern_words) + 1):
-                                                if ' '.join(words[i:i+len(pattern_words)]).lower() == pattern:
-                                                    # Extract 2 words before and 2 after
-                                                    start_idx = max(0, i - 2)
-                                                    end_idx = min(len(words), i + len(pattern_words) + 2)
-                                                    phrase = ' '.join(words[start_idx:end_idx])
-                                                    if phrase and len(phrase) < 100:
-                                                        company_name_parts.append(phrase)
-                                                    break
-                                
-                                # Use extracted company name parts or first few words of logo text
-                                if company_name_parts:
-                                    logo_text_for_matching = ' '.join(company_name_parts[:2])  # Use first 2 matches
-                                else:
-                                    # Fallback: use first 3-5 words (usually contains company name)
-                                    words = logo_text_limited.split()
-                                    logo_text_for_matching = ' '.join(words[:5]) if len(words) >= 5 else logo_text_limited
-                                
-                                # Limit to 100 chars max to avoid SQL errors
-                                logo_text_for_matching = logo_text_for_matching[:100]
-                                print(f"DEBUG: Extracted company name from logo for matching: '{logo_text_for_matching}'")
-                                
-                                # Try to match this text against Insurers table
-                                try:
-                                    insurer_match_logo = _match_insurer_name(sql_server_db, logo_text_for_matching, insurers_cache)
-                                except Exception as match_error:
-                                    print(f"DEBUG: Error matching insurer from logo text: {match_error}. Trying with shorter text...")
-                                    # Try with just first 50 chars
-                                    logo_text_for_matching = logo_text_limited[:50]
-                                    insurer_match_logo = _match_insurer_name(sql_server_db, logo_text_for_matching, insurers_cache)
-                                if insurer_match_logo.get('insurer') and insurer_match_logo.get('insurer') != "NOT AVAILABLE":
-                                    insurer_from_logo = insurer_match_logo.get('insurer')
-                                    matched_insurer_id = insurer_match_logo.get('insurer_id')
-                                    insurer_source = "logo"
-                                    print(f"DEBUG: [LOGO] Matched insurer from logo: '{insurer_from_logo}', ID: {matched_insurer_id}")
-                                    break  # Found insurer from logo, stop processing more images
-                                else:
-                                    # Try fuzzy matching for OCR errors (e.g., "ULaic Damar" -> "DAMAN")
-                                    # Check if logo text contains common insurer name keywords
-                                    logo_text_lower = logo_text.lower()
-                                    from sqlalchemy import text as sql_text
-                                    
-                                    # First, identify key keywords in logo text to filter insurers
-                                    # This prevents false matches (e.g., "DUBAIINSURANCE" matching "ALLIANZ")
-                                    logo_keywords = []
-                                    important_keywords = [
-                                        'dubai', 'abu', 'dhabi', 'sharjah', 'ajman', 'ras', 'al', 'khaimah', 'fujairah',
-                                        'daman', 'allianz', 'bupa', 'cigna', 'adnic', 'orient', 'sukoon', 'takaful',
-                                        'emarat', 'nextcare', 'hansemerkur', 'april', 'national', 'islamic', 'insurance'
-                                    ]
-                                    
-                                    for keyword in important_keywords:
-                                        if keyword in logo_text_lower:
-                                            logo_keywords.append(keyword)
-                                            print(f"DEBUG: Found keyword '{keyword}' in logo text")
-                                    
-                                    # Build query to filter insurers based on keywords found in logo
-                                    if logo_keywords:
-                                        # Only check insurers that contain at least one of the keywords found in logo
-                                        keyword_conditions = ' OR '.join([f"UPPER(InsurerName) LIKE '%{kw.upper()}%'" for kw in logo_keywords])
-                                        insurers_query = sql_text(f"""
-                                            SELECT ID, InsurerName
-                                            FROM dbo.Insurers
-                                            WHERE IsArchived = 0
-                                              AND ({keyword_conditions})
-                                        """)
-                                        print(f"DEBUG: Filtering insurers by keywords: {logo_keywords}")
+
+                                    # Extract company name keywords - look for common insurer name patterns
+                                    logo_text_lower = logo_text_limited.lower()
+                                    company_name_parts = []
+
+                                    # Explicit logo keyword overrides (highest priority)
+                                    # If ISON is present in the logo, prefer ISON even if Dubai Insurance text is also present
+                                    if re.search(r"\bison\b", logo_text_lower):
+                                        logo_text_for_matching = "ISON"
+                                        print("DEBUG: ISON detected in logo text; forcing insurer match to ISON.")
+                                    elif re.search(r"\bdubai\s*care\b|\bdubaicare\b", logo_text_lower):
+                                        logo_text_for_matching = "Dubai Insurance (DIN)"
+                                        print("DEBUG: DubaiCare detected in logo text; forcing insurer match to DIN.")
                                     else:
-                                        # No keywords found, check all insurers (fallback)
-                                        insurers_query = sql_text("""
-                                            SELECT ID, InsurerName
-                                            FROM dbo.Insurers
-                                            WHERE IsArchived = 0
-                                        """)
+                                        logo_text_for_matching = None
+
+                                    if not logo_text_for_matching:
+                                        # Common insurer name patterns to look for
+                                        insurer_patterns = [
+                                            'dubai insurance', 'dubaiinsurance', 'daman', 'allianz', 'bupa', 'cigna',
+                                            'adnic', 'orient', 'sukoon', 'takaful emarat', 'takaful', 'emarat', 'nextcare',
+                                            'hansemerkur', 'april', 'national', 'islamic', 'ison secure', 'ison',
+                                            'dubaicare', 'dubai care'
+                                        ]
+
+                                        # Find insurer name patterns in logo text
+                                        for pattern in insurer_patterns:
+                                            if pattern in logo_text_lower:
+                                                # Extract the phrase containing this pattern (up to 5 words)
+                                                pattern_index = logo_text_lower.find(pattern)
+                                                if pattern_index >= 0:
+                                                    # Get words around the pattern
+                                                    words = logo_text_limited.split()
+                                                    pattern_words = pattern.split()
+                                                    # Find where pattern starts in words
+                                                    for i in range(len(words) - len(pattern_words) + 1):
+                                                        if ' '.join(words[i:i+len(pattern_words)]).lower() == pattern:
+                                                            # Extract 2 words before and 2 after
+                                                            start_idx = max(0, i - 2)
+                                                            end_idx = min(len(words), i + len(pattern_words) + 2)
+                                                            phrase = ' '.join(words[start_idx:end_idx])
+                                                            if phrase and len(phrase) < 100:
+                                                                company_name_parts.append(phrase)
+                                                            break
+
+                                        # Use extracted company name parts or first few words of logo text
+                                        if company_name_parts:
+                                            logo_text_for_matching = ' '.join(company_name_parts[:2])  # Use first 2 matches
+                                        else:
+                                            # Fallback: use first 3-5 words (usually contains company name)
+                                            words = logo_text_limited.split()
+                                            logo_text_for_matching = ' '.join(words[:5]) if len(words) >= 5 else logo_text_limited
+
+                                    # Limit to 100 chars max to avoid SQL errors
+                                    logo_text_for_matching = logo_text_for_matching[:100]
+                                    print(f"DEBUG: Extracted company name from logo for matching: '{logo_text_for_matching}'")
+
+                                    # Try to match this text against Insurers table
+                                    try:
+                                        insurer_match_logo = _match_insurer_name(sql_server_db, logo_text_for_matching, insurers_cache)
+                                    except Exception as match_error:
+                                        print(f"DEBUG: Error matching insurer from logo text: {match_error}. Trying with shorter text...")
+                                        # Try with just first 50 chars
+                                        logo_text_for_matching = logo_text_limited[:50]
+                                        insurer_match_logo = _match_insurer_name(sql_server_db, logo_text_for_matching, insurers_cache)
+
+                                    if insurer_match_logo.get('insurer') and insurer_match_logo.get('insurer') != "NOT AVAILABLE":
+                                        insurer_from_logo = insurer_match_logo.get('insurer')
+                                        matched_insurer_id = insurer_match_logo.get('insurer_id')
+                                        insurer_source = "logo"
+                                        print(f"DEBUG: [LOGO] Matched insurer from logo: '{insurer_from_logo}', ID: {matched_insurer_id}")
+                                        break  # Found insurer from logo, stop processing more images
+                                    else:
+                                        # Try fuzzy matching for OCR errors (e.g., "ULaic Damar" -> "DAMAN")
+                                        # Check if logo text contains common insurer name keywords
+                                        logo_text_lower = logo_text.lower()
+                                        from sqlalchemy import text as sql_text
+
+                                        # First, identify key keywords in logo text to filter insurers
+                                        # This prevents false matches (e.g., "DUBAIINSURANCE" matching "ALLIANZ")
+                                        logo_keywords = []
+                                        important_keywords = [
+                                            'dubai', 'abu', 'dhabi', 'sharjah', 'ajman', 'ras', 'al', 'khaimah', 'fujairah',
+                                            'daman', 'allianz', 'bupa', 'cigna', 'adnic', 'orient', 'sukoon', 'takaful',
+                                            'emarat', 'nextcare', 'hansemerkur', 'april', 'national', 'islamic', 'insurance',
+                                            'ison', 'dubaicare', 'care'
+                                        ]
+
+                                        for keyword in important_keywords:
+                                            if keyword in logo_text_lower:
+                                                logo_keywords.append(keyword)
+                                                print(f"DEBUG: Found keyword '{keyword}' in logo text")
+
+                                        # Build query to filter insurers based on keywords found in logo
+                                        if logo_keywords:
+                                            # Only check insurers that contain at least one of the keywords found in logo
+                                            keyword_conditions = ' OR '.join([f"UPPER(InsurerName) LIKE '%{kw.upper()}%'" for kw in logo_keywords])
+                                            insurers_query = sql_text(f"""
+                                                SELECT ID, InsurerName
+                                                FROM dbo.Insurers
+                                                WHERE IsArchived = 0
+                                                  AND ({keyword_conditions})
+                                            """)
+                                        else:
+                                            # No keywords found, check all insurers (fallback)
+                                            insurers_query = sql_text("""
+                                                SELECT ID, InsurerName
+                                                FROM dbo.Insurers
+                                                WHERE IsArchived = 0
+                                            """)
+
+                                        print(f"DEBUG: Filtering insurers by keywords: {logo_keywords}")
                                     
                                     all_insurers_result = sql_server_db.execute(insurers_query)
                                     all_insurers = all_insurers_result.fetchall()
@@ -3623,6 +3639,17 @@ async def _process_file_for_network_detection(
                     print(f"DEBUG: Using LLM extraction results: {llm_result}")
         except Exception as e:
             print(f"DEBUG: LLM extraction not available or failed: {e}. Using regex-based extraction.")
+
+        # Heuristic override: if ISON is explicitly present in text, prefer ISON over generic insurer mentions
+        text_for_llm_lower = text_for_llm.lower()
+        has_dubaicare = bool(re.search(r"\bdubai\s*care\b|\bdubaicare\b", text_for_llm_lower))
+        if has_dubaicare:
+            print("DEBUG: Detected 'DubaiCare' in PDF text; overriding extracted insurer to Dubai Insurance (DIN).")
+            extracted_insurer_name = "Dubai Insurance (DIN)"
+        elif re.search(r"\bison\b", text_for_llm_lower):
+            if not extracted_insurer_name or "ison" not in extracted_insurer_name.lower():
+                print("DEBUG: Detected 'ISON' in PDF text; overriding extracted insurer to ISON.")
+                extracted_insurer_name = "ISON"
         
         # Use insurer from logo if found and it's a REAL insurer (not the generic "OTHER / NOT AVAILABLE").
         # If logo only yields "OTHER / NOT AVAILABLE" (ID: 5) but LLM found a specific insurer (e.g. MEDGULF),
