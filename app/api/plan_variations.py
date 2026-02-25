@@ -1514,15 +1514,37 @@ async def get_plan_variations_by_benefit_pointers(
             # Only skip if the benefit name itself is not in our mapping
             # If benefit_value is None/empty, we'll still create a response entry
             # Get variation category ID from database
+            # Prefer a category ID that actually exists for this plan to avoid name-duplicate mismatches
             category_query = text("""
-                SELECT ID, VariationCategoryName
-                FROM dbo.VariationBenefitCategory
-                WHERE VariationCategoryName = :var_name
-                  AND IsArchived = 0
+                SELECT TOP 1 c.ID, c.VariationCategoryName
+                FROM dbo.HealthInsurancePlanBenefit b
+                JOIN dbo.AddOns a ON b.AddOnsID = a.ID
+                JOIN dbo.VariationBenefitCategory c ON a.CategoryID = c.ID
+                WHERE b.HealthInsurancePlanID = :plan_id
+                  AND c.VariationCategoryName = :var_name
+                  AND a.IsArchived = 0
+                  AND a.IsObsolete = 0
+                  AND b.IsAvailable = 1
+                  AND c.IsArchived = 0
+                ORDER BY c.ID
             """)
             
-            category_result = sql_server_db.execute(category_query, {"var_name": variation_category_name})
+            category_result = sql_server_db.execute(category_query, {
+                "plan_id": plan_id,
+                "var_name": variation_category_name
+            })
             category_row = category_result.fetchone()
+            
+            # Fallback to legacy lookup if no plan-specific category found
+            if not category_row:
+                category_query_fallback = text("""
+                    SELECT ID, VariationCategoryName
+                    FROM dbo.VariationBenefitCategory
+                    WHERE VariationCategoryName = :var_name
+                      AND IsArchived = 0
+                """)
+                category_result = sql_server_db.execute(category_query_fallback, {"var_name": variation_category_name})
+                category_row = category_result.fetchone()
             
             if not category_row:
                 # Variation category not found in database, skip
@@ -1746,7 +1768,10 @@ async def get_plan_variations_by_benefit_pointers(
                 
                 # If we can't extract TOB numeric value, check coverage status
                 # If TOB says "covered" or "100% covered", match variations that are covered
-                if "covered" in tob_lower or "100%" in tob_lower:
+                # But if TOB includes a currency amount (e.g., "Covered up to $ 2,750"),
+                # treat it as a limit-based comparison instead of full coverage.
+                tob_has_currency_amount = _detect_currency(str(benefit_value)) and _extract_numeric_value_from_benefit_pointer(benefit_value) is not None
+                if ("covered" in tob_lower or "100%" in tob_lower) and not tob_has_currency_amount:
                     # Match if variation is covered (not explicitly "not covered")
                     if "covered" in var_desc_lower or "covered" in var_note_lower:
                         if "not covered" not in var_note_lower:
@@ -2534,6 +2559,26 @@ async def get_plan_variations_by_benefit_pointers(
                     if "covered" in tob_value_lower and "not covered" not in tob_value_lower:
                         tob_indicates_full_coverage = True
                 
+                # If TOB includes a currency amount (e.g., "Covered up to $ 2,750"),
+                # treat it as a limit-based comparison rather than "full coverage".
+                tob_currency_for_full_coverage = _detect_currency(str(benefit_value))
+                if tob_indicates_full_coverage and tob_currency_for_full_coverage and tob_numeric_value is not None:
+                    tob_indicates_full_coverage = False
+                    print(f"DEBUG: TOB has currency amount ({tob_currency_for_full_coverage}); skipping full-coverage filtering.")
+                
+                # If TOB includes a currency amount (e.g., "Covered up to $ 2,750"),
+                # treat it as a limit-based comparison rather than "full coverage".
+                tob_currency_for_full_coverage = _detect_currency(str(benefit_value))
+                if tob_indicates_full_coverage and tob_currency_for_full_coverage and tob_numeric_value_for_matching is not None:
+                    tob_indicates_full_coverage = False
+                    print(f"DEBUG: TOB has currency amount ({tob_currency_for_full_coverage}); skipping full-coverage filtering.")
+
+                # If TOB includes any positive numeric requirement (amount, visits, sessions),
+                # treat it as a limit-based comparison rather than "full coverage".
+                if tob_indicates_full_coverage and tob_numeric_value_for_matching is not None and tob_numeric_value_for_matching > 0:
+                    tob_indicates_full_coverage = False
+                    print(f"DEBUG: TOB has numeric requirement ({tob_numeric_value_for_matching}); skipping full-coverage filtering.")
+                
                 # If TOB indicates full coverage AND has a numeric value (e.g., "paid in full up to 30 visits"),
                 # prioritize matching the numeric value over full coverage matching
                 numeric_match_found = False
@@ -3112,6 +3157,11 @@ async def get_plan_variations_by_benefit_pointers(
                     # Check for "covered" separately, but make sure it's not "not covered"
                     if "covered" in tob_value_lower and "not covered" not in tob_value_lower:
                         tob_indicates_full_coverage = True
+
+                # If TOB includes any positive numeric requirement (amount, visits, sessions),
+                # treat it as a limit-based comparison rather than "full coverage".
+                if tob_indicates_full_coverage and tob_numeric_value is not None and tob_numeric_value > 0:
+                    tob_indicates_full_coverage = False
                 
                 # If TOB indicates full coverage, check if it also has a numeric value (e.g., "paid in full up to 30 visits")
                 # In such cases, prioritize matching the numeric value over full coverage matching
@@ -3755,6 +3805,27 @@ async def get_plan_variations_by_benefit_pointers(
                             # Only use variations with amounts if we found a match
                             recommended_variation = exact_match or next_higher
                             
+                            # Mark recommended variation (if any) on all_variations
+                            if recommended_variation and recommended_variation.additional_premium is not None and recommended_variation.additional_premium > 0.0:
+                                for i, var in enumerate(all_variations):
+                                    if (var.plan_coverage_id == recommended_variation.plan_coverage_id and
+                                        var.benefit_id == recommended_variation.benefit_id):
+                                        all_variations[i] = VariationBenefitResponse(
+                                            plan_coverage_id=var.plan_coverage_id,
+                                            benefit_id=var.benefit_id,
+                                            benefit_name=var.benefit_name,
+                                            benefit_description=var.benefit_description,
+                                            category_name=var.category_name,
+                                            is_covered=var.is_covered,
+                                            note=var.note,
+                                            sequence=var.sequence,
+                                            limit_value=var.limit_value,
+                                            additional_premium=var.additional_premium,
+                                            ai_recommended=True
+                                        )
+                                        recommended_variation = all_variations[i]
+                                        break
+                            
                             # If no variation with amount meets requirement, fall back to variations without amounts
                             # But only if there are no variations with amounts at all
                             if not recommended_variation and variations_without_amounts and not variations_with_amounts:
@@ -3853,13 +3924,55 @@ async def get_plan_variations_by_benefit_pointers(
                                     var_numeric_value = _extract_numeric_value(desc)
                                     
                                     if var_numeric_value is not None:
-                                        # Check for exact match (within small tolerance for floating point)
-                                        if abs(var_numeric_value - tob_amount_converted) < 0.01 and exact_match is None:
-                                            exact_match = var
-                                        # Find next higher (smallest variation >= converted TOB value)
-                                        # Since all_variations is sorted ascending, first match is the smallest >= value
-                                        if var_numeric_value >= tob_amount_converted and next_higher is None:
-                                            next_higher = var
+                                            # Check for exact match (within small tolerance for floating point)
+                                            if abs(var_numeric_value - tob_amount_converted) < 0.01 and exact_match is None:
+                                                exact_match = var
+                                            # Find next higher (smallest variation >= converted TOB value)
+                                            # Since all_variations is sorted ascending, first match is the smallest >= value
+                                            if var_numeric_value >= tob_amount_converted and next_higher is None:
+                                                next_higher = var
+                            
+                            recommended_variation = exact_match or next_higher
+                        
+                        # Fallback: if no recommendation yet for numeric TOB, compute best match across paid variations
+                        if (recommended_variation is None and
+                            tob_numeric_value is not None and
+                            tob_percentage_value is None and
+                            not is_percentage_comparison and
+                            all_variations):
+                            exact_match = None
+                            next_higher = None
+                            next_higher_value = None
+                            for var in all_variations:
+                                if var.additional_premium is None or var.additional_premium == 0.0:
+                                    continue
+                                desc = var.benefit_description or var.benefit_name or ""
+                                var_numeric_value = _extract_numeric_value(desc)
+                                if var_numeric_value is None:
+                                    continue
+                                var_currency = _detect_currency(desc)
+                                tob_amount_for_comp = tob_numeric_value
+                                if var_currency and tob_currencies:
+                                    if var_currency in tob_currencies:
+                                        tob_amount_for_comp = tob_currencies[var_currency]
+                                    else:
+                                        primary_tob_currency = tob_currency or (list(tob_currencies.keys())[0] if tob_currencies else None)
+                                        if primary_tob_currency and primary_tob_currency in tob_currencies:
+                                            tob_amount_for_comp = _convert_currency(
+                                                tob_currencies[primary_tob_currency],
+                                                primary_tob_currency,
+                                                var_currency
+                                            )
+                                elif tob_currency and var_currency and tob_currency != var_currency:
+                                    tob_amount_for_comp = _convert_currency(tob_numeric_value, tob_currency, var_currency)
+                                
+                                if abs(var_numeric_value - tob_amount_for_comp) < 0.01:
+                                    exact_match = var
+                                    break
+                                if var_numeric_value >= tob_amount_for_comp:
+                                    if next_higher_value is None or var_numeric_value < next_higher_value:
+                                        next_higher = var
+                                        next_higher_value = var_numeric_value
                             
                             recommended_variation = exact_match or next_higher
                         
@@ -3920,6 +4033,11 @@ async def get_plan_variations_by_benefit_pointers(
             else:
                 # No variations found for this category
                 comparison_reason = "No variations available for this benefit category"
+                meets_requirement = False
+            
+            # Guard: if we actually have variations, don't report "no variations available"
+            if comparison_reason == "No variations available for this benefit category" and all_variations:
+                comparison_reason = f"Found {len(all_variations)} variation(s) available, but none match the requirement"
                 meets_requirement = False
             
             # Format numeric value
@@ -4231,6 +4349,56 @@ async def get_plan_variations_by_benefit_pointers(
             
             # Only add recommended variation if TOB does NOT match default value AND no exclusion match was found
             if not tob_matches_default and not exclusion_match_found:
+                # Fallback: if no ai_recommended set yet but TOB has numeric value, select best paid variation
+                if tob_numeric_value is not None and not any(v.ai_recommended for v in all_variations):
+                    best_var = None
+                    best_var_value = None
+                    for v in all_variations:
+                        if v.additional_premium is None or v.additional_premium == 0.0:
+                            continue
+                        desc = v.benefit_description or v.benefit_name or ""
+                        var_numeric = _extract_numeric_value(desc)
+                        if var_numeric is None:
+                            continue
+                        var_currency = _detect_currency(desc)
+                        tob_amount_for_comp = tob_numeric_value
+                        if var_currency and tob_currencies:
+                            if var_currency in tob_currencies:
+                                tob_amount_for_comp = tob_currencies[var_currency]
+                            else:
+                                primary_tob_currency = tob_currency or (list(tob_currencies.keys())[0] if tob_currencies else None)
+                                if primary_tob_currency and primary_tob_currency in tob_currencies:
+                                    tob_amount_for_comp = _convert_currency(
+                                        tob_currencies[primary_tob_currency],
+                                        primary_tob_currency,
+                                        var_currency
+                                    )
+                        elif tob_currency and var_currency and tob_currency != var_currency:
+                            tob_amount_for_comp = _convert_currency(tob_numeric_value, tob_currency, var_currency)
+                        
+                        if var_numeric >= tob_amount_for_comp:
+                            if best_var_value is None or var_numeric < best_var_value:
+                                best_var = v
+                                best_var_value = var_numeric
+                    
+                    if best_var:
+                        for i, var in enumerate(all_variations):
+                            if (var.plan_coverage_id == best_var.plan_coverage_id and
+                                var.benefit_id == best_var.benefit_id):
+                                all_variations[i] = VariationBenefitResponse(
+                                    plan_coverage_id=var.plan_coverage_id,
+                                    benefit_id=var.benefit_id,
+                                    benefit_name=var.benefit_name,
+                                    benefit_description=var.benefit_description,
+                                    category_name=var.category_name,
+                                    is_covered=var.is_covered,
+                                    note=var.note,
+                                    sequence=var.sequence,
+                                    limit_value=var.limit_value,
+                                    additional_premium=var.additional_premium,
+                                    ai_recommended=True
+                                )
+                                break
                 # Add recommended variation if exists
                 # Include variations with additional_premium > 0 OR "Not Covered"/"Remove" variations (even if additional_premium = 0)
                 # Also ensure it's not a duplicate of the default value
@@ -4275,6 +4443,43 @@ async def get_plan_variations_by_benefit_pointers(
                 
                 if recommended_variations:
                     matched_variations_list.append(recommended_variations[0])  # Add recommended variation
+                else:
+                    # Final fallback: if TOB is numeric and we still have only default, pick best paid variation
+                    if tob_numeric_value is not None and not any(v.ai_recommended for v in all_variations):
+                        best_var = None
+                        best_var_value = None
+                        for v in all_variations:
+                            if v.additional_premium is None or v.additional_premium == 0.0:
+                                continue
+                            desc = v.benefit_description or v.benefit_name or ""
+                            var_numeric = _extract_numeric_value(desc)
+                            if var_numeric is None:
+                                continue
+                            var_currency = _detect_currency(desc)
+                            tob_amount_for_comp = tob_numeric_value
+                            if var_currency and tob_currencies:
+                                if var_currency in tob_currencies:
+                                    tob_amount_for_comp = tob_currencies[var_currency]
+                                else:
+                                    primary_tob_currency = tob_currency or (list(tob_currencies.keys())[0] if tob_currencies else None)
+                                    if primary_tob_currency and primary_tob_currency in tob_currencies:
+                                        tob_amount_for_comp = _convert_currency(
+                                            tob_currencies[primary_tob_currency],
+                                            primary_tob_currency,
+                                            var_currency
+                                        )
+                            elif tob_currency and var_currency and tob_currency != var_currency:
+                                tob_amount_for_comp = _convert_currency(tob_numeric_value, tob_currency, var_currency)
+                            
+                            if var_numeric >= tob_amount_for_comp:
+                                if best_var_value is None or var_numeric < best_var_value:
+                                    best_var = v
+                                    best_var_value = var_numeric
+                        if best_var:
+                            matched_variations_list.append(best_var)
+                            if not comparison_reason or "none match" in (comparison_reason or "").lower():
+                                comparison_reason = f"Found next higher variation ({best_var.benefit_description or best_var.benefit_name}) >= TOB requirement ({tob_numeric_value:,.0f})"
+                            meets_requirement = True
             
             # NOTE: "Nil" variations ARE valid exclusion matches for TOB "NIL" value
             # Don't clear them - they should be returned as-is when comparison_reason indicates exclusion with Nil match

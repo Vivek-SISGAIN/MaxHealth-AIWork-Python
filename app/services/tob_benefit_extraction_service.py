@@ -2708,10 +2708,10 @@ EXAMPLES OF GOOD EXTRACTIONS:
             # Patterns to match co-payment/co-insurance: "0% co-insurance", "20% Co-Insurance", "10% Co-Payment", etc.
             # Also match coverage percentages: "80% covered", "100% covered"
             co_payment_patterns = [
-                r',\s*\d+%\s*(?:Co-?Insurance|Co-?Payment|co-?insurance|co-?payment|covered)',
-                r'\s+\d+%\s*(?:Co-?Insurance|Co-?Payment|co-?insurance|co-?payment|covered)',
-                r',\s*\d+%\s*(?:co-?insurance|co-?payment)\s+for\s+[^,]+',
-                r'\s+\d+%\s*(?:co-?insurance|co-?payment)\s+for\s+[^,]+',
+                r',\s*\d+%\s*(?:Co-?Insurance|Co-?Payment|Co-?Pay|CoPay|co-?insurance|co-?payment|co-?pay|copay|covered)',
+                r'\s+\d+%\s*(?:Co-?Insurance|Co-?Payment|Co-?Pay|CoPay|co-?insurance|co-?payment|co-?pay|copay|covered)',
+                r',\s*\d+%\s*(?:co-?insurance|co-?payment|co-?pay|copay)\s+for\s+[^,]+',
+                r'\s+\d+%\s*(?:co-?insurance|co-?payment|co-?pay|copay)\s+for\s+[^,]+',
             ]
             
             cleaned = text
@@ -2799,6 +2799,20 @@ EXAMPLES OF GOOD EXTRACTIONS:
                             break
                     if normalized.get("optical_co_payment"):
                         break
+
+        # Clean up Optical fields: remove any co-payment/co-insurance text from non-co-pay pointers
+        # Co-payment should only appear in Optical - Co-Payment
+        optical_fields = ["optical", "optical_lenses", "optical_frames_contact_lenses"]
+        for field in optical_fields:
+            optical_value = normalized.get(field)
+            if isinstance(optical_value, str):
+                optical_cleaned, extracted_co_pay = remove_co_payment_info(optical_value)
+                if optical_cleaned != optical_value:
+                    print(f"DEBUG: Removed co-payment/co-insurance from {field} field: '{optical_value}' -> '{optical_cleaned}'")
+                    normalized[field] = optical_cleaned
+                    if extracted_co_pay and (not normalized.get("optical_co_payment") or normalized.get("optical_co_payment") in [None, "null", "", "None"]):
+                        normalized["optical_co_payment"] = extracted_co_pay
+                        print(f"DEBUG: Extracted co-payment from {field} field to Optical - Co-Payment: '{extracted_co_pay}'")
         
         # Clean up Health Check field
         if normalized.get("health_check"):
@@ -2839,6 +2853,25 @@ EXAMPLES OF GOOD EXTRACTIONS:
                         normalized["alternative_medicine_co_payment"] = extracted_co_pay
                         print(f"DEBUG: Extracted co-payment from Alternative Medicine field to co-payment: '{extracted_co_pay}'")
         
+        # Generic cleanup: remove co-payment/co-insurance text from any NON co-pay pointer fields.
+        # Co-pay text should only appear in keys that explicitly contain co-pay/co-payment.
+        # IMPORTANT: Do NOT touch Deductible / Excess on Consultation.
+        copay_key_fragments = ["co_payment", "co_pay", "copay", "co-pay", "co payment"]
+        skip_cleanup_keys = {
+            "deductible_excess_on_consultation",
+        }
+        for key, value in list(normalized.items()):
+            if key in skip_cleanup_keys:
+                continue
+            key_lower = key.lower()
+            if any(frag in key_lower for frag in copay_key_fragments):
+                continue  # This key is a co-pay pointer; keep as-is.
+            if isinstance(value, str):
+                cleaned, _extracted_co_pay = remove_co_payment_info(value)
+                if cleaned != value:
+                    print(f"DEBUG: Removed co-payment/co-insurance from {key} field: '{value}' -> '{cleaned}'")
+                    normalized[key] = cleaned
+
         # Normalize Alternative Medicine - Co-Payment: Convert "X% covered" to co-payment percentage (user's share)
         if normalized.get("alternative_medicine_co_payment"):
             alt_med_co_pay = normalized["alternative_medicine_co_payment"]
