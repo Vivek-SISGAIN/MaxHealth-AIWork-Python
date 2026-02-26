@@ -1,5 +1,5 @@
 from fastapi import APIRouter
-from app.api import cases, tobs, recommendations, products, test_textract, benefit_matching, document_verification, plan_variations
+from app.api import cases, tobs, recommendations, products, test_textract, benefit_matching, document_verification, plan_variations,bot
 
 api_router = APIRouter()
 
@@ -11,4 +11,5 @@ api_router.include_router(benefit_matching.router, prefix="/benefit-matching", t
 api_router.include_router(test_textract.router, prefix="/test", tags=["test"])
 api_router.include_router(document_verification.router, prefix="/document-verification", tags=["document-verification"])
 api_router.include_router(plan_variations.router)
+api_router.include_router(bot.router, prefix="/bot", tags=["bot"])
 

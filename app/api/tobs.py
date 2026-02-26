@@ -1236,6 +1236,7 @@ def _match_insurer_name(sql_server_db: Session, extracted_insurer_name: Optional
         "SmartCare plan": "CIGNA",
         "smartcare plan": "CIGNA",
         "Smartcare plan": "CIGNA",
+        "GLOBALCARE": "LIVA"
     }
     
     extracted_lower = extracted_insurer_name.strip().lower()
@@ -3247,6 +3248,8 @@ async def _process_file_for_network_detection(
         # Header rule context (first 2 pages): used only as a narrow override for
         # MaxHealth templates where product/claim-handler/network are explicitly branded.
         header_rule_profile = None
+        has_globalcare = False
+        has_globalcare_in_logo = False
         try:
             import fitz
             pdf_doc = fitz.open(temp_file_path)
@@ -3262,6 +3265,7 @@ async def _process_file_for_network_detection(
             has_maxglobal = ("maxglobal" in header_text_lower or "max global" in header_text_lower)
             has_maxflex = ("maxflex" in header_text_lower or "max flex" in header_text_lower)
             has_maxwell = ("maxwell" in header_text_lower or "max well" in header_text_lower)
+            has_globalcare = ("globalcare" in header_text_lower)
 
             if has_maxhealth and has_maxmed:
                 header_rule_profile = "maxmed"
@@ -3347,7 +3351,10 @@ async def _process_file_for_network_detection(
                                     logo_text_limited = logo_text[:200] if len(logo_text) > 200 else logo_text
 
                                     # Extract company name keywords - look for common insurer name patterns
-                                    logo_text_lower = logo_text_limited.lower()
+                                logo_text_lower = logo_text_limited.lower()
+                                if "globalcare" in logo_text_lower:
+                                    has_globalcare_in_logo = True
+                                    print("DEBUG: Globalcare detected in logo text.")
                                     company_name_parts = []
 
                                     # Explicit logo keyword overrides (highest priority)
@@ -4059,8 +4066,17 @@ async def _process_file_for_network_detection(
                 f"no claim_handler/local_network override applied (category='{category}')."
             )
 
+        # If Globalcare is found in header or logo, force insurer to LIVA.
+        if has_globalcare or has_globalcare_in_logo:
+            liva_match = _match_insurer_name(sql_server_db, "LIVA", insurers_cache)
+            if liva_match.get("insurer"):
+                matched_insurer = liva_match.get("insurer")
+                matched_insurer_id = liva_match.get("insurer_id")
+                insurer_source = "header"
+                print("DEBUG: Globalcare detected - forcing insurer to LIVA")
+        
         # For MaxHealth-branded TOBs, always set insurer to MaxHealth (ID: 47).
-        if header_rule_profile in ("maxmed", "maxglobal", "maxflex", "maxwell"):
+        if not (has_globalcare or has_globalcare_in_logo) and header_rule_profile in ("maxmed", "maxglobal", "maxflex", "maxwell"):
             matched_insurer = "MaxHealth"
             matched_insurer_id = 47
             insurer_source = "header"
@@ -5764,9 +5780,9 @@ async def analyze_tob(
                 print(f"DEBUG: Sukoon insurer detected. Defaulting claim handler to NEURON.")
             
             # SPECIAL RULE: For specific insurers, if claim handler is not detected, default to NEURON
-            # Applies when insurer is one of: Oman Insurance, AXA Insurance, GIG Insurance, Daman, SAICO, SUKOON
+            # Applies when insurer is one of: Oman Insurance, AXA Insurance, GIG Insurance, Daman, SAICO, SUKOON, Liva
             if not network_result.detected_network or network_result.detected_network.upper() not in ["NAS", "NEURON", "MEDNET", "MAXNET"]:
-                special_insurers_for_neuron_default = ["OMAN", "AXA", "GIG", "DAMAN", "SAICO", "SUKOON"]
+                special_insurers_for_neuron_default = ["OMAN", "AXA", "GIG", "DAMAN", "SAICO", "SUKOON", "LIVA"]
                 insurer_upper = (network_result.insurer or "").upper()
                 is_special_insurer = any(name in insurer_upper for name in special_insurers_for_neuron_default)
                 
@@ -5901,10 +5917,10 @@ async def analyze_tob(
                     print(f"DEBUG: Product '{product_name}' (FolderName: {product_folder_name}) not found in database")
             
             # SPECIAL RULE: For specific insurers, if claim handler is not detected, default to NEURON
-            # Applies when insurer is one of: Oman Insurance, AXA Insurance, GIG Insurance, Daman, SAICO, SUKOON
+            # Applies when insurer is one of: Oman Insurance, AXA Insurance, GIG Insurance, Daman, SAICO, SUKOON, Liva
             # Check again after final_insurer is determined (more accurate than network_result.insurer)
             if not network_result.detected_network or network_result.detected_network.upper() not in ["NAS", "NEURON", "MEDNET", "MAXNET"]:
-                special_insurers_for_neuron_default = ["OMAN", "AXA", "GIG", "DAMAN", "SAICO", "SUKOON"]
+                special_insurers_for_neuron_default = ["OMAN", "AXA", "GIG", "DAMAN", "SAICO", "SUKOON", "LIVA"]
                 # Use final_insurer if available (more accurate), otherwise fall back to network_result.insurer
                 insurer_to_check = final_insurer if final_insurer else network_result.insurer
                 insurer_upper = (insurer_to_check or "").upper()
