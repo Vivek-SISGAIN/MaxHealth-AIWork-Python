@@ -269,10 +269,17 @@ async def _process_file_for_network_recommendation(file: UploadFile, db: Session
                 extracted_text_preview=None
             )
         
-        # Extract images from PDF (scan first 2 pages for logos)
+        # Extract images from PDF (scan first 2 pages for logos; also scan last page for footer logos)
         images = []
         try:
             images = company_detector.extract_images_from_pdf(temp_file_path, max_images=5, max_pages=2)
+            if len(images) < 5:
+                remaining = 5 - len(images)
+                footer_images = company_detector.extract_images_from_pdf(
+                    temp_file_path, max_images=remaining, max_pages=1, from_end=True
+                )
+                if footer_images:
+                    images.extend(footer_images)
         except Exception as e:
             print(f"Warning: Could not extract images from PDF: {e}")
         
@@ -2205,6 +2212,9 @@ def _extract_local_network_from_category_rows(text: str, category: str) -> Optio
             network = (m.group("network") or "").strip(" -")
             if not network:
                 continue
+            # Only accept values that explicitly look like a network
+            if "network" not in network.lower():
+                continue
             network_lower = network.lower()
             if network_lower in ("total", "subtotal"):
                 continue
@@ -2215,6 +2225,60 @@ def _extract_local_network_from_category_rows(text: str, category: str) -> Optio
             print(f"DEBUG: Category row match - category '{category}' -> '{network}' (pattern: {pattern})")
             return network
 
+    return None
+
+
+def _extract_local_network_from_network_applicable(text: str) -> Optional[str]:
+    """
+    Extract local network from "Network Applicable" row used in some TOBs
+    (e.g., Tokio Marine). The value is usually on the same line or next line.
+    """
+    if not text:
+        return None
+    lines = [l.strip() for l in text.splitlines() if l.strip()]
+    # Known tier keywords to look for near "Network Applicable"
+    tier_patterns = [
+        r"Silver Premium",
+        r"Silver Classic",
+        r"Gold",
+        r"Green",
+        r"Emerald",
+        r"Platinum",
+        r"General Network",
+        r"Restricted Network",
+        r"Super Restricted Network",
+        r"\bCN\+?\b",
+        r"\bGN\+?\b",
+        r"\bRN\b",
+        r"\bSRN\b",
+    ]
+    for i, line in enumerate(lines):
+        if "network applicable" in line.lower():
+            # Try to extract a tier keyword from the same line or the next few lines
+            window = " ".join(lines[i : min(i + 4, len(lines))])
+            for pat in tier_patterns:
+                m = re.search(pat, window, re.IGNORECASE)
+                if m:
+                    val = m.group(0).strip()
+                    print(f"DEBUG: Network Applicable row -> '{val}' (keyword match)")
+                    return val
+
+            # Same line value (e.g., "Network Applicable: Silver Premium")
+            parts = re.split(r"network applicable[:\s]*", line, flags=re.IGNORECASE)
+            if len(parts) > 1 and parts[1].strip():
+                val = parts[1].strip()
+                # Some PDFs include an asterisk in the label (e.g., "Network Applicable*")
+                # Treat "*" or empty-ish values as non-values and fall back to next line.
+                if val not in ("*", "**", "†", "‡"):
+                    print(f"DEBUG: Network Applicable row -> '{val}' (same line)")
+                    return val
+            # Next line value
+            if i + 1 < len(lines):
+                val = lines[i + 1].strip()
+                if val in ("*", "**", "†", "‡"):
+                    continue
+                print(f"DEBUG: Network Applicable row -> '{val}' (next line)")
+                return val
     return None
 
 
@@ -3341,6 +3405,14 @@ async def _process_file_for_network_detection(
             try:
                 # Extract images from PDF (first 2 pages - logos are usually on first page)
                 images = company_detector.extract_images_from_pdf(temp_file_path, max_images=5, max_pages=2)
+                # Also scan last page for footer logos if we have room
+                if len(images) < 5:
+                    remaining = 5 - len(images)
+                    footer_images = company_detector.extract_images_from_pdf(
+                        temp_file_path, max_images=remaining, max_pages=1, from_end=True
+                    )
+                    if footer_images:
+                        images.extend(footer_images)
                 if images:
                     print(f"DEBUG: Extracted {len(images)} images from PDF for insurer logo detection")
                     # Use Textract to extract text from logo images
@@ -3398,7 +3470,10 @@ async def _process_file_for_network_detection(
 
                                     # Explicit logo keyword overrides (highest priority)
                                     # If ISON is present in the logo, prefer ISON even if Dubai Insurance text is also present
-                                    if re.search(r"\borange\b", logo_text_lower):
+                                    if "slice of wellness" in logo_text_lower:
+                                        logo_text_for_matching = "Orange"
+                                        print("DEBUG: Slice of Wellness detected in logo text; forcing insurer match to Orange.")
+                                    elif re.search(r"\borange\b", logo_text_lower):
                                         logo_text_for_matching = "Orange"
                                         print("DEBUG: Orange detected in logo text; forcing insurer match to Orange.")
                                     elif re.search(r"\bison\b", logo_text_lower):
@@ -3508,140 +3583,140 @@ async def _process_file_for_network_detection(
 
                                         print(f"DEBUG: Filtering insurers by keywords: {logo_keywords}")
                                     
-                                    all_insurers_result = sql_server_db.execute(insurers_query)
-                                    all_insurers = all_insurers_result.fetchall()
-                                    print(f"DEBUG: Checking {len(all_insurers)} insurers for fuzzy matching")
-                                    
-                                    for insurer_row in all_insurers:
-                                        insurer_name = insurer_row[1]
-                                        insurer_name_lower = insurer_name.lower()
-                                        insurer_name_normalized = insurer_name_lower.replace(' ', '').replace('-', '').replace('.', '').replace(',', '')
-                                        logo_text_normalized = logo_text_lower.replace(' ', '').replace('-', '').replace('.', '').replace(',', '')
+                                        all_insurers_result = sql_server_db.execute(insurers_query)
+                                        all_insurers = all_insurers_result.fetchall()
+                                        print(f"DEBUG: Checking {len(all_insurers)} insurers for fuzzy matching")
                                         
-                                        # Method 1: Exact substring match (highest priority)
-                                        # Check if insurer name (normalized) appears as substring in logo text
-                                        if insurer_name_normalized in logo_text_normalized:
-                                            insurer_from_logo = insurer_name
-                                            matched_insurer_id = insurer_row[0]
-                                            insurer_source = "logo"
-                                            print(f"DEBUG: [LOGO] Exact substring match: '{insurer_from_logo}' found in logo text '{logo_text[:50]}...', ID: {matched_insurer_id}")
-                                            break
-                                        
-                                        # Method 2: Word-based matching (higher priority than character matching)
-                                        # Check if significant words from insurer name appear in logo text
-                                        insurer_words = [w for w in insurer_name_lower.split() if len(w) > 2]  # Only words > 2 chars
-                                        
-                                        if len(insurer_words) > 0:
-                                            # Check if words appear in logo text (checking both individual words and combined text)
-                                            word_matches = 0
-                                            key_words_found = []
-                                            for ins_word in insurer_words:
-                                                # Check if word appears in logo text (as whole word or substring)
-                                                if ins_word in logo_text_lower or ins_word in logo_text_normalized:
-                                                    word_matches += 1
-                                                    key_words_found.append(ins_word)
+                                        for insurer_row in all_insurers:
+                                            insurer_name = insurer_row[1]
+                                            insurer_name_lower = insurer_name.lower()
+                                            insurer_name_normalized = insurer_name_lower.replace(' ', '').replace('-', '').replace('.', '').replace(',', '')
+                                            logo_text_normalized = logo_text_lower.replace(' ', '').replace('-', '').replace('.', '').replace(',', '')
                                             
-                                            # For single-word insurers, require exact or high substring match
-                                            if len(insurer_words) == 1:
-                                                insurer_word = insurer_words[0]
-                                                if len(insurer_word) >= 4:  # At least 4 chars
-                                                    # Check if word appears in logo text (exact or substring)
-                                                    if insurer_word in logo_text_lower or insurer_word in logo_text_normalized:
-                                                        insurer_from_logo = insurer_name
-                                                        matched_insurer_id = insurer_row[0]
-                                                        insurer_source = "logo"
-                                                        print(f"DEBUG: [LOGO] Single-word match: '{insurer_from_logo}' in logo text '{logo_text[:50]}...', ID: {matched_insurer_id}")
-                                                        break
-                                                    # Try fuzzy matching for OCR errors (e.g., "damar" -> "daman")
-                                                    # Check if logo text contains a word that's very similar to insurer word
-                                                    logo_words_list = logo_text_lower.split()
-                                                    for logo_word in logo_words_list:
-                                                        if len(logo_word) >= 4:
-                                                            # Check character similarity (at least 80% of characters match in order)
-                                                            insurer_chars = list(insurer_word)
-                                                            logo_chars = list(logo_word)
-                                                            # Find longest consecutive match
-                                                            max_consec = 0
-                                                            for start in range(len(logo_chars)):
-                                                                consec = 0
-                                                                idx = start
-                                                                for char in insurer_chars:
-                                                                    if idx < len(logo_chars) and logo_chars[idx] == char:
-                                                                        consec += 1
-                                                                        idx += 1
-                                                                    else:
-                                                                        break
-                                                                max_consec = max(max_consec, consec)
-                                                            similarity = max_consec / len(insurer_chars) if len(insurer_chars) > 0 else 0
-                                                            # Also check reverse (insurer word in logo word with 1-2 char difference)
-                                                            if similarity >= 0.8 or (insurer_word[:4] in logo_word and len(logo_word) <= len(insurer_word) + 2):
-                                                                insurer_from_logo = insurer_name
-                                                                matched_insurer_id = insurer_row[0]
-                                                                insurer_source = "logo"
-                                                                print(f"DEBUG: [LOGO] Single-word fuzzy match ({similarity:.0%}): '{insurer_from_logo}' matched to '{logo_word}' in logo text, ID: {matched_insurer_id}")
-                                                                break
-                                                    if insurer_from_logo:
-                                                        break
-                                            
-                                            # For multi-word insurers, prioritize key words like "dubai", "national", "insurance"
-                                            elif len(insurer_words) >= 2:
-                                                # Key words that are important (city names, "national", "insurance", etc.)
-                                                important_words = ['dubai', 'abu', 'dhabi', 'sharjah', 'national', 'insurance', 'takaful', 'islamic']
-                                                important_matches = sum(1 for word in insurer_words if word in important_words and word in key_words_found)
-                                                
-                                                # If we have key location/type words, be more lenient
-                                                if important_matches > 0:
-                                                    # Require at least 2 words including at least 1 important word
-                                                    if word_matches >= 2 and important_matches >= 1:
-                                                        insurer_from_logo = insurer_name
-                                                        matched_insurer_id = insurer_row[0]
-                                                        insurer_source = "logo"
-                                                        print(f"DEBUG: [LOGO] Word-based match ({word_matches}/{len(insurer_words)} words, {important_matches} important): '{insurer_from_logo}' in logo text '{logo_text[:50]}...', ID: {matched_insurer_id}")
-                                                        break
-                                                # All words must be found for multi-word names without important words
-                                                elif word_matches == len(insurer_words):
-                                                    insurer_from_logo = insurer_name
-                                                    matched_insurer_id = insurer_row[0]
-                                                    insurer_source = "logo"
-                                                    print(f"DEBUG: [LOGO] Word-based match (all {word_matches} words found): '{insurer_from_logo}' in logo text '{logo_text[:50]}...', ID: {matched_insurer_id}")
-                                                    break
-                                                # Or at least 75% of words for longer names
-                                                elif word_matches >= len(insurer_words) * 0.75:
-                                                    insurer_from_logo = insurer_name
-                                                    matched_insurer_id = insurer_row[0]
-                                                    insurer_source = "logo"
-                                                    print(f"DEBUG: [LOGO] Word-based match ({word_matches}/{len(insurer_words)} words): '{insurer_from_logo}' in logo text '{logo_text[:50]}...', ID: {matched_insurer_id}")
-                                                    break
-                                        
-                                        # Method 3: Strict character overlap (only for short names or high confidence)
-                                        # Only use for names <= 8 characters to avoid false matches
-                                        if len(insurer_name_normalized) <= 8 and len(insurer_name_normalized) > 0:
-                                            # Check if insurer name appears as consecutive substring (allowing some OCR errors)
-                                            # Try to find the insurer name characters in order within logo text
-                                            insurer_chars = list(insurer_name_normalized)
-                                            logo_chars = list(logo_text_normalized)
-                                            
-                                            # Find longest consecutive match
-                                            max_consecutive = 0
-                                            for start_idx in range(len(logo_chars)):
-                                                consecutive = 0
-                                                logo_idx = start_idx
-                                                for char in insurer_chars:
-                                                    if logo_idx < len(logo_chars) and logo_chars[logo_idx] == char:
-                                                        consecutive += 1
-                                                        logo_idx += 1
-                                                    else:
-                                                        break
-                                                max_consecutive = max(max_consecutive, consecutive)
-                                            
-                                            match_ratio = max_consecutive / len(insurer_chars) if len(insurer_chars) > 0 else 0
-                                            # Require at least 80% consecutive match for short names
-                                            if match_ratio >= 0.8:
+                                            # Method 1: Exact substring match (highest priority)
+                                            # Check if insurer name (normalized) appears as substring in logo text
+                                            if insurer_name_normalized in logo_text_normalized:
                                                 insurer_from_logo = insurer_name
                                                 matched_insurer_id = insurer_row[0]
                                                 insurer_source = "logo"
-                                                print(f"DEBUG: [LOGO] Character match ({match_ratio:.0%} consecutive): '{insurer_from_logo}' in logo text '{logo_text[:50]}...', ID: {matched_insurer_id}")
+                                                print(f"DEBUG: [LOGO] Exact substring match: '{insurer_from_logo}' found in logo text '{logo_text[:50]}...', ID: {matched_insurer_id}")
                                                 break
+                                            
+                                            # Method 2: Word-based matching (higher priority than character matching)
+                                            # Check if significant words from insurer name appear in logo text
+                                            insurer_words = [w for w in insurer_name_lower.split() if len(w) > 2]  # Only words > 2 chars
+                                            
+                                            if len(insurer_words) > 0:
+                                                # Check if words appear in logo text (checking both individual words and combined text)
+                                                word_matches = 0
+                                                key_words_found = []
+                                                for ins_word in insurer_words:
+                                                    # Check if word appears in logo text (as whole word or substring)
+                                                    if ins_word in logo_text_lower or ins_word in logo_text_normalized:
+                                                        word_matches += 1
+                                                        key_words_found.append(ins_word)
+                                                
+                                                # For single-word insurers, require exact or high substring match
+                                                if len(insurer_words) == 1:
+                                                    insurer_word = insurer_words[0]
+                                                    if len(insurer_word) >= 4:  # At least 4 chars
+                                                        # Check if word appears in logo text (exact or substring)
+                                                        if insurer_word in logo_text_lower or insurer_word in logo_text_normalized:
+                                                            insurer_from_logo = insurer_name
+                                                            matched_insurer_id = insurer_row[0]
+                                                            insurer_source = "logo"
+                                                            print(f"DEBUG: [LOGO] Single-word match: '{insurer_from_logo}' in logo text '{logo_text[:50]}...', ID: {matched_insurer_id}")
+                                                            break
+                                                        # Try fuzzy matching for OCR errors (e.g., "damar" -> "daman")
+                                                        # Check if logo text contains a word that's very similar to insurer word
+                                                        logo_words_list = logo_text_lower.split()
+                                                        for logo_word in logo_words_list:
+                                                            if len(logo_word) >= 4:
+                                                                # Check character similarity (at least 80% of characters match in order)
+                                                                insurer_chars = list(insurer_word)
+                                                                logo_chars = list(logo_word)
+                                                                # Find longest consecutive match
+                                                                max_consec = 0
+                                                                for start in range(len(logo_chars)):
+                                                                    consec = 0
+                                                                    idx = start
+                                                                    for char in insurer_chars:
+                                                                        if idx < len(logo_chars) and logo_chars[idx] == char:
+                                                                            consec += 1
+                                                                            idx += 1
+                                                                        else:
+                                                                            break
+                                                                    max_consec = max(max_consec, consec)
+                                                                similarity = max_consec / len(insurer_chars) if len(insurer_chars) > 0 else 0
+                                                                # Also check reverse (insurer word in logo word with 1-2 char difference)
+                                                                if similarity >= 0.8 or (insurer_word[:4] in logo_word and len(logo_word) <= len(insurer_word) + 2):
+                                                                    insurer_from_logo = insurer_name
+                                                                    matched_insurer_id = insurer_row[0]
+                                                                    insurer_source = "logo"
+                                                                    print(f"DEBUG: [LOGO] Single-word fuzzy match ({similarity:.0%}): '{insurer_from_logo}' matched to '{logo_word}' in logo text, ID: {matched_insurer_id}")
+                                                                    break
+                                                        if insurer_from_logo:
+                                                            break
+                                                
+                                                # For multi-word insurers, prioritize key words like "dubai", "national", "insurance"
+                                                elif len(insurer_words) >= 2:
+                                                    # Key words that are important (city names, "national", "insurance", etc.)
+                                                    important_words = ['dubai', 'abu', 'dhabi', 'sharjah', 'national', 'insurance', 'takaful', 'islamic']
+                                                    important_matches = sum(1 for word in insurer_words if word in important_words and word in key_words_found)
+                                                    
+                                                    # If we have key location/type words, be more lenient
+                                                    if important_matches > 0:
+                                                        # Require at least 2 words including at least 1 important word
+                                                        if word_matches >= 2 and important_matches >= 1:
+                                                            insurer_from_logo = insurer_name
+                                                            matched_insurer_id = insurer_row[0]
+                                                            insurer_source = "logo"
+                                                            print(f"DEBUG: [LOGO] Word-based match ({word_matches}/{len(insurer_words)} words, {important_matches} important): '{insurer_from_logo}' in logo text '{logo_text[:50]}...', ID: {matched_insurer_id}")
+                                                            break
+                                                    # All words must be found for multi-word names without important words
+                                                    elif word_matches == len(insurer_words):
+                                                        insurer_from_logo = insurer_name
+                                                        matched_insurer_id = insurer_row[0]
+                                                        insurer_source = "logo"
+                                                        print(f"DEBUG: [LOGO] Word-based match (all {word_matches} words found): '{insurer_from_logo}' in logo text '{logo_text[:50]}...', ID: {matched_insurer_id}")
+                                                        break
+                                                    # Or at least 75% of words for longer names
+                                                    elif word_matches >= len(insurer_words) * 0.75:
+                                                        insurer_from_logo = insurer_name
+                                                        matched_insurer_id = insurer_row[0]
+                                                        insurer_source = "logo"
+                                                        print(f"DEBUG: [LOGO] Word-based match ({word_matches}/{len(insurer_words)} words): '{insurer_from_logo}' in logo text '{logo_text[:50]}...', ID: {matched_insurer_id}")
+                                                        break
+                                            
+                                            # Method 3: Strict character overlap (only for short names or high confidence)
+                                            # Only use for names <= 8 characters to avoid false matches
+                                            if len(insurer_name_normalized) <= 8 and len(insurer_name_normalized) > 0:
+                                                # Check if insurer name appears as consecutive substring (allowing some OCR errors)
+                                                # Try to find the insurer name characters in order within logo text
+                                                insurer_chars = list(insurer_name_normalized)
+                                                logo_chars = list(logo_text_normalized)
+                                                
+                                                # Find longest consecutive match
+                                                max_consecutive = 0
+                                                for start_idx in range(len(logo_chars)):
+                                                    consecutive = 0
+                                                    logo_idx = start_idx
+                                                    for char in insurer_chars:
+                                                        if logo_idx < len(logo_chars) and logo_chars[logo_idx] == char:
+                                                            consecutive += 1
+                                                            logo_idx += 1
+                                                        else:
+                                                            break
+                                                    max_consecutive = max(max_consecutive, consecutive)
+                                                
+                                                match_ratio = max_consecutive / len(insurer_chars) if len(insurer_chars) > 0 else 0
+                                                # Require at least 80% consecutive match for short names
+                                                if match_ratio >= 0.8:
+                                                    insurer_from_logo = insurer_name
+                                                    matched_insurer_id = insurer_row[0]
+                                                    insurer_source = "logo"
+                                                    print(f"DEBUG: [LOGO] Character match ({match_ratio:.0%} consecutive): '{insurer_from_logo}' in logo text '{logo_text[:50]}...', ID: {matched_insurer_id}")
+                                                    break
                                     
                                     if insurer_from_logo:
                                         break  # Found insurer via fuzzy match, stop processing more images
@@ -3772,6 +3847,12 @@ async def _process_file_for_network_detection(
                 local_network = table_network
                 original_detected_local_network = table_network
                 print(f"DEBUG: Local network from table layout: {local_network}")
+            if not local_network and text_for_llm:
+                net_app = _extract_local_network_from_network_applicable(text_for_llm)
+                if net_app:
+                    local_network = net_app
+                    original_detected_local_network = net_app
+                    print(f"DEBUG: Local network from 'Network Applicable': {local_network}")
             if not local_network:
                 category_row_network = _extract_local_network_from_category_rows(extracted_text, category)
                 if category_row_network:

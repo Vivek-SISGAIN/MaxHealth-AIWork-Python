@@ -209,14 +209,15 @@ class CompanyDetector:
             "detected_type": "company"
         }
     
-    def extract_images_from_pdf(self, file_path: str, max_images: int = 2, max_pages: int = 1) -> List[Image.Image]:
+    def extract_images_from_pdf(self, file_path: str, max_images: int = 2, max_pages: int = 1, from_end: bool = False) -> List[Image.Image]:
         """
         Extract images from first N pages of a PDF file.
         
         Args:
             file_path: Path to PDF file
             max_images: Maximum number of images to extract (default: 2)
-            max_pages: Number of starting pages to scan (default: 1)
+            max_pages: Number of pages to scan (default: 1)
+            from_end: If True, scan from the last page backwards
             
         Returns:
             List of PIL Image objects (limited to first max_pages, first max_images images)
@@ -232,9 +233,14 @@ class CompanyDetector:
                 return []
 
             pages_to_scan = min(max_pages, len(pdf_document))
-            print(f"DEBUG: Scanning first {pages_to_scan} page(s) for logos, max_images={max_images}")
+            if from_end:
+                print(f"DEBUG: Scanning last {pages_to_scan} page(s) for logos, max_images={max_images}")
+                page_indices = list(range(len(pdf_document) - 1, len(pdf_document) - pages_to_scan - 1, -1))
+            else:
+                print(f"DEBUG: Scanning first {pages_to_scan} page(s) for logos, max_images={max_images}")
+                page_indices = list(range(pages_to_scan))
 
-            for page_idx in range(pages_to_scan):
+            for page_idx in page_indices:
                 if len(images) >= max_images:
                     break
 
