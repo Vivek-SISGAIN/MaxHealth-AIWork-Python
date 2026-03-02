@@ -90,6 +90,9 @@ class NetworkTierMappingService:
         """
         network_keywords = self.mapping.get("network_keywords_to_tier", {})
         keyword_lower = keyword.lower().strip()
+        # Normalize separators so "super-restricted" matches "super restricted"
+        keyword_norm = keyword_lower.replace("-", " ").replace("_", " ")
+        keyword_norm = " ".join(keyword_norm.split())
         
         # Try exact match first
         if keyword_lower in network_keywords:
@@ -98,11 +101,23 @@ class NetworkTierMappingService:
             if isinstance(tier_num, (int, float)):
                 return float(tier_num) if tier_num % 1 != 0 else int(tier_num)
             return tier_num
+        if keyword_norm in network_keywords:
+            tier_num = network_keywords[keyword_norm]
+            if isinstance(tier_num, (int, float)):
+                return float(tier_num) if tier_num % 1 != 0 else int(tier_num)
+            return tier_num
         
         # Try partial match - check longer/more specific keywords first
         sorted_mappings = sorted(network_keywords.items(), key=lambda x: len(x[0]), reverse=True)
         for mapping_key, tier_num in sorted_mappings:
+            mapping_key_norm = mapping_key.replace("-", " ").replace("_", " ")
+            mapping_key_norm = " ".join(mapping_key_norm.split())
             if keyword_lower in mapping_key or mapping_key in keyword_lower:
+                # Convert to float if it's a decimal (1.5, 2.5), otherwise return as int
+                if isinstance(tier_num, (int, float)):
+                    return float(tier_num) if tier_num % 1 != 0 else int(tier_num)
+                return tier_num
+            if keyword_norm in mapping_key_norm or mapping_key_norm in keyword_norm:
                 # Convert to float if it's a decimal (1.5, 2.5), otherwise return as int
                 if isinstance(tier_num, (int, float)):
                     return float(tier_num) if tier_num % 1 != 0 else int(tier_num)

@@ -84,6 +84,8 @@ class NetworkMappingService:
             "gn+": ("NAS", "GN+"),  # GN+ (General Plus) is a separate tier
             "rn": ("NAS", "RN"),
             "srn": ("NAS", "SRN"),
+            "super restricted": ("NAS", "SRN"),
+            "super restricted network": ("NAS", "SRN"),
             # Explicit mappings for common NAS network names
             "nas general": ("NAS", "GN"),
             "nas general (gn)": ("NAS", "GN"),
@@ -152,6 +154,8 @@ class NetworkMappingService:
             "gn": ("NAS", "GN"),
             "rn": ("NAS", "RN"),
             "srn": ("NAS", "SRN"),
+            "super restricted": ("NAS", "SRN"),
+            "super restricted network": ("NAS", "SRN"),
         },
         
         # Neuron (Other) - same as MaxHealth-Neuron
@@ -556,8 +560,10 @@ class NetworkMappingService:
                 local_network = f"AXA {number}"
                 print(f"DEBUG: [Network Mapping] GIG local network '{normalized_temp}' normalized to '{local_network}'")
         
-        # Convert to lowercase and remove extra spaces
+        # Convert to lowercase and normalize separators/spacing
         normalized = local_network.lower().strip()
+        # Normalize hyphens/underscores to spaces so "super-restricted" matches "super restricted"
+        normalized = normalized.replace("-", " ").replace("_", " ")
         
         # Remove common prefixes/suffixes
         normalized = re.sub(r'^\s*(tier|level|network|plan)\s*', '', normalized, flags=re.IGNORECASE)

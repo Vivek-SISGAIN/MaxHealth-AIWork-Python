@@ -2180,6 +2180,44 @@ def _extract_local_network_from_table_layout(text: str, category: str, all_local
     return None
 
 
+def _extract_local_network_from_category_rows(text: str, category: str) -> Optional[str]:
+    """
+    Extract local network from "Network - Region" style tables where rows contain
+    a network name and a category (e.g., "General Network - Dubai Category A").
+    This is common in Orange/Star TOBs.
+    """
+    if not text or not category or not str(category).strip():
+        return None
+    cat = str(category).strip().upper()
+    if len(cat) != 1 or not cat.isalpha():
+        return None
+
+    # Normalize whitespace so lines like "General Network - Dubai\nCategory A" are matched
+    normalized = re.sub(r"\s+", " ", text)
+
+    patterns = [
+        rf"(?P<network>[A-Za-z][A-Za-z/\- ]+?)\s*-\s*(?:[A-Za-z ]+)?\s*Category\s*{re.escape(cat)}\b",
+        rf"(?P<network>[A-Za-z][A-Za-z/\- ]+?)\s*Category\s*{re.escape(cat)}\b",
+    ]
+
+    for pattern in patterns:
+        for m in re.finditer(pattern, normalized, re.IGNORECASE):
+            network = (m.group("network") or "").strip(" -")
+            if not network:
+                continue
+            network_lower = network.lower()
+            if network_lower in ("total", "subtotal"):
+                continue
+            # If the captured text contains "network", trim to the last "network" word
+            if "network" in network_lower:
+                idx = network_lower.rfind("network")
+                network = network[: idx + len("network")].strip()
+            print(f"DEBUG: Category row match - category '{category}' -> '{network}' (pattern: {pattern})")
+            return network
+
+    return None
+
+
 def _extract_category_section_from_tob_text(text: str, category: str) -> str:
     """
     Extract the portion of TOB text that corresponds to the given category (e.g. the
@@ -3351,15 +3389,19 @@ async def _process_file_for_network_detection(
                                     logo_text_limited = logo_text[:200] if len(logo_text) > 200 else logo_text
 
                                     # Extract company name keywords - look for common insurer name patterns
-                                logo_text_lower = logo_text_limited.lower()
-                                if "globalcare" in logo_text_lower:
-                                    has_globalcare_in_logo = True
-                                    print("DEBUG: Globalcare detected in logo text.")
+                                    logo_text_lower = logo_text_limited.lower()
+                                    if "globalcare" in logo_text_lower:
+                                        has_globalcare_in_logo = True
+                                        print("DEBUG: Globalcare detected in logo text.")
+
                                     company_name_parts = []
 
                                     # Explicit logo keyword overrides (highest priority)
                                     # If ISON is present in the logo, prefer ISON even if Dubai Insurance text is also present
-                                    if re.search(r"\bison\b", logo_text_lower):
+                                    if re.search(r"\borange\b", logo_text_lower):
+                                        logo_text_for_matching = "Orange"
+                                        print("DEBUG: Orange detected in logo text; forcing insurer match to Orange.")
+                                    elif re.search(r"\bison\b", logo_text_lower):
                                         logo_text_for_matching = "ISON"
                                         print("DEBUG: ISON detected in logo text; forcing insurer match to ISON.")
                                     elif re.search(r"\bdubai\s*care\b|\bdubaicare\b", logo_text_lower):
@@ -3371,7 +3413,7 @@ async def _process_file_for_network_detection(
                                     if not logo_text_for_matching:
                                         # Common insurer name patterns to look for
                                         insurer_patterns = [
-                                            'dubai insurance', 'dubaiinsurance', 'daman', 'allianz', 'bupa', 'cigna',
+                                            'dubai insurance', 'dubaiinsurance', 'orange', 'daman', 'allianz', 'bupa', 'cigna',
                                             'adnic', 'orient', 'sukoon', 'takaful emarat', 'takaful', 'emarat', 'nextcare',
                                             'hansemerkur', 'april', 'national', 'islamic', 'ison secure', 'ison',
                                             'dubaicare', 'dubai care'
@@ -3423,7 +3465,8 @@ async def _process_file_for_network_detection(
                                         matched_insurer_id = insurer_match_logo.get('insurer_id')
                                         insurer_source = "logo"
                                         print(f"DEBUG: [LOGO] Matched insurer from logo: '{insurer_from_logo}', ID: {matched_insurer_id}")
-                                        break  # Found insurer from logo, stop processing more images
+                                        if matched_insurer_id not in (None, 5):
+                                            break  # Found real insurer from logo, stop processing more images
                                     else:
                                         # Try fuzzy matching for OCR errors (e.g., "ULaic Damar" -> "DAMAN")
                                         # Check if logo text contains common insurer name keywords
@@ -3435,7 +3478,7 @@ async def _process_file_for_network_detection(
                                         logo_keywords = []
                                         important_keywords = [
                                             'dubai', 'abu', 'dhabi', 'sharjah', 'ajman', 'ras', 'al', 'khaimah', 'fujairah',
-                                            'daman', 'allianz', 'bupa', 'cigna', 'adnic', 'orient', 'sukoon', 'takaful',
+                                            'orange', 'daman', 'allianz', 'bupa', 'cigna', 'adnic', 'orient', 'sukoon', 'takaful',
                                             'emarat', 'nextcare', 'hansemerkur', 'april', 'national', 'islamic', 'insurance',
                                             'ison', 'dubaicare', 'care'
                                         ]
@@ -3729,6 +3772,12 @@ async def _process_file_for_network_detection(
                 local_network = table_network
                 original_detected_local_network = table_network
                 print(f"DEBUG: Local network from table layout: {local_network}")
+            if not local_network:
+                category_row_network = _extract_local_network_from_category_rows(extracted_text, category)
+                if category_row_network:
+                    local_network = category_row_network
+                    original_detected_local_network = category_row_network
+                    print(f"DEBUG: Local network from category rows: {local_network}")
         # First, try to use LLM result if available (when table extraction didn't find it)
         if not local_network and llm_result and llm_result.get('local_network'):
             original_llm_local_network = llm_result.get('local_network')
