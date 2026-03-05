@@ -26,6 +26,7 @@ import httpx
 import re
 import asyncio
 import time
+from PIL import Image
 
 router = APIRouter()
 
@@ -3725,6 +3726,67 @@ async def _process_file_for_network_detection(
                             continue
             except Exception as e:
                 print(f"DEBUG: Could not extract images from PDF for insurer detection: {e}")
+
+        # Fallback OCR: scan header/footer regions for branding text (useful when logos are not extracted as images)
+        header_footer_text = ""
+        if textract_parser.client:
+            try:
+                import fitz
+
+                def _ocr_image_region(img: Image.Image) -> str:
+                    try:
+                        img_bytes = io.BytesIO()
+                        img.save(img_bytes, format='PNG')
+                        img_bytes.seek(0)
+                        image_bytes = img_bytes.read()
+                        response = textract_parser.client.detect_document_text(Document={'Bytes': image_bytes})
+                        text_blocks = []
+                        for block in response.get('Blocks', []):
+                            if block.get('BlockType') == 'LINE':
+                                text = block.get('Text', '').strip()
+                                if text:
+                                    text_blocks.append(text)
+                        return ' '.join(text_blocks)
+                    except Exception as ocr_err:
+                        print(f"DEBUG: Header/Footer OCR failed: {ocr_err}")
+                        return ""
+
+                doc = fitz.open(temp_file_path)
+                if len(doc) > 0:
+                    page_indices = [0]
+                    if len(doc) > 1:
+                        page_indices.append(len(doc) - 1)
+                    for idx in page_indices:
+                        page = doc[idx]
+                        pix = page.get_pixmap(matrix=fitz.Matrix(2, 2), alpha=False)
+                        img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+                        w, h = img.size
+                        header = img.crop((0, 0, w, int(h * 0.2)))
+                        footer = img.crop((0, int(h * 0.8), w, h))
+                        for region_name, region_img in [("header", header), ("footer", footer)]:
+                            region_text = _ocr_image_region(region_img)
+                            if region_text:
+                                print(f"DEBUG: OCR text from {region_name} region (page {idx}): {region_text[:100]}")
+                                header_footer_text += " " + region_text
+                doc.close()
+            except Exception as hf_err:
+                print(f"DEBUG: Header/Footer OCR skipped due to error: {hf_err}")
+
+        # Pre-LLM text hint: if Orange branding appears in text, keep it as a fallback.
+        insurer_hint_from_text = None
+        try:
+            combined_text = (extracted_text or "") + " " + (header_footer_text or "")
+            extracted_text_lower = combined_text.lower()
+            extracted_text_norm = re.sub(r"[^a-z0-9]", "", extracted_text_lower)
+            has_orange_word = bool(re.search(r"\b[o0]range\b", extracted_text_lower))
+            has_orange_norm = "orange" in extracted_text_norm or "0range" in extracted_text_norm
+            has_slice = "slice of wellness" in extracted_text_lower or "sliceofwellness" in extracted_text_norm
+
+            if has_orange_word or has_orange_norm or has_slice:
+                insurer_hint_from_text = "Orange"
+                print("DEBUG: Detected 'Orange' branding in PDF text; setting insurer hint to Orange.")
+        except Exception as hint_err:
+            print(f"DEBUG: Insurer hint detection skipped due to error: {hint_err}")
         
         # METHOD 2: Extract claim_handler, local_network, insurer, and TPA from PDF text using LLM
         # When category is provided (e.g. "B"), use only that category's section so we get that page's network (e.g. NAS SRN for Cat B, not NAS GN from Cat A)
@@ -3775,6 +3837,9 @@ async def _process_file_for_network_detection(
             if not extracted_insurer_name or "ison" not in extracted_insurer_name.lower():
                 print("DEBUG: Detected 'ISON' in PDF text; overriding extracted insurer to ISON.")
                 extracted_insurer_name = "ISON"
+        elif not extracted_insurer_name and insurer_hint_from_text:
+            extracted_insurer_name = insurer_hint_from_text
+            print(f"DEBUG: Using insurer hint from text: '{extracted_insurer_name}'")
         
         # Use insurer from logo if found and it's a REAL insurer (not the generic "OTHER / NOT AVAILABLE").
         # If logo only yields "OTHER / NOT AVAILABLE" (ID: 5) but LLM found a specific insurer (e.g. MEDGULF),
