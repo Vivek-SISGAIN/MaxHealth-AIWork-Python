@@ -2,6 +2,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from typing import Optional, Dict, Any, List, Tuple
+from functools import lru_cache
+from pathlib import Path
+import json
 from pydantic import BaseModel, Field
 from app.database import get_db, get_sql_server_db
 from app.services.policy_holder_type_service import PolicyHolderTypeService
@@ -33,7 +36,7 @@ class EnquiryBudgetRequest(BaseModel):
     male_age_groups: Dict[str, int] = Field(default_factory=dict, description="Male counts by age group label")
     female_age_groups: Dict[str, int] = Field(default_factory=dict, description="Female counts by age group label")
     other_age_groups: Dict[str, int] = Field(default_factory=dict, description="Other counts by age group label")
-    total_premium: float = Field(..., description="Total annual premium paid")
+    total_premium: Optional[float] = Field(None, description="Total annual premium paid (optional)")
     top: int = Field(10, description="Number of recommendations to return")
     existing_policy_insurer: Optional[str] = Field(
         None,
@@ -280,6 +283,33 @@ def _load_available_genders(sql_server_db: Session) -> List[int]:
     return [r[0] for r in rows if r[0] is not None]
 
 
+@lru_cache(maxsize=1)
+def _load_network_engine_tpa_keys() -> List[str]:
+    config_path = Path(__file__).parent.parent / "config" / "network_engine.json"
+    try:
+        with open(config_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return list((data.get("recommendation_map") or {}).keys())
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        return []
+
+
+def _normalize_tpa_key(value: str) -> str:
+    return "".join(ch for ch in (value or "").lower() if ch.isalnum())
+
+
+def _match_network_engine_tpa(insurer_name: str) -> Optional[str]:
+    if not insurer_name:
+        return None
+    target = _normalize_tpa_key(insurer_name)
+    if not target:
+        return None
+    for key in _load_network_engine_tpa_keys():
+        if _normalize_tpa_key(key) == target:
+            return key
+    return None
+
+
 def _map_insurer_to_product_claim_handler(insurer_name: Optional[str]) -> Tuple[Optional[str], Optional[str]]:
     if not insurer_name:
         return None, None
@@ -300,6 +330,10 @@ def _map_insurer_to_product_claim_handler(insurer_name: Optional[str]) -> Tuple[
     maxflex_keywords = ["bupa", "allianz", "cigna flex"]
     if any(k in lower for k in maxflex_keywords):
         return "MAXFLEX", None
+    # Network engine mapping (e.g., "Cigna" -> MAXGLOBAL + NEURON)
+    matched_tpa = _match_network_engine_tpa(insurer_name)
+    if matched_tpa and matched_tpa.strip().lower().startswith("cigna"):
+        return "MAXGLOBAL", "NEURON"
     # Default
     return "MAXMED", None
 
@@ -324,8 +358,9 @@ async def enquiry_about_plans_budget(
     # Validate
     if request.count <= 0:
         raise HTTPException(status_code=400, detail="count must be a positive integer")
-    if request.total_premium <= 0:
-        raise HTTPException(status_code=400, detail="total_premium must be positive")
+    if request.total_premium is not None and request.total_premium <= 0:
+        # Treat 0 as "not provided" for users without existing policy
+        request.total_premium = None
 
     # Map to plan category (DHA/DOH)
     plan_category = _map_location_to_plan_category(request.location)
@@ -404,6 +439,7 @@ async def enquiry_about_plans_budget(
                 pl.PlanCategory,
                 pl.TargetGroupCategory,
                 pl.AgeGroupMasterID,
+                pl.PlanAccessCategory,
                 p.Name AS Product,
                 n.Name AS Network
             FROM dbo.HealthInsurancePlan pl
@@ -418,7 +454,7 @@ async def enquiry_about_plans_budget(
 
     candidates = []
     for r in plan_rows:
-        plan_id, plan_name, pc, tgc, agm_id, product, network = r
+        plan_id, plan_name, pc, tgc, agm_id, plan_access_category, product, network = r
         if pc != plan_category:
             continue
         if preferred_product and (product or "").upper() != preferred_product:
@@ -436,7 +472,7 @@ async def enquiry_about_plans_budget(
             else:
                 if tgc != target_group_category_id:
                     continue
-        candidates.append((plan_id, plan_name, pc, tgc, agm_id, product, network))
+        candidates.append((plan_id, plan_name, pc, tgc, agm_id, plan_access_category, product, network))
 
     if not candidates:
         return EnquiryBudgetResponse(
@@ -481,7 +517,7 @@ async def enquiry_about_plans_budget(
     skipped_no_agegroup = 0
     skipped_no_price = 0
     skipped_no_master = 0
-    for plan_id, plan_name, pc, tgc, agm_id, product, network in candidates:
+    for plan_id, plan_name, pc, tgc, agm_id, plan_access_category, product, network in candidates:
         # Resolve age group IDs per plan's AgeGroupMaster
         if agm_id not in agegroup_lookup:
             skipped_no_master += 1
@@ -568,7 +604,9 @@ async def enquiry_about_plans_budget(
             else:
                 skipped_no_price += 1
             continue
-        diff = abs(total - request.total_premium)
+        diff = None
+        if request.total_premium is not None:
+            diff = abs(total - request.total_premium)
         recommendations.append({
             "plan_id": plan_id,
             "plan_name": plan_name.strip() if plan_name else plan_name,
@@ -576,11 +614,15 @@ async def enquiry_about_plans_budget(
             "network": network,
             "plan_category": pc,
             "target_group_category": tgc,
+            "plan_access_category": plan_access_category,
             "estimated_total": round(total, 2),
-            "diff": round(diff, 2),
+            "diff": round(diff, 2) if diff is not None else None,
         })
 
-    recommendations.sort(key=lambda x: x["diff"])
+    if request.total_premium is not None:
+        recommendations.sort(key=lambda x: x["diff"])
+    else:
+        recommendations.sort(key=lambda x: x["estimated_total"])
     recommendations = recommendations[: max(1, request.top)]
 
     if not recommendations:
@@ -591,7 +633,10 @@ async def enquiry_about_plans_budget(
             f"missing age group master: {skipped_no_master}."
         )
     else:
-        message = "Recommendations generated based on age/gender distribution and annual premium."
+        if request.total_premium is not None:
+            message = "Recommendations generated based on age/gender distribution and annual premium."
+        else:
+            message = "Recommendations generated based on age/gender distribution."
     return EnquiryBudgetResponse(
         message=message,
         recommendations=recommendations,
@@ -639,6 +684,7 @@ async def get_plan_benefits(
             LEFT JOIN dbo.VariationBenefitCategory v ON a.CategoryID = v.ID
             WHERE HealthInsurancePlanID = :plan_id
               AND b.IsArchived = 0
+              AND COALESCE(b.AdditionalPremium, 0) = 0
             ORDER BY b.ID
         """),
         {"plan_id": plan_id},
