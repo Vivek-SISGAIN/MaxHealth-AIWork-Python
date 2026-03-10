@@ -760,6 +760,7 @@ class TOBBenefitExtractionService:
         # Co-Payment on Out Patient: correct "0%" when PDF has X-ray/MRI/CT-scan row with "Covered up to the AML"
         # (LLM often picks "Coinsurance on Other OP services... 0%" instead of the diagnostic imaging row)
         llm_result = self._correct_co_payment_out_patient_from_pdf(llm_result, pdf_text)
+        llm_result = self._correct_outpatient_physiotherapy_from_pdf(llm_result, pdf_text)
 
         # Final safety pass: if output is still sparse for a category-specific request,
         # retry A/B/C alternatives and keep the densest result.
@@ -790,6 +791,7 @@ class TOBBenefitExtractionService:
                     if is_cigna and cigna_network_co_insurance:
                         alt_result = self._apply_cigna_network_co_insurance(alt_result, cigna_network_co_insurance)
                     alt_result = self._correct_co_payment_out_patient_from_pdf(alt_result, pdf_text)
+                    alt_result = self._correct_outpatient_physiotherapy_from_pdf(alt_result, pdf_text)
 
                     alt_count = self._count_meaningful_benefits(alt_result)
                     print(
@@ -1108,6 +1110,133 @@ class TOBBenefitExtractionService:
             print(f"DEBUG: [Co-Payment OP] Corrected '0%' → 'Covered up to the AML' (PDF has diagnostic row with AML)")
         return result
     
+    def _extract_outpatient_physiotherapy_from_pdf_text(self, pdf_text: str) -> Optional[str]:
+        """
+        Extract outpatient physiotherapy value from raw PDF text.
+        Prioritize snippets that include session counts or explicit limits.
+        """
+        if not pdf_text:
+            return None
+
+        text = pdf_text.replace("\r", "\n")
+        session_pattern = r"\b\d{1,3}\s*(?:sessions?|session|ses?ion|sess[a-z0-9]{0,6})\b"
+
+        # First, try to find a session-count phrase close to "Outpatient Physiotherapy"
+        # because some PDFs place the value in a separate column without repeating the label.
+        for m in re.finditer(r"out[- ]?patient\s+physiotherapy", text, re.IGNORECASE):
+            window = text[m.start(): m.start() + 1200]
+            session_phrase = re.search(
+                r"(?:covered|cover|limit|up to|maximum|max)[^.\n]{0,220}"
+                + session_pattern +
+                r"[^.\n]{0,220}",
+                window,
+                re.IGNORECASE,
+            )
+            if session_phrase:
+                return re.sub(r"\s+", " ", session_phrase.group(0)).strip()
+
+        lines = [ln.strip() for ln in text.split("\n") if ln.strip()]
+
+        candidates: List[str] = []
+        for i, line in enumerate(lines):
+            lower = line.lower()
+            if "physiotherapy" in lower or "physical therapy" in lower or "physio" in lower:
+                snippet_parts = [line]
+                # Append next two lines to capture right-column values in tables
+                for j in range(1, 3):
+                    if i + j < len(lines):
+                        snippet_parts.append(lines[i + j])
+                snippet = " ".join(snippet_parts)
+                snippet = re.sub(r"\s+", " ", snippet).strip()
+                candidates.append(snippet)
+
+        if not candidates:
+            # Fallback: use window around keyword in full text
+            for match in re.finditer(r"physiotherapy|physical therapy|physio", text, re.IGNORECASE):
+                start = max(0, match.start() - 120)
+                end = min(len(text), match.end() + 260)
+                snippet = re.sub(r"\s+", " ", text[start:end]).strip()
+                candidates.append(snippet)
+
+        def score(snippet: str) -> int:
+            s = snippet.lower()
+            score_val = 0
+            if re.search(session_pattern, s, re.IGNORECASE):
+                score_val += 5
+            if "session" in s:
+                score_val += 2
+            if re.search(r"\b\d{1,3}\s*(?:visits?|visit)\b", s, re.IGNORECASE):
+                score_val += 3
+            if "covered" in s:
+                score_val += 2
+            if "coinsurance" in s or "co-insurance" in s or "%" in snippet:
+                score_val += 1
+            return score_val
+
+        best = None
+        best_score = -1
+        for c in candidates:
+            c_score = score(c)
+            if c_score > best_score or (c_score == best_score and best and len(c) > len(best)):
+                best = c
+                best_score = c_score
+
+        if not best or best_score <= 0:
+            return None
+
+        cleaned = best
+        # Remove the benefit label, keep the value
+        m = re.search(r"(physiotherapy|physical therapy|physio)", cleaned, re.IGNORECASE)
+        if m:
+            cleaned = cleaned[m.end():]
+        cleaned = re.sub(r"^\s*[\-:\)\(]+", "", cleaned).strip()
+        cleaned = re.sub(r"^\([^)]*\)\s*", "", cleaned).strip()
+        # If cleaned doesn't include any session hint, try to pull a more specific phrase
+        if not re.search(session_pattern, cleaned, re.IGNORECASE):
+            window_match = re.search(
+                r"(?:covered|cover|limit|up to|maximum|max)[^.\n]{0,160}",
+                best,
+                re.IGNORECASE,
+            )
+            if window_match and re.search(session_pattern, window_match.group(0), re.IGNORECASE):
+                cleaned = window_match.group(0).strip()
+
+        return cleaned if cleaned else best
+
+    def _correct_outpatient_physiotherapy_from_pdf(self, result: Dict[str, Any], pdf_text: Optional[str]) -> Dict[str, Any]:
+        """
+        If LLM output for Outpatient Physiotherapy is generic and PDF contains a session count,
+        override with the more specific value.
+        """
+        if not pdf_text:
+            return result
+
+        extracted = self._extract_outpatient_physiotherapy_from_pdf_text(pdf_text)
+        if not extracted:
+            if isinstance(pdf_text, str) and re.search(r"physiotherapy|physical therapy|physio", pdf_text, re.IGNORECASE):
+                print("DEBUG: [Physio] Found physiotherapy keyword in PDF text but could not extract a specific value.")
+            return result
+
+        current = result.get("outpatient_physiotherapy")
+        if not current or current in [None, "null", "", "None"]:
+            result["outpatient_physiotherapy"] = extracted
+            print(f"DEBUG: [Physio] Filled missing value from PDF: '{extracted}'")
+            return result
+
+        if isinstance(current, str):
+            current_lower = current.lower()
+            session_pattern = r"\b\d{1,3}\s*(?:sessions?|session|ses?ion|sess[a-z0-9]{0,6})\b"
+            has_current_sessions = bool(re.search(session_pattern, current_lower, re.IGNORECASE))
+            has_extracted_sessions = bool(re.search(session_pattern, extracted, re.IGNORECASE))
+            if not has_current_sessions and has_extracted_sessions:
+                result["outpatient_physiotherapy"] = extracted
+                print(f"DEBUG: [Physio] Overrode generic value with session-specific: '{current}' -> '{extracted}'")
+            elif has_extracted_sessions and len(extracted) > len(current):
+                result["outpatient_physiotherapy"] = extracted
+                print(f"DEBUG: [Physio] Replaced shorter value with more detailed value: '{current}' -> '{extracted}'")
+
+        return result
+
     def _detect_gig_pdf(self, pdf_text: str, file_path: str) -> bool:
         """
         Detect if this is a GIG PDF by checking for DHA/DOH compliant sections

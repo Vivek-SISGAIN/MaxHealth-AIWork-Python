@@ -448,6 +448,7 @@ async def enquiry_about_plans_budget(
             WHERE pl.IsArchived = 0
               AND p.IsArchived = 0
               AND n.IsArchived = 0
+              AND pl.PlanAccessCategory = 0
               AND (pl.EffectiveToDate IS NULL OR pl.EffectiveToDate >= GETDATE())
         """)
     ).fetchall()
