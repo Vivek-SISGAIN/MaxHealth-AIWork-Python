@@ -201,14 +201,33 @@ class DocumentVerificationService:
         # Incremental text extraction and LLM verification
         # Start with first page, add more pages if confidence is low
         min_confidence = 0.85  # Target confidence threshold
-        max_pages = 5  # Maximum pages to scan (usually first page is enough)
+        max_pages = 5  # Default maximum pages to scan
+        if main_category == "KYC Documents":
+            max_pages = 1
+        else:
+            # Tune per sub-category: some docs need more pages, others only first page
+            subcategory_max_pages = {
+                "Signed and Stamped Table of Benefits": 5,
+                "Signed and Stamped Quote": 3,
+                "Medical Application Form": 2,
+                "Standard Questionnaire": 2,
+                "Census List": 1,
+                "Ratesheet": 1,
+                "Certificate of Continuity (COC) â€“ for Abu Dhabi policy": 2,
+                "Member Documents": 2,
+                "Member Documents â€“ if member wise, they need to upload (ei. Golden visa, Change status form / Birth Certificate)": 2,
+                "LSB declaration": 2,
+                "MOL list / Employee list": 2,
+            }
+            max_pages = subcategory_max_pages.get(sub_category, max_pages)
         
         pages_scanned = 0
         llm_result = None  # Initialize to avoid UnboundLocalError
         
-        # Check if file is Excel based on sub-category
-        is_excel = sub_category in self.EXCEL_SUB_CATEGORIES
-        is_pdf = not is_excel  # If not Excel, assume PDF (for document verification)
+        file_ext = Path(file_path).suffix.lower()
+        is_excel = file_ext in (".xlsx", ".xls", ".csv")
+        is_pdf = file_ext == ".pdf"
+        is_image = file_ext in (".png", ".jpg", ".jpeg", ".tif", ".tiff")
         
         # Get actual page count to avoid processing more pages than exist
         actual_pages = self._get_document_page_count(file_path, is_excel)
@@ -216,12 +235,29 @@ class DocumentVerificationService:
         
         # Cache for Textract results (to avoid calling it multiple times)
         textract_cache = None
+        # Cache for text-based PDFs (avoid re-opening file per page_count)
+        text_pages_cache = None
+        if not is_excel:
+            text_pages_cache = self._try_extract_text_pages(file_path, max_pages)
         
+        # Detect signature/stamp once per document (expensive on multi-page PDFs)
+        signature_status = None
+        stamp_status = None
+        if is_pdf:
+            sig_stamp_result = self._detect_signature_or_stamp(file_path)
+            signature_status = sig_stamp_result.get("has_signature", None)
+            stamp_status = sig_stamp_result.get("has_stamp", None)
+
         for page_count in range(1, max_pages + 1):
             # Extract text from first N pages/sheets
-            extracted_text, textract_cache = self._extract_pages_incremental(
-                file_path, page_count, is_excel=is_excel, textract_cache=textract_cache
-            )
+            if text_pages_cache is not None:
+                combined_text = "\n\n".join(text_pages_cache[:page_count])
+                max_chars = min(1500 * page_count, 3000)
+                extracted_text = combined_text[:max_chars] if len(combined_text) > max_chars else combined_text
+            else:
+                extracted_text, textract_cache = self._extract_pages_incremental(
+                    file_path, page_count, is_excel=is_excel, textract_cache=textract_cache
+                )
             
             if not extracted_text:
                 break
@@ -239,14 +275,6 @@ class DocumentVerificationService:
             
             confidence = llm_result.get("confidence", 0.0)
             is_match = llm_result.get("is_match", False)
-            
-            # Check for signatures/stamps in PDF (only for PDF files, check early for efficiency)
-            signature_status = None
-            stamp_status = None
-            if is_pdf:  # is_pdf is True when not Excel
-                sig_stamp_result = self._detect_signature_or_stamp(file_path)
-                signature_status = sig_stamp_result.get("has_signature", None)
-                stamp_status = sig_stamp_result.get("has_stamp", None)
             
             # If we have high confidence (>= 0.85), return immediately
             if confidence >= min_confidence:
@@ -292,14 +320,6 @@ class DocumentVerificationService:
         
         # Validate the final result
         llm_result = self._validate_llm_response(llm_result, sub_category)
-        
-        # Check for signatures/stamps in PDF (only for PDF files)
-        signature_status = None
-        stamp_status = None
-        if is_pdf:  # is_pdf is True when not Excel
-            sig_stamp_result = self._detect_signature_or_stamp(file_path)
-            signature_status = sig_stamp_result.get("has_signature", None)
-            stamp_status = sig_stamp_result.get("has_stamp", None)
         
         final_confidence = llm_result.get("confidence", 0.0)
         return {
@@ -788,20 +808,22 @@ class DocumentVerificationService:
                 "pages_scanned": 0
             }
         
-        # Check if file is Excel based on extension
+        # Check file type based on extension
         filename_lower = filename.lower() if filename else ""
-        is_excel = filename_lower.endswith(('.xlsx', '.xls', '.csv')) or file_path.lower().endswith(('.xlsx', '.xls', '.csv'))
-        is_pdf = filename_lower.endswith('.pdf') or file_path.lower().endswith('.pdf')
+        file_path_lower = file_path.lower()
+        is_excel = filename_lower.endswith((".xlsx", ".xls", ".csv")) or file_path_lower.endswith((".xlsx", ".xls", ".csv"))
+        is_pdf = filename_lower.endswith(".pdf") or file_path_lower.endswith(".pdf")
+        is_image = filename_lower.endswith((".png", ".jpg", ".jpeg", ".tif", ".tiff")) or file_path_lower.endswith((".png", ".jpg", ".jpeg", ".tif", ".tiff"))
         
-        # CRITICAL: Remove Ratesheet from valid sub-categories if file is PDF (Ratesheet is Excel/CSV ONLY)
-        if is_pdf and "Ratesheet" in valid_sub_categories:
+        # CRITICAL: Remove Ratesheet from valid sub-categories if file is NOT Excel (Ratesheet is Excel/CSV ONLY)
+        if not is_excel and "Ratesheet" in valid_sub_categories:
             valid_sub_categories = [cat for cat in valid_sub_categories if cat != "Ratesheet"]
-            print(f"DEBUG: File is PDF - removed 'Ratesheet' from valid sub-categories (Ratesheet is Excel/CSV only)")
+            print(f"DEBUG: File is not Excel - removed 'Ratesheet' from valid sub-categories (Ratesheet is Excel/CSV only)")
         
-        # CRITICAL: Remove Census List from valid sub-categories if file is PDF (Census List is Excel/CSV ONLY)
-        if is_pdf and "Census List" in valid_sub_categories:
+        # CRITICAL: Remove Census List from valid sub-categories if file is NOT Excel (Census List is Excel/CSV ONLY)
+        if not is_excel and "Census List" in valid_sub_categories:
             valid_sub_categories = [cat for cat in valid_sub_categories if cat != "Census List"]
-            print(f"DEBUG: File is PDF - removed 'Census List' from valid sub-categories (Census List is Excel/CSV only)")
+            print(f"DEBUG: File is not Excel - removed 'Census List' from valid sub-categories (Census List is Excel/CSV only)")
         
         # Get actual page count
         actual_pages = self._get_document_page_count(file_path, is_excel)
@@ -1113,6 +1135,9 @@ Respond in JSON format:
             Total number of pages/sheets
         """
         try:
+            file_ext = Path(file_path).suffix.lower()
+            if file_ext in (".png", ".jpg", ".jpeg", ".tif", ".tiff"):
+                return 1
             if is_excel:
                 import pandas as pd
                 excel_file = pd.ExcelFile(file_path)
@@ -1126,6 +1151,34 @@ Respond in JSON format:
         except Exception as e:
             print(f"DEBUG: Could not determine page count: {e}")
             return 0
+
+    def _try_extract_text_pages(self, file_path: str, max_pages: int) -> Optional[List[str]]:
+        """
+        Fast path for text-based PDFs: extract up to max_pages once and cache.
+        If PDF appears image-based (low text), return None so Textract can be used.
+        """
+        try:
+            file_ext = Path(file_path).suffix.lower()
+            if file_ext in (".png", ".jpg", ".jpeg", ".tif", ".tiff"):
+                return None
+            import fitz  # PyMuPDF
+            pdf_document = fitz.open(file_path)
+            total_pages = len(pdf_document)
+            pages_to_extract = min(max_pages, total_pages)
+            extracted_pages = []
+            for page_num in range(pages_to_extract):
+                page = pdf_document[page_num]
+                page_text = page.get_text()
+                extracted_pages.append(page_text or "")
+            pdf_document.close()
+
+            combined_text = "\n\n".join(extracted_pages)
+            min_text_threshold = 50 * pages_to_extract
+            if len(combined_text.strip()) < min_text_threshold:
+                return None
+            return extracted_pages
+        except Exception:
+            return None
     
     def _extract_pages_incremental(self, file_path: str, num_pages: int, is_excel: bool = False, textract_cache: Optional[Dict[str, Any]] = None) -> Tuple[str, Optional[Dict[str, Any]]]:
         """
@@ -1143,6 +1196,17 @@ Respond in JSON format:
         """
         if is_excel:
             return self._extract_excel_text(file_path, num_pages, textract_cache)
+
+        file_ext = Path(file_path).suffix.lower()
+        is_image = file_ext in (".png", ".jpg", ".jpeg", ".tif", ".tiff")
+        if is_image:
+            if not self.textract_parser:
+                raise ValueError("Image files require AWS Textract to be configured for OCR")
+            if textract_cache is None:
+                textract_cache = self.textract_parser.analyze_document(file_path)
+            full_text = textract_cache.get("raw_text", "") if textract_cache else ""
+            max_chars = min(1500 * num_pages, 3000)
+            return (full_text[:max_chars] if len(full_text) > max_chars else full_text), textract_cache
         
         # Try text-based extraction first
         try:
