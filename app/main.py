@@ -23,6 +23,7 @@ app.add_middleware(
         "*",  # Allow all origins for development
         "http://10.13.93.183",
         "https://10.13.93.183",
+        "http://192.168.0.117",
     ],
     allow_credentials=True,
     allow_methods=["*"],

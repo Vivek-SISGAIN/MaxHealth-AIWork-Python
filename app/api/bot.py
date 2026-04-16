@@ -429,6 +429,9 @@ async def enquiry_about_plans_budget(
     preferred_product, preferred_claim_handler = _map_insurer_to_product_claim_handler(
         request.existing_policy_insurer
     )
+    # Always use MAXWELL for individual (count == 1), regardless of insurer mapping
+    if request.count == 1:
+        preferred_product = "MAXWELL"
 
     # Fetch candidate plans
     plan_rows = sql_server_db.execute(

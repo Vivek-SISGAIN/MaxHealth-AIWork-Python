@@ -29,6 +29,9 @@ def get_db():
 # SQL Server connection for product/plan data
 def get_sql_server_connection_string() -> str:
     """Build SQL Server connection string"""
+    # Allow full connection string from settings if provided
+    if settings.MSSQL_CONNECTION_STRING:
+        return settings.MSSQL_CONNECTION_STRING
     # Normalize server host - handle .\SQLEXPRESS format
     server_host = settings.SQL_SERVER_HOST
     # Remove any leading/trailing whitespace

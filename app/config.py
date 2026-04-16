@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     DATABASE_URL: str = "sqlite:///./brokerportal.db"  # For app tables (cases, tobs, recommendations)
     
     # SQL Server Database (for product/plan data)
+    # Allow full connection string (legacy/alternate config)
+    MSSQL_CONNECTION_STRING: Optional[str] = None
     SQL_SERVER_HOST: Optional[str] = None
     SQL_SERVER_DATABASE: Optional[str] = None
     SQL_SERVER_USERNAME: Optional[str] = None
@@ -25,6 +27,8 @@ class Settings(BaseSettings):
     @model_validator(mode='after')
     def validate_sql_server_config(self):
         """Validate SQL Server configuration"""
+        if self.MSSQL_CONNECTION_STRING:
+            return self
         if not self.SQL_SERVER_HOST:
             raise ValueError("SQL_SERVER_HOST must be set in .env file")
         if not self.SQL_SERVER_DATABASE:
@@ -77,6 +81,13 @@ class Settings(BaseSettings):
     S3_SECRET_ACCESS_KEY: Optional[str] = None  # S3 account secret key
     S3_REGION: str = "ap-southeast-1"  # S3 bucket region
     S3_BUCKET_NAME: Optional[str] = None  # S3 bucket name for Textract async jobs
+
+    # Postgres (used by chatbot_test / utility scripts)
+    PG_USER: Optional[str] = None
+    PG_PASSWORD: Optional[str] = None
+    PG_HOST: Optional[str] = None
+    PG_PORT: Optional[str] = None
+    PG_NAME: Optional[str] = None
 
     # External Plan API (Target group service)
     # EXTERNAL_PLAN_API_URL: str = "https://broker-uat.maxhealth.ae/api/plan/get-for-recommendation"
