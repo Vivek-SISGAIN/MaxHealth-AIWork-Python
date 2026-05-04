@@ -8,6 +8,7 @@ import json
 import re
 import logging
 from app.config import settings
+from app.services.llm_fallback import gemini_variation_comparison_json, provider_chain, run_json_llm_chain
 
 logger = logging.getLogger(__name__)
 
@@ -86,7 +87,7 @@ class VariationLLMComparisonService:
                     logger.warning("GEMINI_API_KEY not set. LLM comparison will not be available.")
                     return None
                 logger.info("Initializing Google Gemini client...")
-                model_name = getattr(settings, 'GEMINI_MODEL', 'gemini-2.0-flash-exp')
+                model_name = getattr(settings, 'GEMINI_MODEL', 'gemini-2.0-flash')
                 logger.info(f"Using Gemini model: {model_name}")
                 genai.configure(api_key=api_key)
                 logger.info("Gemini client initialized successfully")
@@ -98,6 +99,14 @@ class VariationLLMComparisonService:
                 logger.error(f"Failed to initialize Gemini client: {e}")
                 return None
         return None
+    
+    def _can_use_standalone_gemini(self) -> bool:
+        """True if Gemini can run without a primary SDK client (e.g. OpenAI key removed, fallback enabled)."""
+        if not getattr(settings, "GEMINI_API_KEY", None):
+            return False
+        if not getattr(settings, "LLM_AUTO_FALLBACK", True):
+            return False
+        return self.llm_provider in ("openai", "anthropic", "gemini")
     
     def compare_benefit_with_variations(
         self,
@@ -119,8 +128,7 @@ class VariationLLMComparisonService:
                 - best_match: The best matching variation
                 - reasoning: LLM reasoning for the comparison
         """
-        if not self.llm_client:
-            # Fallback to simple matching if LLM not available
+        if not self.llm_client and not self._can_use_standalone_gemini():
             return self._fallback_comparison(benefit_pointer_value, variations)
         
         try:
@@ -222,16 +230,24 @@ Variation {i + 1}:
         return prompt
     
     def _call_llm(self, prompt: str) -> Dict[str, Any]:
-        """Call LLM provider"""
-        logger.debug(f"Calling {self.llm_provider.upper()} LLM API...")
-        if self.llm_provider == 'openai':
-            return self._call_openai(prompt)
-        elif self.llm_provider == 'anthropic':
-            return self._call_anthropic(prompt)
-        elif self.llm_provider == 'gemini':
-            return self._call_gemini(prompt)
+        """Call LLM provider, with optional fallback chain (e.g. OpenAI -> Gemini)."""
+        logger.debug(f"Calling {self.llm_provider.upper()} LLM API (with auto-fallback if enabled)...")
+        chain = provider_chain(self.llm_provider, settings)
+        executors = {}
+        if self.llm_provider == "openai":
+            executors["openai"] = lambda p=prompt: self._call_openai(p)
+        elif self.llm_provider == "anthropic":
+            executors["anthropic"] = lambda p=prompt: self._call_anthropic(p)
+        elif self.llm_provider == "gemini":
+            if self.llm_client:
+                executors["gemini"] = lambda p=prompt: self._call_gemini(p)
+            else:
+                executors["gemini"] = lambda p=prompt: gemini_variation_comparison_json(p)
         else:
             raise ValueError(f"LLM provider {self.llm_provider} not supported")
+        if "gemini" in chain and "gemini" not in executors:
+            executors["gemini"] = lambda p=prompt: gemini_variation_comparison_json(p)
+        return run_json_llm_chain(chain, executors)
     
     def _call_openai(self, prompt: str) -> Dict[str, Any]:
         """Call OpenAI API"""
@@ -296,7 +312,7 @@ Variation {i + 1}:
         import google.generativeai as genai
         
         # Get model name from config
-        model_name = getattr(settings, 'GEMINI_MODEL', 'gemini-2.0-flash-exp')
+        model_name = getattr(settings, 'GEMINI_MODEL', 'gemini-2.0-flash')
         logger.info(f"Calling Google Gemini API with model: {model_name}")
         model = self.llm_client.GenerativeModel(model_name)
         

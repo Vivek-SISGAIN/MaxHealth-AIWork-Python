@@ -12,6 +12,7 @@ import asyncio
 import logging
 from concurrent.futures import ThreadPoolExecutor
 from app.database import get_db, get_sql_server_db
+from app.config import settings
 from app.services.plan_variation_service import PlanVariationService
 from app.services.tob_benefit_extraction_service import TOBBenefitExtractionService
 from app.services.variation_llm_comparison_service import VariationLLMComparisonService
@@ -1484,10 +1485,10 @@ async def get_plan_variations_by_benefit_pointers(
         "Pre-existing and Chronic Conditions": "Pre-existing and Chronic Conditions"
     }
     
-    # Initialize LLM comparison service with Gemini (faster and more accurate for variations)
+    # Uses LLM_PROVIDER from settings (typically OpenAI) with LLM_AUTO_FALLBACK -> Gemini
     endpoint_logger = logging.getLogger(__name__)
-    endpoint_logger.info("Using Gemini for /plans/variations endpoint comparison")
-    llm_comparison_service = VariationLLMComparisonService(provider_override='gemini')
+    endpoint_logger.info("Plan variations LLM: primary=%s (fallback via LLM_AUTO_FALLBACK)", getattr(settings, "LLM_PROVIDER", "openai"))
+    llm_comparison_service = VariationLLMComparisonService()
     
     # Collect all tasks first for parallel processing
     llm_tasks = []

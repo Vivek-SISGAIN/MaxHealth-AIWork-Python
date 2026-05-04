@@ -60,13 +60,17 @@ class Settings(BaseSettings):
     # LLM Settings for Intelligent Recommendations
     LLM_PROVIDER: str = "openai"  # Options: "openai", "anthropic", "gemini", "none"
     LLM_ENABLED: bool = True  # Enable/disable LLM enhancement
+    # When True, failed primary LLM calls retry using LLM_FALLBACK_PROVIDERS (e.g. Gemini free tier)
+    LLM_AUTO_FALLBACK: bool = True
+    LLM_FALLBACK_PROVIDERS: str = "gemini"  # Comma-separated: gemini, openai, anthropic
     LLM_MODE: str = "ai_only"  # Options: "ai_only" (pure LLM, no deterministic) or "hybrid" (deterministic + LLM)
     OPENAI_API_KEY: Optional[str] = None
     OPENAI_MODEL: str = "gpt-4o"  # gpt-4o (128k tokens), gpt-4-turbo (128k tokens), or gpt-3.5-turbo (16k tokens)
     ANTHROPIC_API_KEY: Optional[str] = None
     ANTHROPIC_MODEL: str = "claude-3-opus-20240229"  # claude-3-opus/sonnet/haiku (200k tokens)
     GEMINI_API_KEY: Optional[str] = None
-    GEMINI_MODEL: str = "gemini-2.0-flash-exp"  # gemini-2.0-flash-exp (fast), gemini-1.5-pro (better quality)
+    # Use a stable model id; experimental names (e.g. *-exp) are often retired (404). Override in .env if needed.
+    GEMINI_MODEL: str = "gemini-2.0-flash"  # e.g. gemini-2.0-flash, gemini-1.5-flash, gemini-1.5-pro
     
     # AWS Textract Settings
     AWS_REGION: str = "ap-southeast-1"

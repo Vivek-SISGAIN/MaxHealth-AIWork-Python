@@ -1536,12 +1536,24 @@ Return a JSON object with this exact structure:
 
 Be precise and extract exactly what you see in the document."""
 
-        # Call LLM
-        if llm_provider == 'openai':
-            result = _call_openai_llm(prompt)
-        elif llm_provider == 'anthropic':
-            result = _call_anthropic_llm(prompt)
+        # Call LLM (with optional fallback to Gemini when OpenAI/Anthropic fails)
+        from app.services.llm_fallback import provider_chain, run_json_llm_chain
+
+        chain = provider_chain(llm_provider, settings)
+        executors = {}
+        if llm_provider == "openai":
+            executors["openai"] = lambda: _call_openai_llm(prompt)
+        elif llm_provider == "anthropic":
+            executors["anthropic"] = lambda: _call_anthropic_llm(prompt)
+        elif llm_provider == "gemini":
+            executors["gemini"] = lambda: _gemini_json_for_tobs(prompt, max_output_tokens=800)
         else:
+            return None
+        if "gemini" in chain and "gemini" not in executors:
+            executors["gemini"] = lambda: _gemini_json_for_tobs(prompt, max_output_tokens=800)
+        try:
+            result = run_json_llm_chain(chain, executors)
+        except Exception:
             return None
         
         # Validate and normalize result
@@ -1700,12 +1712,23 @@ Return a JSON object with this exact structure:
 
 Be precise and ONLY use explicit keywords. If you don't see "SmartCare" or "Smart Care" keywords, return Maxmed."""
 
-        # Call LLM
-        if llm_provider == 'openai':
-            result = _call_openai_llm(prompt)
-        elif llm_provider == 'anthropic':
-            result = _call_anthropic_llm(prompt)
+        from app.services.llm_fallback import provider_chain, run_json_llm_chain
+
+        chain = provider_chain(llm_provider, settings)
+        executors = {}
+        if llm_provider == "openai":
+            executors["openai"] = lambda: _call_openai_llm(prompt)
+        elif llm_provider == "anthropic":
+            executors["anthropic"] = lambda: _call_anthropic_llm(prompt)
+        elif llm_provider == "gemini":
+            executors["gemini"] = lambda: _gemini_json_for_tobs(prompt, max_output_tokens=800)
         else:
+            return None
+        if "gemini" in chain and "gemini" not in executors:
+            executors["gemini"] = lambda: _gemini_json_for_tobs(prompt, max_output_tokens=800)
+        try:
+            result = run_json_llm_chain(chain, executors)
+        except Exception:
             return None
         
         # Validate and normalize result
@@ -1835,6 +1858,23 @@ def _call_anthropic_llm(prompt: str) -> Dict[str, Any]:
         return result
     except Exception as e:
         raise ValueError(f"Anthropic API call failed: {str(e)}")
+
+
+def _gemini_json_for_tobs(prompt: str, max_output_tokens: int = 800) -> Dict[str, Any]:
+    """Gemini JSON call for analyze-tob network/product prompts (fallback or primary)."""
+    from app.services.llm_fallback import gemini_generate_json
+
+    system = (
+        "You are an expert at extracting structured information from health insurance documents. "
+        "Always return valid JSON only."
+    )
+    return gemini_generate_json(
+        user_prompt=prompt,
+        system_instruction=system,
+        temperature=0.1,
+        max_output_tokens=max_output_tokens,
+        response_mime_json=True,
+    )
 
 
 def _search_networks_in_text(text: str) -> Optional[str]:

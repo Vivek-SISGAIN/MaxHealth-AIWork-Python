@@ -458,7 +458,13 @@ Output ONLY valid JSON:
 # STEP 2 — SQL GENERATOR
 # KEY FIX: extra hint injected for count/member/gender questions
 # ─────────────────────────────────────────────
-def generate_sql(question: str, planned_tables: list[str], history: list[dict], portal_id: str) -> str:
+def generate_sql(
+    question: str,
+    planned_tables: list[str],
+    history: list[dict],
+    portal_id: str,
+    scope_rules: str = "",
+) -> str:
     config  = PORTAL_CONFIG[portal_id]
     q_lower = question.lower().strip()
     db_type = config["db_type"]
@@ -469,7 +475,7 @@ def generate_sql(question: str, planned_tables: list[str], history: list[dict], 
     if any(x in q_lower for x in ["policy number", "policy no", "policy#", "policynumber", "policy id"]):
         forced_tables = ["HealthInsurancePolicyCRM", "HealthInsuranceQuotationCase"]
 
-    elif (x in q_lower for x in ["booking", "booked", "booking status", "status of case", "on booking"]):
+    elif any(x in q_lower for x in ["booking", "booked", "booking status", "status of case", "on booking"]):
         forced_tables = ["HealthInsuranceQuotationCase","HealthInsuranceQuotationBookingDetails"]
 
     elif any(x in q_lower for x in ["operation", "haad", "binding letter", "case notes"]):
@@ -606,6 +612,7 @@ Lookup values:
 {extra_hint}
 {extra_AML_status_hint}
 {extra_booking_status_hint}
+{scope_rules}
 General rules:
 - Output ONLY the SQL, nothing else
 - Never use INSERT, UPDATE, DELETE, DROP, EXEC or write operations

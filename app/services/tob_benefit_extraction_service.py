@@ -1075,13 +1075,21 @@ class TOBBenefitExtractionService:
         prompt = self._build_extraction_prompt(text, insurer=insurer, is_cigna_sc=is_cigna_sc, is_adnic=is_adnic, category=category, cigna_sc_plan=cigna_sc_plan, mapped_network=mapped_network, location=location, is_gig=is_gig)
         
         try:
-            if llm_provider == 'openai':
-                result = self._call_openai_llm(prompt)
-            elif llm_provider == 'anthropic':
-                result = self._call_anthropic_llm(prompt)
+            from app.services.llm_fallback import provider_chain, run_json_llm_chain
+
+            chain = provider_chain(llm_provider, settings)
+            executors = {}
+            if llm_provider == "openai":
+                executors["openai"] = lambda: self._call_openai_llm(prompt)
+            elif llm_provider == "anthropic":
+                executors["anthropic"] = lambda: self._call_anthropic_llm(prompt)
+            elif llm_provider == "gemini":
+                executors["gemini"] = lambda: self._call_gemini_llm(prompt)
             else:
                 raise ValueError(f"LLM provider {llm_provider} not supported")
-            
+            if "gemini" in chain and "gemini" not in executors:
+                executors["gemini"] = lambda: self._call_gemini_llm(prompt)
+            result = run_json_llm_chain(chain, executors)
             return self._normalize_result(result, insurer=insurer, is_gig=is_gig)
         except Exception as e:
             raise ValueError(f"LLM extraction failed: {str(e)}")
@@ -2136,6 +2144,32 @@ EXAMPLES OF GOOD EXTRACTIONS:
             return result
         except Exception as e:
             raise ValueError(f"Anthropic API call failed: {str(e)}")
+    
+    def _call_gemini_llm(self, prompt: str) -> Dict[str, Any]:
+        """Call Google Gemini for extraction (fallback or primary)."""
+        from app.services.llm_fallback import gemini_generate_json
+
+        estimated_tokens = self._estimate_tokens(prompt)
+        max_context_tokens = 1000000
+        max_prompt_tokens = max_context_tokens - 8000
+        if estimated_tokens > max_prompt_tokens:
+            chars_to_keep = max_prompt_tokens * 4
+            prompt = prompt[:chars_to_keep] + "\n\n[Text truncated due to length - focusing on key sections]"
+            print(f"WARNING: Prompt was still too long ({estimated_tokens} tokens), truncated for Gemini")
+
+        try:
+            return gemini_generate_json(
+                user_prompt=prompt,
+                system_instruction=(
+                    "You are an expert at extracting structured information from insurance documents. "
+                    "Always return valid JSON with exact values and details."
+                ),
+                temperature=0.1,
+                max_output_tokens=3000,
+                response_mime_json=True,
+            )
+        except Exception as e:
+            raise ValueError(f"Gemini API call failed: {str(e)}")
     
     def _prioritize_currency_value(self, text: str) -> str:
         """
