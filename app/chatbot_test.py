@@ -7,6 +7,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy import create_engine, text, pool
 from openai import OpenAI
+import httpx
 from dotenv import load_dotenv
 from sqlalchemy import create_engine
 from sqlalchemy.engine import URL
@@ -44,7 +45,24 @@ postgres_engine = create_engine(
     pool_size=5, max_overflow=10, pool_pre_ping=True,
 )
 
-client = OpenAI(api_key=os.environ["OPENAI_API_KEY"])
+client = None
+
+
+def get_openai_client() -> OpenAI:
+    global client
+
+    if client is not None:
+        return client
+
+    api_key = (settings.OPENAI_API_KEY or os.getenv("OPENAI_API_KEY") or "").strip()
+    if not api_key:
+        raise HTTPException(status_code=500, detail="OPENAI_API_KEY is not configured.")
+
+    client = OpenAI(
+        api_key=api_key,
+        http_client=httpx.Client(timeout=60.0, follow_redirects=True),
+    )
+    return client
 
 
 # ─────────────────────────────────────────────
@@ -278,7 +296,7 @@ def route_portal(question: str, current_portal_id: str | None = None) -> str:
         context_line = "The user has not specified a portal — pick the best one purely from the question."
         preference_rule = "- Pick whichever portal most clearly owns the data the question needs"
 
-    resp = client.chat.completions.create(
+    resp = get_openai_client().chat.completions.create(
         model="gpt-4o-mini",
         messages=[
             {
@@ -430,7 +448,7 @@ Output ONLY valid JSON:
         {"role": "user", "content": question},
     ]
 
-    resp = client.chat.completions.create(
+    resp = get_openai_client().chat.completions.create(
         model="gpt-4o-mini",
         messages=messages,
         temperature=0,
@@ -625,7 +643,7 @@ General rules:
         {"role": "user", "content": question},
     ]
 
-    resp = client.chat.completions.create(
+    resp = get_openai_client().chat.completions.create(
         model="gpt-4o-mini",
         messages=messages,
         temperature=0,
@@ -739,7 +757,7 @@ STATUS INTERPRETATION RULE:
         },
     ]
 
-    with client.chat.completions.create(
+    with get_openai_client().chat.completions.create(
         model="gpt-4o-mini",
         messages=messages,
         temperature=0.1,
