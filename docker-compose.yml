@@ -9,9 +9,7 @@ services:
     - PYTHONUNBUFFERED=1
     restart: unless-stopped
     networks:
-      - maxhealth-ai
-
+    - maxhealth-ai
 networks:
   maxhealth-ai:
     driver: bridge
-
