@@ -1575,7 +1575,13 @@ Be precise and extract exactly what you see in the document."""
         
         # Normalize local network and validate against database
         if local_network:
-            local_network = local_network.strip()
+            local_network = _normalize_local_network_candidate(local_network, all_local_networks)
+            if not local_network:
+                local_network = _extract_local_network_from_network_applicable(text)
+                if local_network:
+                    print(f"DEBUG: Replaced invalid LLM local_network with Network Applicable value '{local_network}'")
+
+        if local_network:
             local_network_normalized = local_network.upper()
             matched = False
             
@@ -2269,6 +2275,58 @@ def _extract_local_network_from_category_rows(text: str, category: str) -> Optio
     return None
 
 
+def _normalize_local_network_candidate(value: Optional[str], all_local_networks: Optional[List[str]] = None) -> Optional[str]:
+    """Normalize and validate a local-network candidate extracted from OCR/LLM text."""
+    if not value:
+        return None
+
+    candidate = re.sub(r"\s+", " ", str(value)).strip(" |:*-\t\r\n")
+    if not candidate:
+        return None
+
+    advisory_patterns = [
+        r"reserve\s+the\s+right",
+        r"update\s+providers?\s+list",
+        r"refer\s+to\s+your\s+insurer",
+        r"current\s+list",
+        r"periodically",
+        r"providers?\s+list",
+    ]
+    if any(re.search(pattern, candidate, re.IGNORECASE) for pattern in advisory_patterns):
+        return None
+
+    if all_local_networks:
+        for db_local_network in all_local_networks:
+            if db_local_network and db_local_network.strip().upper() == candidate.upper():
+                return db_local_network
+
+    tier_patterns = [
+        r"Silver Premium",
+        r"Silver Classic",
+        r"Gold",
+        r"Green",
+        r"Emerald",
+        r"Platinum",
+        r"Diamond",
+        r"Royal",
+        r"General Network",
+        r"Restricted Network",
+        r"Super Restricted Network",
+        r"\bCN\+?\b",
+        r"\bGN\+?\b",
+        r"\bRN\b",
+        r"\bSRN\b",
+        r"\bN[1-4]\b",
+    ]
+    if any(re.search(pattern, candidate, re.IGNORECASE) for pattern in tier_patterns):
+        return candidate
+
+    if len(candidate) > 40:
+        return None
+
+    return candidate
+
+
 def _extract_local_network_from_network_applicable(text: str) -> Optional[str]:
     """
     Extract local network from "Network Applicable" row used in some TOBs
@@ -2276,6 +2334,17 @@ def _extract_local_network_from_network_applicable(text: str) -> Optional[str]:
     """
     if not text:
         return None
+    table_patterns = [
+        r"Network\s+Applicable\*?[^\n|]*\|\s*([^\n|]+)",
+        r"Network\s+Applicable\*?\s{2,}([^\n]+)",
+    ]
+    for pattern in table_patterns:
+        match = re.search(pattern, text, re.IGNORECASE)
+        if match:
+            val = _normalize_local_network_candidate(match.group(1))
+            if val:
+                print(f"DEBUG: Network Applicable row -> '{val}' (table pattern)")
+                return val
     lines = [l.strip() for l in text.splitlines() if l.strip()]
     # Known tier keywords to look for near "Network Applicable"
     tier_patterns = [
@@ -2307,7 +2376,9 @@ def _extract_local_network_from_network_applicable(text: str) -> Optional[str]:
             # Same line value (e.g., "Network Applicable: Silver Premium")
             parts = re.split(r"network applicable[:\s]*", line, flags=re.IGNORECASE)
             if len(parts) > 1 and parts[1].strip():
-                val = parts[1].strip()
+                val = _normalize_local_network_candidate(parts[1].strip())
+                if not val:
+                    continue
                 # Some PDFs include an asterisk in the label (e.g., "Network Applicable*")
                 # Treat "*" or empty-ish values as non-values and fall back to next line.
                 if val not in ("*", "**", "†", "‡"):
@@ -2315,7 +2386,9 @@ def _extract_local_network_from_network_applicable(text: str) -> Optional[str]:
                     return val
             # Next line value
             if i + 1 < len(lines):
-                val = lines[i + 1].strip()
+                val = _normalize_local_network_candidate(lines[i + 1].strip())
+                if not val:
+                    continue
                 if val in ("*", "**", "†", "‡"):
                     continue
                 print(f"DEBUG: Network Applicable row -> '{val}' (next line)")

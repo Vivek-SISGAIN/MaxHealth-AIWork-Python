@@ -14,7 +14,7 @@ PEM_PATH="./pord-python-server.pem"
 SERVER_USER="ubuntu"
 SERVER_IP="18.141.81.60"
 REMOTE_DIR="deployments"
-BRANCH="hotfix-prod-stable"
+# BRANCH="hotfix-prod-stable"
 
 # ----------------------------
 # AWS Credentials (set via env vars)
@@ -27,8 +27,8 @@ echo "🚀 Starting full deployment pipeline..."
 # ----------------------------
 # Step 1: Pull latest code
 # ----------------------------
-echo "📥 Pulling latest code from $BRANCH..."
-git pull origin $BRANCH
+# echo "📥 Pulling latest code from $BRANCH..."
+# git pull origin $BRANCH
 
 # ----------------------------
 # Step 2: AWS Configure (non-interactive)

@@ -49,6 +49,14 @@ class TOBBenefitExtractionService:
         """Initialize service"""
         self.openai_client = None
         self.anthropic_client = None
+    @staticmethod
+    def _extract_form_field_text(field: Any) -> str:
+        """Normalize Textract form field values returned as strings or nested objects."""
+        if isinstance(field, dict):
+            return str(field.get("text", "") or "").strip()
+        if field is None:
+            return ""
+        return str(field).strip()
     
     def _get_openai_client(self):
         """Get or initialize OpenAI client"""
@@ -309,11 +317,12 @@ class TOBBenefitExtractionService:
                 print(f"DEBUG: Found {len(forms)} form field(s) in PDF. Adding form data to extracted text...")
                 form_text = "\n\n--- FORM FIELDS EXTRACTED FROM PDF ---\n\n"
                 for form in forms:
-                    key = form.get("key", {}).get("text", "")
-                    value = form.get("value", {}).get("text", "")
+                    key = self._extract_form_field_text(form.get("key"))
+                    value = self._extract_form_field_text(form.get("value"))
                     if key and value:
                         form_text += f"{key}: {value}\n"
                 formatted_text = formatted_text + "\n\n" + form_text
+    
             
             print(f"DEBUG: Successfully extracted {len(formatted_text)} characters from image-based PDF using AWS Textract OCR")
             return formatted_text
@@ -1090,7 +1099,7 @@ class TOBBenefitExtractionService:
             if "gemini" in chain and "gemini" not in executors:
                 executors["gemini"] = lambda: self._call_gemini_llm(prompt)
             result = run_json_llm_chain(chain, executors)
-            return self._normalize_result(result, insurer=insurer, is_gig=is_gig)
+            return self._normalize_result(result, insurer=insurer, pdf_text=text, is_gig=is_gig)
         except Exception as e:
             raise ValueError(f"LLM extraction failed: {str(e)}")
     
@@ -1543,13 +1552,16 @@ DETAILED EXTRACTION GUIDELINES WITH SYNONYMS AND VARIATIONS:
    - Extract: The EXACT amount with currency (e.g., "AED 2,500,000", "AED 500,000/-", "AED 250,000"). If you see "Indemnity Limit 250,000", extract as "AED 250,000". If you see "Indemnity Limit" in a table with Category columns, extract from the specified category column.
 
 2. NETWORK:
-   - Look for: "Network", "Provider Network", "Panel", "Network Hospitals", "Network Providers", "Preferred Providers", "Panel Hospitals", "Network Name", "Insurance Network", "Medical Providers Network"
-   - Check: Network names like MEDNET, NAS, MAXNET, NEXTCARE, CIGNA, DAMAN, ROYAL, WW (Worldwide), etc.
+   - Look for: "Network Applicable", "Local Network", "Network Tier", "Network Plan", "Provider Network", "Panel", "Network Hospitals", "Network Providers", "Preferred Providers", "Panel Hospitals", "Network Name", "Insurance Network", "Medical Providers Network"
+   - CRITICAL: If the document has BOTH a TPA/claim-handler row (e.g., "Third Party Administrator", "TPA", "Claims Administrator") and a network-tier row (e.g., "Network Applicable", "Local Network", "Network Tier"), extract the NETWORK TIER / PLAN value for this field, NOT the TPA value.
+   - CRITICAL: "Third Party Administrator: MEDNET UAE" means the administrator is MEDNET. If another row says "Network Applicable: Silver Premium", then Network must be "Silver Premium", NOT "MEDNET UAE".
+   - Check: Network names like MEDNET, NAS, MAXNET, NEXTCARE, CIGNA, DAMAN, ROYAL, WW (Worldwide), Silver Premium, Gold, CN, GN, RN, etc.
    - CRITICAL FOR CIGNA SC: If this is a CIGNA SmartCare document and a specific network is mapped (e.g., "Cigna Healthcare open 1"), extract ONLY that network. DO NOT extract all three networks (Cigna Healthcare open 1, open 2, open 3) - extract ONLY the mapped network.
-   - Extract: The EXACT network name(s) mentioned (e.g., "NAS General Network", "MEDNET", "NAS", "Cigna Healthcare open 1")
+   - Extract: The EXACT network/tier name(s) mentioned (e.g., "Silver Premium", "NAS General Network", "MEDNET Gold", "Cigna Healthcare open 1")
 
 2a. LOCAL NETWORK / TIER:
    - Look for: "Network Tier", "Tier", "Level", "Plan Tier", "Network Level", "Network Plan", "Local Network", "Network Code"
+   - CRITICAL: If you found a tier/plan like "Silver Premium", "Gold", "CN", or "GN" from "Network Applicable" or similar labels, return that same tier here as well.
    - Check: Tier names like N1, N2, N3, N4, CN, GN, GN+, RN, RN1, RN2, RN3, SRN, Gold, Silver, Platinum, Diamond, Emerald, Green, Ruby, Pearl, Amber, Bronze, Blue, Jade, etc.
    - Extract: The specific tier/level name within the network (e.g., "N1" for DubaiCare, "CN" for NAS, "Gold" for Mednet)
 
@@ -2393,6 +2405,98 @@ EXAMPLES OF GOOD EXTRACTIONS:
         # Fallback: convert to string
         result = str(value)
         return result
+    @staticmethod
+    def _looks_like_claim_handler(value: Optional[str]) -> bool:
+        """Detect claim-handler / TPA values that should not populate the Network benefit."""
+        if not value or not isinstance(value, str):
+            return False
+
+        normalized = value.upper().strip()
+        claim_handler_tokens = ["MEDNET", "NAS", "NEURON", "MAXNET", "NEXTCARE"]
+        tier_tokens = [
+            "GOLD", "SILVER", "GREEN", "EMERALD", "PLATINUM", "BRONZE",
+            "AMBER", "PEARL", "DIAMOND", "RUBY", "CN", "GN", "RN", "SRN",
+            "N1", "N2", "N3", "N4"
+        ]
+
+        has_claim_handler = any(token in normalized for token in claim_handler_tokens)
+        has_tier = any(re.search(rf"\b{re.escape(token)}\b", normalized) for token in tier_tokens)
+        return has_claim_handler and not has_tier
+
+    @staticmethod
+    def _clean_extracted_network_value(value: Optional[str]) -> Optional[str]:
+        """Clean OCR/table artifacts from extracted network-related values."""
+        if not value or not isinstance(value, str):
+            return None
+
+        cleaned = re.sub(r"\s+", " ", value).strip(" |:*-\t\r\n")
+        if not cleaned:
+            return None
+
+        if "|" in cleaned:
+            cleaned = cleaned.split("|", 1)[0].strip()
+
+        return cleaned or None
+
+    def _extract_labeled_value(self, text: str, label_patterns: List[str]) -> Optional[str]:
+        """Extract the value adjacent to a label from OCR/table text."""
+        if not text:
+            return None
+
+        normalized_text = text.replace("\r", "\n")
+
+        for pattern in label_patterns:
+            table_match = re.search(
+                rf"{pattern}[^\n|]*\|\s*([^\n|]+)",
+                normalized_text,
+                re.IGNORECASE,
+            )
+            if table_match:
+                value = self._clean_extracted_network_value(table_match.group(1))
+                if value:
+                    return value
+
+            inline_match = re.search(
+                rf"{pattern}\s*[:\-]?\s*([^\n]+)",
+                normalized_text,
+                re.IGNORECASE,
+            )
+            if inline_match:
+                value = self._clean_extracted_network_value(inline_match.group(1))
+                if value:
+                    return value
+
+        lines = [re.sub(r"\s+", " ", line).strip() for line in normalized_text.split("\n") if line.strip()]
+        for idx, line in enumerate(lines[:-1]):
+            for pattern in label_patterns:
+                if re.fullmatch(rf"{pattern}\s*[:\-*]?", line, re.IGNORECASE):
+                    value = self._clean_extracted_network_value(lines[idx + 1])
+                    if value:
+                        return value
+
+        return None
+
+    def _extract_network_values_from_text(self, text: Optional[str]) -> Tuple[Optional[str], Optional[str]]:
+        """Infer TPA and local network tier directly from PDF text/table output."""
+        if not text:
+            return None, None
+
+        tpa_patterns = [
+            r"third\s+party\s+administrator",
+            r"claims?\s+administrator",
+            r"\btpa\b",
+        ]
+        local_network_patterns = [
+            r"network\s+applicable\*?",
+            r"local\s+network",
+            r"network\s+tier",
+            r"network\s+plan",
+            r"provider\s+network",
+        ]
+
+        tpa_value = self._extract_labeled_value(text, tpa_patterns)
+        local_network_value = self._extract_labeled_value(text, local_network_patterns)
+        return tpa_value, local_network_value
     
     def _normalize_result(self, result: Dict[str, Any], insurer: Optional[str] = None, pdf_text: Optional[str] = None, is_gig: bool = False) -> Dict[str, Any]:
         """
@@ -2437,6 +2541,20 @@ EXAMPLES OF GOOD EXTRACTIONS:
             "outpatient_physiotherapy": self._convert_to_string(result.get("outpatient_physiotherapy")),
             "pre_existing_and_chronic_conditions": self._convert_to_string(result.get("pre_existing_and_chronic_conditions"))
         }
+        inferred_tpa, inferred_local_network = self._extract_network_values_from_text(pdf_text)
+        if inferred_local_network and not normalized["local_network"]:
+            normalized["local_network"] = inferred_local_network
+            print(f"DEBUG: Inferred local network from PDF text: '{inferred_local_network}'")
+
+        if normalized["local_network"] and (
+            not normalized["network"] or self._looks_like_claim_handler(normalized["network"])
+        ):
+            if normalized["network"] and inferred_tpa:
+                print(
+                    f"DEBUG: Replacing Network '{normalized['network']}' "
+                    f"(TPA '{inferred_tpa}') with local network '{normalized['local_network']}'"
+                )
+            normalized["network"] = normalized["local_network"]
         
         # Keep pre-existing and chronic conditions text as-is (exact value from PDF)
         # Do NOT simplify - return the exact value from the PDF
