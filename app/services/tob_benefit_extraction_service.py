@@ -49,6 +49,15 @@ class TOBBenefitExtractionService:
         """Initialize service"""
         self.openai_client = None
         self.anthropic_client = None
+
+    @staticmethod
+    def _extract_form_field_text(field: Any) -> str:
+        """Normalize Textract form field values returned as strings or nested objects."""
+        if isinstance(field, dict):
+            return str(field.get("text", "") or "").strip()
+        if field is None:
+            return ""
+        return str(field).strip()
     
     def _get_openai_client(self):
         """Get or initialize OpenAI client"""
@@ -309,8 +318,8 @@ class TOBBenefitExtractionService:
                 print(f"DEBUG: Found {len(forms)} form field(s) in PDF. Adding form data to extracted text...")
                 form_text = "\n\n--- FORM FIELDS EXTRACTED FROM PDF ---\n\n"
                 for form in forms:
-                    key = form.get("key", {}).get("text", "")
-                    value = form.get("value", {}).get("text", "")
+                    key = self._extract_form_field_text(form.get("key"))
+                    value = self._extract_form_field_text(form.get("value"))
                     if key and value:
                         form_text += f"{key}: {value}\n"
                 formatted_text = formatted_text + "\n\n" + form_text
