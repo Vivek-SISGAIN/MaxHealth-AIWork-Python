@@ -96,7 +96,7 @@ class Settings(BaseSettings):
     # External Plan API (Target group service)
     # EXTERNAL_PLAN_API_URL: str = "https://broker-uat.maxhealth.ae/api/plan/get-for-recommendation"
     # EXTERNAL_PLAN_API_URL: str = "https://broker-uat.maxhealth.ae/api/plan/get-for-recommendation"
-    EXTERNAL_PLAN_API_URL: str = "https://api-prod.maxhealth.ae/api/plan/get-for-recommendation"
+    EXTERNAL_PLAN_API_URL: str = "https://api.maxhealth.ae/api/plan/get-for-recommendation"
     EXTERNAL_PLAN_API_TOKEN: Optional[str] = None
     #lkm
     # Logging

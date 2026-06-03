@@ -31,9 +31,9 @@ class S3TextractAsyncHandler:
             aws_secret_access_key=getattr(settings, 'S3_SECRET_ACCESS_KEY')
         )
         
-        self.bucket_name = getattr(settings, 'S3_BUCKET_NAME')
+        self.bucket_name = getattr(settings, 'S3_BUCKET_NAME', None) or getattr(settings, 'AWS_S3_BUCKET', None)
         if not self.bucket_name:
-            raise ValueError("S3_BUCKET_NAME is not configured in settings")
+            raise ValueError("S3_BUCKET_NAME or AWS_S3_BUCKET is not configured in settings")
     
     def upload_pdf_to_s3(self, file_path: str) -> str:
         """
@@ -63,7 +63,7 @@ class S3TextractAsyncHandler:
         except ClientError as e:
             raise ValueError(f"Failed to upload PDF to S3: {str(e)}")
     
-    def start_async_textract_job(self, s3_key: str, max_retries: int = 3) -> str:
+    def start_async_textract_job(self, s3_key: str, max_retries: int = 5) -> str:
         """
         Start async Textract job for PDF in S3
         

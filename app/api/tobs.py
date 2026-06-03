@@ -1019,7 +1019,7 @@ def _extract_text_from_first_two_pages(file_path: str, max_pages_for_image_pdf: 
         textract_result = None
         
         # Strategy 1: Try async S3 API first (faster, 20-30s) if bucket is configured
-        if getattr(settings, 'AWS_S3_BUCKET', None):
+        if getattr(settings, 'S3_BUCKET_NAME', None) or getattr(settings, 'AWS_S3_BUCKET', None):
             print(f"DEBUG: S3 configured. Trying async Textract API first for faster multi-page processing...")
             try:
                 textract_result = extraction_service._extract_text_using_async_api(file_path, textract_parser.client)
@@ -1575,7 +1575,13 @@ Be precise and extract exactly what you see in the document."""
         
         # Normalize local network and validate against database
         if local_network:
-            local_network = local_network.strip()
+            local_network = _normalize_local_network_candidate(local_network, all_local_networks)
+            if not local_network:
+                local_network = _extract_local_network_from_network_applicable(text)
+                if local_network:
+                    print(f"DEBUG: Replaced invalid LLM local_network with Network Applicable value '{local_network}'")
+
+        if local_network:
             local_network_normalized = local_network.upper()
             matched = False
             
@@ -2177,7 +2183,7 @@ def _extract_local_network_from_table_layout(text: str, category: str, all_local
     cat = str(category).strip().upper()
     if len(cat) != 1 or not cat.isalpha():
         return None
-    cat_idx = ord(cat) - ord("A")  # A=0, B=1
+    cat_idx = _get_category_position_in_segment(text, cat)
 
     text_lower = text.lower()
     if "medical provider" not in text_lower:
@@ -2228,6 +2234,138 @@ def _extract_local_network_from_table_layout(text: str, category: str, all_local
     return None
 
 
+def _get_category_position_in_segment(text: str, category: str) -> int:
+    """
+    Resolve the category's zero-based position within the current text segment.
+    This keeps Cat C / Cat D sections aligned to columns 0 / 1 when a segment only
+    contains categories C and D.
+    """
+    cat = (category or "").strip().upper()
+    if len(cat) != 1 or not cat.isalpha():
+        return 0
+
+    available_categories = _get_available_categories_from_tob_text(text or "")
+    if cat in available_categories:
+        idx = available_categories.index(cat)
+        print(f"DEBUG: Category '{category}' position in segment {available_categories}: {idx}")
+        return idx
+
+    return ord(cat) - ord("A")
+
+
+def _extract_ordered_local_network_candidates(text: str) -> List[str]:
+    """Return tier/network candidates in first-appearance order from a row or text window."""
+    if not text:
+        return []
+
+    tier_patterns = [
+        r"Silver Premium",
+        r"Silver Classic",
+        r"Gold",
+        r"Green",
+        r"Emerald",
+        r"Platinum",
+        r"Diamond",
+        r"Royal",
+        r"General Network",
+        r"Restricted Network",
+        r"Super Restricted Network",
+        r"\bCN\+?\b",
+        r"\bGN\+?\b",
+        r"\bRN\b",
+        r"\bSRN\b",
+        r"\bN[1-4]\b",
+    ]
+
+    matches_with_pos: List[Tuple[int, str]] = []
+    for pattern in tier_patterns:
+        for match in re.finditer(pattern, text, re.IGNORECASE):
+            candidate = (match.group(0) or "").strip()
+            if candidate:
+                matches_with_pos.append((match.start(), candidate))
+
+    matches_with_pos.sort(key=lambda item: item[0])
+
+    ordered_candidates: List[str] = []
+    seen = set()
+    for _, candidate in matches_with_pos:
+        candidate_key = candidate.upper()
+        if candidate_key in seen:
+            continue
+        seen.add(candidate_key)
+        ordered_candidates.append(candidate)
+
+    return ordered_candidates
+
+
+def _extract_ordered_db_local_network_candidates(text: str, all_local_networks: Optional[List[str]]) -> List[str]:
+    """Return exact database local-network matches in first-appearance order."""
+    if not text or not all_local_networks:
+        return []
+
+    matches_with_pos: List[Tuple[int, str]] = []
+    for db_local_network in all_local_networks:
+        if not db_local_network:
+            continue
+        pattern = re.escape(db_local_network.strip())
+        for match in re.finditer(pattern, text, re.IGNORECASE):
+            matches_with_pos.append((match.start(), db_local_network))
+
+    matches_with_pos.sort(key=lambda item: item[0])
+
+    ordered_candidates: List[str] = []
+    seen = set()
+    for _, candidate in matches_with_pos:
+        candidate_key = candidate.upper().strip()
+        if candidate_key in seen:
+            continue
+        seen.add(candidate_key)
+        ordered_candidates.append(candidate)
+
+    return ordered_candidates
+
+
+def _extract_local_network_from_network_tier_row(
+    text: str,
+    category: str,
+    all_local_networks: Optional[List[str]] = None
+) -> Optional[str]:
+    """
+    Extract category-specific local network from rows like:
+    "Network Tier / Type   MedNet SILVER PREMIUM   MedNet GREEN"
+    """
+    if not text or not category or not str(category).strip():
+        return None
+
+    category_idx = _get_category_position_in_segment(text, category)
+    label_patterns = [
+        r"network\s*tier\s*/\s*type",
+        r"network\s*tier",
+        r"local\s*network",
+        r"network\s*plan",
+        r"network\s*type",
+    ]
+
+    lines = [l.strip() for l in text.splitlines() if l.strip()]
+    for i, line in enumerate(lines):
+        if not any(re.search(pattern, line, re.IGNORECASE) for pattern in label_patterns):
+            continue
+
+        window = " ".join(lines[i:min(i + 3, len(lines))])
+        candidates = _extract_ordered_db_local_network_candidates(window, all_local_networks)
+        if not candidates:
+            candidates = _extract_ordered_local_network_candidates(window)
+
+        if candidates:
+            selected_idx = min(category_idx, len(candidates) - 1)
+            selected = _normalize_local_network_candidate(candidates[selected_idx], all_local_networks)
+            if selected:
+                print(f"DEBUG: Network tier row -> '{selected}' for category '{category}'")
+                return selected
+
+    return None
+
+
 def _extract_local_network_from_category_rows(text: str, category: str) -> Optional[str]:
     """
     Extract local network from "Network - Region" style tables where rows contain
@@ -2269,15 +2407,31 @@ def _extract_local_network_from_category_rows(text: str, category: str) -> Optio
     return None
 
 
-def _extract_local_network_from_network_applicable(text: str) -> Optional[str]:
-    """
-    Extract local network from "Network Applicable" row used in some TOBs
-    (e.g., Tokio Marine). The value is usually on the same line or next line.
-    """
-    if not text:
+def _normalize_local_network_candidate(value: Optional[str], all_local_networks: Optional[List[str]] = None) -> Optional[str]:
+    """Normalize and validate a local-network candidate extracted from OCR/LLM text."""
+    if not value:
         return None
-    lines = [l.strip() for l in text.splitlines() if l.strip()]
-    # Known tier keywords to look for near "Network Applicable"
+
+    candidate = re.sub(r"\s+", " ", str(value)).strip(" |:*-\t\r\n")
+    if not candidate:
+        return None
+
+    advisory_patterns = [
+        r"reserve\s+the\s+right",
+        r"update\s+providers?\s+list",
+        r"refer\s+to\s+your\s+insurer",
+        r"current\s+list",
+        r"periodically",
+        r"providers?\s+list",
+    ]
+    if any(re.search(pattern, candidate, re.IGNORECASE) for pattern in advisory_patterns):
+        return None
+
+    if all_local_networks:
+        for db_local_network in all_local_networks:
+            if db_local_network and db_local_network.strip().upper() == candidate.upper():
+                return db_local_network
+
     tier_patterns = [
         r"Silver Premium",
         r"Silver Classic",
@@ -2285,6 +2439,8 @@ def _extract_local_network_from_network_applicable(text: str) -> Optional[str]:
         r"Green",
         r"Emerald",
         r"Platinum",
+        r"Diamond",
+        r"Royal",
         r"General Network",
         r"Restricted Network",
         r"Super Restricted Network",
@@ -2292,22 +2448,64 @@ def _extract_local_network_from_network_applicable(text: str) -> Optional[str]:
         r"\bGN\+?\b",
         r"\bRN\b",
         r"\bSRN\b",
+        r"\bN[1-4]\b",
     ]
+    if any(re.search(pattern, candidate, re.IGNORECASE) for pattern in tier_patterns):
+        return candidate
+
+    if len(candidate) > 40:
+        return None
+
+    return candidate
+
+
+def _extract_local_network_from_network_applicable(text: str, category: Optional[str] = None) -> Optional[str]:
+    """
+    Extract local network from "Network Applicable" row used in some TOBs
+    (e.g., Tokio Marine). The value is usually on the same line or next line.
+    """
+    if not text:
+        return None
+    category_idx = _get_category_position_in_segment(text, category or "A")
+    table_patterns = [
+        r"Network\s+Applicable\*?[^\n|]*\|\s*([^\n|]+)",
+        r"Network\s+Applicable\*?\s{2,}([^\n]+)",
+    ]
+    for pattern in table_patterns:
+        match = re.search(pattern, text, re.IGNORECASE)
+        if match:
+            candidates = _extract_ordered_local_network_candidates(match.group(1))
+            if candidates:
+                selected_idx = min(category_idx, len(candidates) - 1)
+                val = _normalize_local_network_candidate(candidates[selected_idx])
+            else:
+                val = _normalize_local_network_candidate(match.group(1))
+            if val:
+                print(f"DEBUG: Network Applicable row -> '{val}' (table pattern)")
+                return val
+    lines = [l.strip() for l in text.splitlines() if l.strip()]
     for i, line in enumerate(lines):
         if "network applicable" in line.lower():
             # Try to extract a tier keyword from the same line or the next few lines
             window = " ".join(lines[i : min(i + 4, len(lines))])
-            for pat in tier_patterns:
-                m = re.search(pat, window, re.IGNORECASE)
-                if m:
-                    val = m.group(0).strip()
-                    print(f"DEBUG: Network Applicable row -> '{val}' (keyword match)")
-                    return val
+            window_candidates = _extract_ordered_local_network_candidates(window)
+            if window_candidates:
+                selected_idx = min(category_idx, len(window_candidates) - 1)
+                val = window_candidates[selected_idx].strip()
+                print(f"DEBUG: Network Applicable row -> '{val}' (keyword match)")
+                return val
 
             # Same line value (e.g., "Network Applicable: Silver Premium")
             parts = re.split(r"network applicable[:\s]*", line, flags=re.IGNORECASE)
             if len(parts) > 1 and parts[1].strip():
-                val = parts[1].strip()
+                same_line_candidates = _extract_ordered_local_network_candidates(parts[1].strip())
+                if same_line_candidates:
+                    selected_idx = min(category_idx, len(same_line_candidates) - 1)
+                    val = _normalize_local_network_candidate(same_line_candidates[selected_idx])
+                else:
+                    val = _normalize_local_network_candidate(parts[1].strip())
+                if not val:
+                    continue
                 # Some PDFs include an asterisk in the label (e.g., "Network Applicable*")
                 # Treat "*" or empty-ish values as non-values and fall back to next line.
                 if val not in ("*", "**", "†", "‡"):
@@ -2315,7 +2513,14 @@ def _extract_local_network_from_network_applicable(text: str) -> Optional[str]:
                     return val
             # Next line value
             if i + 1 < len(lines):
-                val = lines[i + 1].strip()
+                next_line_candidates = _extract_ordered_local_network_candidates(lines[i + 1].strip())
+                if next_line_candidates:
+                    selected_idx = min(category_idx, len(next_line_candidates) - 1)
+                    val = _normalize_local_network_candidate(next_line_candidates[selected_idx])
+                else:
+                    val = _normalize_local_network_candidate(lines[i + 1].strip())
+                if not val:
+                    continue
                 if val in ("*", "**", "†", "‡"):
                     continue
                 print(f"DEBUG: Network Applicable row -> '{val}' (next line)")
@@ -3952,8 +4157,16 @@ async def _process_file_for_network_detection(
                 local_network = table_network
                 original_detected_local_network = table_network
                 print(f"DEBUG: Local network from table layout: {local_network}")
-            if not local_network and text_for_llm:
-                net_app = _extract_local_network_from_network_applicable(text_for_llm)
+            # Use full extracted_text for row-based column selection so category ordering
+            # (A/B or C/D) remains visible even when text_for_llm is narrowed to one section.
+            if not local_network and extracted_text:
+                tier_row_network = _extract_local_network_from_network_tier_row(extracted_text, category, all_local_networks)
+                if tier_row_network:
+                    local_network = tier_row_network
+                    original_detected_local_network = tier_row_network
+                    print(f"DEBUG: Local network from network tier row: {local_network}")
+            if not local_network and extracted_text:
+                net_app = _extract_local_network_from_network_applicable(extracted_text, category=category)
                 if net_app:
                     local_network = net_app
                     original_detected_local_network = net_app
@@ -4206,6 +4419,11 @@ async def _process_file_for_network_detection(
             if cigna_plan_from_section:
                 # Prefer plan-derived mapping for Cigna/SmartCare over LLM's picked tier
                 print(f"DEBUG: cigna_plan_from_section present ('{cigna_plan_from_section[1]}') - preferring plan mapping over LLM-detected local_network '{original_llm_local_network}'")
+            elif local_network and local_network.strip() and local_network.strip().upper() != original_llm_local_network.strip().upper():
+                print(
+                    f"DEBUG: Preserving category-specific local_network '{local_network}' "
+                    f"over LLM-detected value '{original_llm_local_network}'"
+                )
             else:
                 # Use the original LLM value directly - return what was found in PDF
                 local_network = original_llm_local_network
@@ -4269,7 +4487,11 @@ async def _process_file_for_network_detection(
         
         # DEFAULT RULE: Return what was found in PDF, if nothing found then default to Gold
         # Preserve original detected value (from LLM or regex)
-        original_detected_network = original_llm_local_network if original_llm_local_network else (original_regex_detected_value if original_regex_detected_value else None)
+        original_detected_network = (
+            original_detected_local_network
+            if original_detected_local_network
+            else (original_llm_local_network if original_llm_local_network else (original_regex_detected_value if original_regex_detected_value else None))
+        )
         
         # If we have a local_network set from database matching (regex fallback), use it
         # Otherwise, use the original detected value from PDF (don't check database)
