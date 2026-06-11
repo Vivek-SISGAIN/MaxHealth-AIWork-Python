@@ -86,7 +86,7 @@ async def enquiry_about_plans(
     if request.count is None or request.count <= 0:
         raise HTTPException(status_code=400, detail="count must be a positive integer")
     
-    # Map product to folder name used in DB12345678
+    # Map product to folder name used in DB1234567890
     product_folder_map = {
         "maxwell": "MAXWELL",
         "maxmed": "MAXMED",
