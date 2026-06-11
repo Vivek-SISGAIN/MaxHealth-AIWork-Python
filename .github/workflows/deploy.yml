@@ -31,17 +31,29 @@ jobs:
           cache-from: type=registry,ref=sisgain3009/maxhealth-ai:latest
           cache-to: type=inline
 
-      # webfactory/ssh-agent handles multiline private keys reliably (appleboy often breaks on Windows-pasted keys)
-      - name: Start SSH agent
-        uses: webfactory/ssh-agent@v0.9.0
-        with:
-          ssh-private-key: ${{ secrets.SERVER_SSH_KEY }}
-
-      - name: Add server to known hosts
-        run: ssh-keyscan -H "${{ secrets.SERVER_HOST }}" >> ~/.ssh/known_hosts
+      - name: Configure SSH for deploy
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SERVER_SSH_KEY }}
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          HOST="$(echo "$SERVER_HOST" | tr -d '[:space:]')"
+          ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+          ssh-keygen -lf ~/.ssh/deploy_key
 
       - name: Deploy to server
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USERNAME }}
         run: |
-          ssh -o StrictHostKeyChecking=yes "${{ secrets.SERVER_USERNAME }}@${{ secrets.SERVER_HOST }}" \
+          HOST="$(echo "$SERVER_HOST" | tr -d '[:space:]')"
+          USER="$(echo "$SERVER_USER" | tr -d '[:space:]')"
+          ssh -i ~/.ssh/deploy_key \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            "${USER}@${HOST}" \
             "cd /home/ubuntu/deployments && bash deploy.sh"
 
