@@ -2459,6 +2459,53 @@ def _normalize_local_network_candidate(value: Optional[str], all_local_networks:
     return candidate
 
 
+def _extract_local_network_from_network_applicable(text: str) -> Optional[str]:
+    """
+    Extract local network from "Network Applicable" row used in some TOBs
+    (e.g., Tokio Marine). The value is usually on the same line or next line.
+    """
+    if not text:
+        return None
+    table_patterns = [
+        r"Network\s+Applicable\*?[^\n|]*\|\s*([^\n|]+)",
+        r"Network\s+Applicable\*?\s{2,}([^\n]+)",
+    ]
+    for pattern in table_patterns:
+        match = re.search(pattern, text, re.IGNORECASE)
+        if match:
+            val = _normalize_local_network_candidate(match.group(1))
+            if val:
+                print(f"DEBUG: Network Applicable row -> '{val}' (table pattern)")
+                return val
+    lines = [l.strip() for l in text.splitlines() if l.strip()]
+    # Known tier keywords to look for near "Network Applicable"
+    tier_patterns = [
+        r"Silver Premium",
+        r"Silver Classic",
+        r"Gold",
+        r"Green",
+        r"Emerald",
+        r"Platinum",
+        r"Diamond",
+        r"Royal",
+        r"General Network",
+        r"Restricted Network",
+        r"Super Restricted Network",
+        r"\bCN\+?\b",
+        r"\bGN\+?\b",
+        r"\bRN\b",
+        r"\bSRN\b",
+        r"\bN[1-4]\b",
+    ]
+    if any(re.search(pattern, candidate, re.IGNORECASE) for pattern in tier_patterns):
+        return candidate
+
+    if len(candidate) > 40:
+        return None
+
+    return candidate
+
+
 def _extract_local_network_from_network_applicable(text: str, category: Optional[str] = None) -> Optional[str]:
     """
     Extract local network from "Network Applicable" row used in some TOBs
@@ -2498,12 +2545,7 @@ def _extract_local_network_from_network_applicable(text: str, category: Optional
             # Same line value (e.g., "Network Applicable: Silver Premium")
             parts = re.split(r"network applicable[:\s]*", line, flags=re.IGNORECASE)
             if len(parts) > 1 and parts[1].strip():
-                same_line_candidates = _extract_ordered_local_network_candidates(parts[1].strip())
-                if same_line_candidates:
-                    selected_idx = min(category_idx, len(same_line_candidates) - 1)
-                    val = _normalize_local_network_candidate(same_line_candidates[selected_idx])
-                else:
-                    val = _normalize_local_network_candidate(parts[1].strip())
+                val = _normalize_local_network_candidate(parts[1].strip())
                 if not val:
                     continue
                 # Some PDFs include an asterisk in the label (e.g., "Network Applicable*")
@@ -2513,12 +2555,7 @@ def _extract_local_network_from_network_applicable(text: str, category: Optional
                     return val
             # Next line value
             if i + 1 < len(lines):
-                next_line_candidates = _extract_ordered_local_network_candidates(lines[i + 1].strip())
-                if next_line_candidates:
-                    selected_idx = min(category_idx, len(next_line_candidates) - 1)
-                    val = _normalize_local_network_candidate(next_line_candidates[selected_idx])
-                else:
-                    val = _normalize_local_network_candidate(lines[i + 1].strip())
+                val = _normalize_local_network_candidate(lines[i + 1].strip())
                 if not val:
                     continue
                 if val in ("*", "**", "†", "‡"):

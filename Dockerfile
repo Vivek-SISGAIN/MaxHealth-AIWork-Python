@@ -52,5 +52,5 @@ USER appuser
 # Expose port
 EXPOSE 8000
 
-# Default command for development (reload). For production override command in compose or use gunicorn/uvicorn workers.
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--timeout-keep-alive", "500"]
+# Default to the same production process used in deployment.
+CMD ["gunicorn", "-k", "uvicorn.workers.UvicornWorker", "app.main:app", "-w", "3", "-b", "0.0.0.0:8000"]
