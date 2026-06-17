@@ -2,12 +2,10 @@
 Policy Holder Type Suggestion Service
 Determines TargetGroupCategory based on product, number of members, and business rules
 
-Policy Holder Types:
-1. SME Group: 10 members (minimum of 3 Employees) upto 300 members
-2. MicroGroupMGN
-3. Micro Group (3 employees to 9 members)
-4. Individual
-5. SME Group: 10 members (minimum of 10 Employees or 30 members) upto 300 members
+Policy Holder Types (member-count rules when total_members is provided):
+1. Individual: 1-2 members
+2. Micro Group: 3-9 members
+3. SME Group: 10+ members (including above 300; corporate plans are not offered)
 """
 from typing import Optional, Dict, Any
 import re
@@ -75,19 +73,13 @@ class PolicyHolderTypeService:
         
         # RULE 2: Use number of members if explicitly provided (highest priority for non-Maxwell)
         if num_members is not None:
-            # 1-2 members: treat as individual unless detected as company
-            if num_members <= 2:
-                if detected_type == "company":
-                    return cls._build_response(
-                        4,
-                        f"{num_members} member(s) company policy - defaulting to Micro Group",
-                        confidence="medium",
-                    )
+            # 1-2 members: Individual
+            if 1 <= num_members <= 2:
                 return cls._build_response(
                     1,
-                    f"{num_members} member(s) detected as Individual policy",
+                    f"{num_members} member(s) - Individual policy",
                 )
-            
+
             # Micro Group: 3-9 members
             if 3 <= num_members <= 9:
                 # For Maxglobal/Neuron flavor, return the MGN category
@@ -107,9 +99,8 @@ class PolicyHolderTypeService:
                     f"{num_members} members - Micro Group (3 employees to 9 members)",
                 )
             
-            # SME / Group: 10-300 members → Category 0 (SME Group)
-            # Note: Category 3 (Medium Group) has 0 active plans, so we use Category 0 for all 10-300 members
-            if 10 <= num_members <= 300:
+            # SME Group: 10+ members (no corporate plans in catalog — keep SME for 300+)
+            if num_members >= 10:
                 if product and product.lower() == "maxglobal":
                     return cls._build_response(
                         6,
@@ -117,15 +108,8 @@ class PolicyHolderTypeService:
                     )
                 return cls._build_response(
                     0,
-                    f"{num_members} members - SME Group (minimum of 3 employees) up to 300 members",
-                )
-            
-            # Corporate for >300
-            if num_members > 300:
-                return cls._build_response(
-                    5,
-                    f"{num_members} members exceeds SME Group limit (300), defaulting to Corporate",
-                    confidence="medium",
+                    f"{num_members} members - SME Group (minimum of 3 employees) up to 300 members"
+                    + ("; mapped to SME (corporate plans not available)" if num_members > 300 else ""),
                 )
         
         # RULE 3: Check TOB text keywords (only if member count not provided)
