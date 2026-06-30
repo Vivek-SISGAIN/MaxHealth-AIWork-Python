@@ -113,7 +113,7 @@ class TOBFileData(BaseModel):
 class ScanAndRecommendNetworkJSONRequest(BaseModel):
     """JSON request body for scan-and-recommend-network endpoint"""
     tobFiles: List[TOBFileData]
-    total_members: Optional[int] = Field(None, description="Total number of members. If total_members == 1, product will be set to 'Maxwell' and claim_handler to 'MEDNET'")
+    total_members: Optional[int] = Field(None, description="Total number of members. If total_members is 1 or 2 (Individual), product is set to 'Maxwell' and claim handler is taken from TOB (defaults to MEDNET if not found)")
     manual: Optional[bool] = Field(None, description="Manual mode: true to use defaults (maxmed, MEDNET) without TOB, false to upload TOB and process normally")
 
 
@@ -1912,10 +1912,69 @@ def _get_allowed_networks_for_product(product: str) -> List[str]:
     elif product_lower == "maxglobal":
         return ["NEURON", "MEDNET"]
     elif product_lower == "maxwell":
-        return ["MEDNET"]
+        # Allow TOB to detect NAS/NEURON/MEDNET; resolved handler may still default to MEDNET
+        return ["NAS", "NEURON", "MEDNET"]
     else:
         # Any other product defaults to MEDNET
         return ["MEDNET"]
+
+
+def _is_individual_member_count(total_members: Optional[int]) -> bool:
+    """Individual policies use Maxwell: 1 or 2 members."""
+    return total_members is not None and 1 <= total_members <= 2
+
+
+def _resolve_maxwell_claim_handler_from_tob(
+    network_result,
+    sql_server_db: Session,
+    default: str = "MEDNET",
+) -> Tuple[str, Optional[int], str]:
+    """
+    For individual Maxwell (1-2 members): use claim handler detected from TOB when valid,
+    otherwise fall back to MEDNET.
+    """
+    detected = (getattr(network_result, "detected_network", None) or "").strip().upper()
+    if detected:
+        claim_handler_id = ProductService.get_network_id_by_name(sql_server_db, detected)
+        if claim_handler_id:
+            source = getattr(network_result, "source", None) or "tob"
+            print(f"DEBUG: Maxwell individual - using TOB claim handler '{detected}' (source: {source})")
+            network_result.detected_network = detected
+            return detected, claim_handler_id, source
+
+    default_upper = default.upper()
+    claim_handler_id = ProductService.get_network_id_by_name(sql_server_db, default_upper)
+    print(f"DEBUG: Maxwell individual - no valid TOB claim handler, defaulting to '{default_upper}'")
+    network_result.detected_network = default_upper
+    network_result.source = "default"
+    return default_upper, claim_handler_id, "default"
+
+
+def _lookup_maxwell_product_id(
+    sql_server_db: Session,
+    claim_handler_id: Optional[int],
+    claim_handler_name: str,
+) -> Optional[int]:
+    """Look up Maxwell product ID, trying network-specific folder names first."""
+    if claim_handler_id:
+        network_name_upper = claim_handler_name.upper()
+        for folder in (
+            f"MAXWELL - {network_name_upper}",
+            f"MAXWELL-{network_name_upper}",
+            "MAXWELL",
+        ):
+            product_obj = ProductService.get_product_by_folder_name_and_network(
+                sql_server_db, folder, claim_handler_id
+            )
+            if product_obj:
+                print(
+                    f"DEBUG: Found Maxwell product ID {product_obj.ID} "
+                    f"(FolderName: '{folder}', Network: {network_name_upper})"
+                )
+                return product_obj.ID
+
+    product_obj = ProductService.get_product_by_folder_name(sql_server_db, "MAXWELL")
+    return product_obj.ID if product_obj else None
 
 
 async def _suggest_policy_holder_type_from_tob(
@@ -4926,10 +4985,9 @@ async def _process_single_file(
     # Create UploadFile from cached bytes
     upload_file = _create_upload_file_from_bytes(file_bytes, filename)
     
-    if total_members_value == 1:
-        # For single member, always use Maxwell product and MEDNET claim handler
+    if _is_individual_member_count(total_members_value):
+        # Individual (1-2 members): Maxwell product; claim handler from TOB, default MEDNET
         product_name = "maxwell"
-        claim_handler_name = "MEDNET"
         allowed_networks = _get_allowed_networks_for_product(product_name)
         
         # PARALLEL: Run network detection and product recommendation concurrently
@@ -4942,15 +5000,12 @@ async def _process_single_file(
         # Wait for both to complete in parallel
         network_result, product_result = await asyncio.gather(network_task, product_task)
         
-        # Override claim handler to MEDNET but keep local_network from detection
-        network_result.detected_network = claim_handler_name
-        network_result.source = "default"
+        claim_handler_name, claim_handler_id, claim_handler_source = _resolve_maxwell_claim_handler_from_tob(
+            network_result, sql_server_db
+        )
+        network_result.source = claim_handler_source
         
-        # Batch database lookups
-        product_folder_name = "MAXWELL"
-        product_obj = ProductService.get_product_by_folder_name(sql_server_db, product_folder_name)
-        product_id = product_obj.ID if product_obj else None
-        claim_handler_id = ProductService.get_network_id_by_name(sql_server_db, claim_handler_name)
+        product_id = _lookup_maxwell_product_id(sql_server_db, claim_handler_id, claim_handler_name)
         
         # Use company_name as fallback for insurer matching if insurer not found
         # Skip if company_name is "Individual" (this is a policy type, not an insurer name)
@@ -5038,7 +5093,12 @@ async def _process_single_file(
             local_network=network_result.local_network,
             source=network_result.source,
             allowed_networks=network_result.allowed_networks,
-            reason=f"Single member detected (total_members={total_members_value}). Product set to 'Maxwell' and claim handler to 'MEDNET'. {network_result.reason}",
+            reason=(
+                f"Individual policy detected (total_members={total_members_value}). "
+                f"Product set to 'Maxwell'. Claim handler '{claim_handler_name}' "
+                f"{'from TOB' if claim_handler_source != 'default' else 'defaulted to MEDNET (not found in TOB)'}. "
+                f"{network_result.reason}"
+            ),
             company_name=product_result.company_name,
             detected_type=product_result.detected_type,
             detected_from=product_result.detected_from,
@@ -5392,7 +5452,7 @@ async def _batch_get_plan_recommendations(
 async def analyze_tob(
     request: Request,
     file: Optional[UploadFile] = File(None, description="TOB PDF file - for multipart/form-data requests"),
-    total_members: Optional[int] = Query(None, description="Total number of members. If total_members == 1, product will be set to 'Maxwell' and claim_handler to 'MEDNET'"),
+    total_members: Optional[int] = Query(None, description="Total number of members. If total_members is 1 or 2 (Individual), product is set to 'Maxwell' and claim handler is taken from TOB (defaults to MEDNET if not found)"),
     manual: Optional[bool] = Query(None, description="Manual mode: true to use defaults (maxmed, MEDNET) without TOB, false to upload TOB and process normally"),
     category: Optional[str] = Form(None, description="Category (A, B, C, etc.) - for multipart/form-data requests"),
     location: Optional[str] = Form(None, description="Location (e.g., Dubai, Abu Dhabi) - for multipart/form-data requests"),
@@ -5493,7 +5553,7 @@ async def analyze_tob(
         elif manual_value is None:
             manual_value = False  # Default to False if not provided
         
-        # Check if total_members == 1, then override product to Maxwell and claim_handler to MEDNET
+        # Individual (1-2 members): override product to Maxwell (claim handler from TOB in normal flow)
         # Check both query parameter and request body for total_members
         total_members_value = total_members  # From query parameter
         if isinstance(body, dict) and "total_members" in body:
@@ -5515,12 +5575,12 @@ async def analyze_tob(
                 )
             
             # Determine product based on total_members
-            if total_members_value == 1:
-                # Single member: use Maxwell product and MEDNET claim handler
+            if _is_individual_member_count(total_members_value):
+                # Individual (1-2 members): Maxwell product and MEDNET claim handler (manual, no TOB)
                 product_name = "maxwell"
                 claim_handler_name = "MEDNET"
             else:
-                # Multiple members: use Maxmed product and MEDNET claim handler
+                # 3+ members: Maxmed product and MEDNET claim handler
                 product_name = "maxmed"
                 claim_handler_name = "MEDNET"
             
@@ -5921,12 +5981,12 @@ async def analyze_tob(
                 )
             
             # Determine product based on total_members
-            if total_members_value == 1:
-                # Single member: use Maxwell product and MEDNET claim handler
+            if _is_individual_member_count(total_members_value):
+                # Individual (1-2 members): Maxwell product and MEDNET claim handler (manual, no TOB)
                 product_name = "maxwell"
                 claim_handler_name = "MEDNET"
             else:
-                # Multiple members: use Maxmed product and MEDNET claim handler
+                # 3+ members: Maxmed product and MEDNET claim handler
                 product_name = "maxmed"
                 claim_handler_name = "MEDNET"
             
@@ -6032,10 +6092,9 @@ async def analyze_tob(
         # Process single file for multipart/form-data
         from app.services.product_service import ProductService
         
-        if total_members_value == 1:
-            # For single member, always use Maxwell product and MEDNET claim handler
+        if _is_individual_member_count(total_members_value):
+            # Individual (1-2 members): Maxwell product; claim handler from TOB, default MEDNET
             product_name = "maxwell"
-            claim_handler_name = "MEDNET"
             
             # Extract text once and reuse it for both network detection and policy holder type detection
             await upload_file.seek(0)
@@ -6064,26 +6123,21 @@ async def analyze_tob(
             await upload_file.seek(0)
             network_result = await _process_file_for_network_detection(upload_file, product_name, allowed_networks, sql_server_db, extracted_text=extracted_text_for_reuse, category=category, insurers_cache=insurers_cache)
             
-            # Override claim handler to MEDNET but keep local_network from detection
-            network_result.detected_network = claim_handler_name
-            network_result.source = "default"  # Mark as default since we're overriding
+            claim_handler_name, claim_handler_id, claim_handler_source = _resolve_maxwell_claim_handler_from_tob(
+                network_result, sql_server_db
+            )
+            network_result.source = claim_handler_source
             
-            # Look up product ID for Maxwell
-            product_id = None
-            product_folder_name = "MAXWELL"
-            product_obj = ProductService.get_product_by_folder_name(sql_server_db, product_folder_name)
-            if product_obj:
-                product_id = product_obj.ID
-                print(f"DEBUG: Found product ID {product_id} for product 'maxwell' (FolderName: MAXWELL)")
+            product_id = _lookup_maxwell_product_id(sql_server_db, claim_handler_id, claim_handler_name)
+            if product_id:
+                print(f"DEBUG: Found product ID {product_id} for product 'maxwell' (claim handler: {claim_handler_name})")
             else:
-                print(f"DEBUG: Product 'maxwell' (FolderName: MAXWELL) not found in database")
+                print(f"DEBUG: Product 'maxwell' not found in database for claim handler '{claim_handler_name}'")
             
-            # Look up claim handler ID for MEDNET
-            claim_handler_id = ProductService.get_network_id_by_name(sql_server_db, claim_handler_name)
             if claim_handler_id:
-                print(f"DEBUG: Found claim handler ID {claim_handler_id} for network 'MEDNET'")
+                print(f"DEBUG: Found claim handler ID {claim_handler_id} for network '{claim_handler_name}'")
             else:
-                print(f"DEBUG: Claim handler 'MEDNET' not found in database")
+                print(f"DEBUG: Claim handler '{claim_handler_name}' not found in database")
             
             # Get product result for company_name and other fields (still detect from TOB for reference)
             await upload_file.seek(0)
@@ -6154,7 +6208,7 @@ async def analyze_tob(
             # Suggest policy holder type - pass extracted text to avoid re-extraction
             policy_holder_suggestion = await _suggest_policy_holder_type_from_tob(
                 upload_file=upload_file,
-                num_members=1,  # Single member
+                num_members=total_members_value,
                 product=product_name,  # Pass product name
                 detected_type=product_result.detected_type,
                 company_name=product_result.company_name,
@@ -6201,7 +6255,12 @@ async def analyze_tob(
                 local_network=network_result.local_network,  # Keep detected local network from TOB
                 source=network_result.source,
                 allowed_networks=network_result.allowed_networks,
-                reason=f"Single member detected (total_members=1). Product set to 'Maxwell' and claim handler to 'MEDNET'. {network_result.reason}",
+                reason=(
+                    f"Individual policy detected (total_members={total_members_value}). "
+                    f"Product set to 'Maxwell'. Claim handler '{claim_handler_name}' "
+                    f"{'from TOB' if claim_handler_source != 'default' else 'defaulted to MEDNET (not found in TOB)'}. "
+                    f"{network_result.reason}"
+                ),
                 company_name=product_result.company_name,
                 detected_type=product_result.detected_type,
                 detected_from=product_result.detected_from,

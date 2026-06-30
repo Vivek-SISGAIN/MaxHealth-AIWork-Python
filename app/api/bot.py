@@ -429,8 +429,8 @@ async def enquiry_about_plans_budget(
     preferred_product, preferred_claim_handler = _map_insurer_to_product_claim_handler(
         request.existing_policy_insurer
     )
-    # Always use MAXWELL for individual (count == 1), regardless of insurer mapping
-    if request.count == 1:
+    # Always use MAXWELL for individual (count 1-2), regardless of insurer mapping
+    if 1 <= request.count <= 2:
         preferred_product = "MAXWELL"
 
     # Fetch candidate plans
@@ -465,10 +465,10 @@ async def enquiry_about_plans_budget(
             continue
         if preferred_claim_handler and (network or "").upper() != preferred_claim_handler:
             continue
-        # If count == 1, only MAXWELL plans
-        if request.count == 1 and (product or "").upper() != "MAXWELL":
+        # Individual (1-2 members): only MAXWELL plans
+        if 1 <= request.count <= 2 and (product or "").upper() != "MAXWELL":
             continue
-        if request.count > 1 and target_group_category_id is not None:
+        if request.count > 2 and target_group_category_id is not None:
             # Maxglobal uses SME target group 6; others use 0
             if (product or "").upper() == "MAXGLOBAL":
                 if tgc != 6:
