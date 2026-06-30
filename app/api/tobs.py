@@ -3085,6 +3085,142 @@ def _get_plan_annual_limits(sql_server_db: Session, plan_ids: List[int]) -> Dict
     return plan_limits
 
 
+def _maxwell_claim_handler_reason_note(claim_handler_name: str, claim_handler_source: str) -> str:
+    if claim_handler_source != "default":
+        return "from TOB"
+    if claim_handler_name.upper() == "MEDNET":
+        return "defaulted to MEDNET (not found in TOB)"
+    return f"defaulted to '{claim_handler_name}' (insurer/product rules)"
+
+
+def _get_maxwell_db_fallback_plan(
+    sql_server_db: Session,
+    product_id: int,
+    category: str,
+    target_group_category: str,
+) -> Optional[Dict[str, Any]]:
+    """Last resort for Maxwell: return any active Individual MEDNET plan from the database."""
+    mednet_id = ProductService.get_network_id_by_name(sql_server_db, "MEDNET")
+    if not mednet_id:
+        return None
+    mednet_product_id = _lookup_maxwell_product_id(sql_server_db, mednet_id, "MEDNET") or product_id
+    plans = ProductService.get_all_plans(
+        sql_server_db, product_id=mednet_product_id, network_id=mednet_id
+    )
+    if not plans:
+        return None
+
+    target_group_id = next(
+        (k for k, v in PolicyHolderTypeService.CATEGORY_LABELS.items() if v == target_group_category),
+        1,
+    )
+    public_plans = [p for p in plans if p.PlanAccessCategory == 0]
+    matching = [p for p in public_plans if p.TargetGroupCategory == target_group_id]
+    plan_obj = matching[0] if matching else (public_plans[0] if public_plans else plans[0])
+    if not plan_obj:
+        return None
+
+    product_obj = ProductService.get_product_by_id(sql_server_db, mednet_product_id)
+    resolved_product_name = product_obj.Name if product_obj else "MAXWELL"
+    network_name = plan_obj.NetworkName or (
+        plan_obj.network.Name if getattr(plan_obj, "network", None) else "MEDNET"
+    )
+
+    starting_price = None
+    annual_limit = None
+    annual_limit_text = None
+    try:
+        plan_min_prices = _get_plan_min_prices(sql_server_db, [plan_obj.ID])
+        plan_annual_limits = _get_plan_annual_limits(sql_server_db, [plan_obj.ID])
+        starting_price = plan_min_prices.get(plan_obj.ID)
+        annual_limit_info = plan_annual_limits.get(plan_obj.ID, {})
+        annual_limit = annual_limit_info.get("value")
+        annual_limit_text = annual_limit_info.get("text")
+    except Exception as e:
+        print(f"Warning: Could not fetch DB fallback plan details for plan ID {plan_obj.ID}: {e}")
+
+    print(
+        f"DEBUG: Maxwell DB fallback plan: id={plan_obj.ID}, name='{plan_obj.Name}', "
+        f"network='{network_name}'"
+    )
+    return {
+        "plan_id": plan_obj.ID,
+        "plan_name": plan_obj.Name,
+        "category": category,
+        "similarity_score": 1.0,
+        "recommendation_reason": (
+            f"Database fallback: using available Maxwell MEDNET plan '{plan_obj.Name}'."
+        ),
+        "product_id": mednet_product_id,
+        "product_name": resolved_product_name,
+        "starting_price": starting_price,
+        "annual_limit": annual_limit,
+        "annual_limit_text": annual_limit_text,
+        "is_ai_recommended": True,
+        "local_network": network_name,
+        "claim_handler_fallback": "MEDNET",
+    }
+
+
+async def _maxwell_mednet_plan_fallback(
+    *,
+    category: str,
+    claim_handler_id: int,
+    product_id: int,
+    target_group_category: str,
+    local_network: Optional[str],
+    location: Optional[str],
+    product_name: Optional[str],
+    sql_server_db: Session,
+    tpa: Optional[str],
+    insurer_name: Optional[str],
+    extracted_text: Optional[str],
+    original_claim_handler_name: str,
+) -> Optional[Dict[str, Any]]:
+    """Retry Maxwell plan lookup with MEDNET when the detected claim handler has no plans."""
+    if original_claim_handler_name.upper() == "MEDNET":
+        return _get_maxwell_db_fallback_plan(
+            sql_server_db, product_id, category, target_group_category
+        )
+
+    mednet_id = ProductService.get_network_id_by_name(sql_server_db, "MEDNET")
+    if not mednet_id:
+        return _get_maxwell_db_fallback_plan(
+            sql_server_db, product_id, category, target_group_category
+        )
+
+    mednet_product_id = _lookup_maxwell_product_id(sql_server_db, mednet_id, "MEDNET") or product_id
+    print(
+        f"DEBUG: Maxwell: no plans for '{original_claim_handler_name}'; "
+        f"retrying with MEDNET (product_id={mednet_product_id})"
+    )
+    result = await _get_plan_recommendation_for_category(
+        category=category,
+        claim_handler_id=mednet_id,
+        product_id=mednet_product_id,
+        target_group_category=target_group_category,
+        local_network=local_network,
+        location=location,
+        product_name=product_name,
+        sql_server_db=sql_server_db,
+        tpa=tpa,
+        insurer_name=insurer_name,
+        extracted_text=extracted_text,
+        _skip_maxwell_mednet_fallback=True,
+    )
+    if result:
+        result["recommendation_reason"] = (
+            f"No Maxwell plans for claim handler '{original_claim_handler_name}'; "
+            f"using MEDNET plan. {result.get('recommendation_reason', '')}"
+        )
+        result["claim_handler_fallback"] = "MEDNET"
+        return result
+
+    return _get_maxwell_db_fallback_plan(
+        sql_server_db, mednet_product_id, category, target_group_category
+    )
+
+
 async def _get_plan_recommendation_for_category(
     category: str,
     claim_handler_id: int,
@@ -3096,7 +3232,8 @@ async def _get_plan_recommendation_for_category(
     sql_server_db: Session,
     tpa: Optional[str] = None,
     insurer_name: Optional[str] = None,
-    extracted_text: Optional[str] = None  # Optional: extracted TOB text (not used for category validation)
+    extracted_text: Optional[str] = None,  # Optional: extracted TOB text (not used for category validation)
+    _skip_maxwell_mednet_fallback: bool = False,
 ) -> Optional[Dict[str, Any]]:
     """Get plan recommendation for a single category.
     
@@ -3134,6 +3271,25 @@ async def _get_plan_recommendation_for_category(
         if not external_items:
             print(f"DEBUG: No external API items returned - cannot get plan recommendation")
             print(f"DEBUG: Response structure check - data: {external_response.get('data') if isinstance(external_response, dict) else 'N/A'}, items: {external_response.get('items') if isinstance(external_response, dict) else 'N/A'}")
+            if (
+                not _skip_maxwell_mednet_fallback
+                and product_name
+                and product_name.lower() == "maxwell"
+            ):
+                return await _maxwell_mednet_plan_fallback(
+                    category=category,
+                    claim_handler_id=claim_handler_id,
+                    product_id=product_id,
+                    target_group_category=target_group_category,
+                    local_network=local_network,
+                    location=location,
+                    product_name=product_name,
+                    sql_server_db=sql_server_db,
+                    tpa=tpa,
+                    insurer_name=insurer_name,
+                    extracted_text=extracted_text,
+                    original_claim_handler_name=claim_handler_name,
+                )
             return None
         
         # CRITICAL: For MAXGLOBAL product, always force claim_handler to NEURON
@@ -3549,6 +3705,25 @@ async def _get_plan_recommendation_for_category(
                 print(f"DEBUG: Last-resort fallback: using first plan by network/name - {len(filtered_items)} plan(s), first networkName: {(filtered_items[0].get('networkName') if filtered_items else 'N/A')}")
         if not filtered_items:
             print(f"DEBUG: No plans found matching criteria - target_group_category: '{target_group_category}', tier_names: {mapped_tier_names}, claim_handler_id: {claim_handler_id}, product_id: {product_id}")
+            if (
+                not _skip_maxwell_mednet_fallback
+                and product_name
+                and product_name.lower() == "maxwell"
+            ):
+                return await _maxwell_mednet_plan_fallback(
+                    category=category,
+                    claim_handler_id=claim_handler_id,
+                    product_id=product_id,
+                    target_group_category=target_group_category,
+                    local_network=local_network,
+                    location=location,
+                    product_name=product_name,
+                    sql_server_db=sql_server_db,
+                    tpa=tpa,
+                    insurer_name=insurer_name,
+                    extracted_text=extracted_text,
+                    original_claim_handler_name=claim_handler_name,
+                )
             return None
         
         # Sort: prefer plans with exact (tier) in networkName (e.g. "(RN)" for RN), then by name.
@@ -5096,7 +5271,7 @@ async def _process_single_file(
             reason=(
                 f"Individual policy detected (total_members={total_members_value}). "
                 f"Product set to 'Maxwell'. Claim handler '{claim_handler_name}' "
-                f"{'from TOB' if claim_handler_source != 'default' else 'defaulted to MEDNET (not found in TOB)'}. "
+                f"{_maxwell_claim_handler_reason_note(claim_handler_name, claim_handler_source)}. "
                 f"{network_result.reason}"
             ),
             company_name=product_result.company_name,
@@ -6258,7 +6433,7 @@ async def analyze_tob(
                 reason=(
                     f"Individual policy detected (total_members={total_members_value}). "
                     f"Product set to 'Maxwell'. Claim handler '{claim_handler_name}' "
-                    f"{'from TOB' if claim_handler_source != 'default' else 'defaulted to MEDNET (not found in TOB)'}. "
+                    f"{_maxwell_claim_handler_reason_note(claim_handler_name, claim_handler_source)}. "
                     f"{network_result.reason}"
                 ),
                 company_name=product_result.company_name,
