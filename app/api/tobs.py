@@ -2466,6 +2466,120 @@ def _extract_local_network_from_category_rows(text: str, category: str) -> Optio
     return None
 
 
+# Explicit NAS tier labels as printed on ISON / Dubai Insurance TOBs
+_NAS_TIER_WITH_CODE_RE = re.compile(
+    r"(?:CLASSIC\s+)?NAS\s+"
+    r"(?:Super\s+Restricted|Restricted|General|Comprehensive)"
+    r"\s*\((?P<code>GN\+|CN\+|SRN|RN|GN|CN)\)",
+    re.IGNORECASE,
+)
+_COMMON_NETWORK_CODES = ("GN+", "CN+", "SRN", "RN", "GN", "CN", "RN1", "RN2", "RN3", "N1", "N2", "N3", "N4")
+
+
+def _map_network_code_to_db_local_network(
+    code: str,
+    all_local_networks: Optional[List[str]] = None,
+) -> str:
+    """Map a tier code like GN/SRN to a DB local_network name when possible."""
+    code_norm = (code or "").strip().upper()
+    if not code_norm:
+        return code_norm
+    if all_local_networks:
+        paren = f"({code_norm})"
+        for db_local_network in all_local_networks:
+            if not db_local_network:
+                continue
+            db_upper = db_local_network.upper()
+            if paren in db_upper or db_upper.endswith(f" {code_norm}"):
+                return db_local_network
+    return code_norm
+
+
+def _extract_local_network_paired_with_category(
+    text: str,
+    category: str,
+    all_local_networks: Optional[List[str]] = None,
+) -> Optional[str]:
+    """
+    Pair category markers with explicit NAS network labels (e.g. CLASSIC NAS General (GN)).
+
+    PyMuPDF often emits ISON TOB text in this order:
+      CLASSIC NAS General (GN)
+      ...plan title... Cat A
+    so slicing from the Cat heading misses Cat A's network and incorrectly keeps Cat B's
+    network (which also appears before its Cat B heading). Premium pages pair them as:
+      Enhanced - Category Cat A  CLASSIC NAS General (GN)
+    """
+    if not text or not category or not str(category).strip():
+        return None
+    cat = str(category).strip().upper()
+    if len(cat) != 1 or not cat.isalpha():
+        return None
+
+    cat_marker_re = re.compile(
+        rf"(?:Enhanced\s*-\s*)?(?:Category\s+)?(?:CAT(?:EGORY)?|CLASS)\s*{re.escape(cat)}\b",
+        re.IGNORECASE,
+    )
+    cat_markers = list(cat_marker_re.finditer(text))
+    nas_labels = list(_NAS_TIER_WITH_CODE_RE.finditer(text))
+    if not nas_labels:
+        return None
+
+    # Prefer same-line / adjacent pairing (premium census pages)
+    for cat_m in cat_markers:
+        window_start = max(0, cat_m.start() - 20)
+        window_end = min(len(text), cat_m.end() + 120)
+        window = text[window_start:window_end]
+        nas_m = _NAS_TIER_WITH_CODE_RE.search(window)
+        if nas_m:
+            mapped = _map_network_code_to_db_local_network(nas_m.group("code"), all_local_networks)
+            print(
+                f"DEBUG: Paired category '{cat}' with adjacent NAS label "
+                f"'{nas_m.group(0).strip()}' -> '{mapped}'"
+            )
+            return mapped
+
+    if not cat_markers:
+        return None
+
+    # Next: nearest NAS label before each Cat marker (typical benefit-page reading order)
+    best: Optional[Tuple[int, str]] = None  # (distance, mapped)
+    for cat_m in cat_markers:
+        for nas_m in nas_labels:
+            if nas_m.end() > cat_m.start():
+                continue
+            distance = cat_m.start() - nas_m.end()
+            # Keep pairing local to the same page/section (~2.5k chars)
+            if distance > 2500:
+                continue
+            mapped = _map_network_code_to_db_local_network(nas_m.group("code"), all_local_networks)
+            if best is None or distance < best[0]:
+                best = (distance, mapped)
+                print(
+                    f"DEBUG: Paired category '{cat}' with preceding NAS label "
+                    f"'{nas_m.group(0).strip()}' (distance={distance}) -> '{mapped}'"
+                )
+    if best:
+        return best[1]
+
+    # Last: nearest NAS label after the Cat marker within a short window
+    for cat_m in cat_markers:
+        for nas_m in nas_labels:
+            if nas_m.start() < cat_m.end():
+                continue
+            distance = nas_m.start() - cat_m.end()
+            if distance > 800:
+                continue
+            mapped = _map_network_code_to_db_local_network(nas_m.group("code"), all_local_networks)
+            print(
+                f"DEBUG: Paired category '{cat}' with following NAS label "
+                f"'{nas_m.group(0).strip()}' (distance={distance}) -> '{mapped}'"
+            )
+            return mapped
+
+    return None
+
+
 def _normalize_local_network_candidate(value: Optional[str], all_local_networks: Optional[List[str]] = None) -> Optional[str]:
     """Normalize and validate a local-network candidate extracted from OCR/LLM text."""
     if not value:
@@ -4423,8 +4537,15 @@ async def _process_file_for_network_detection(
         original_llm_local_network = None  # Preserve original LLM value
         original_detected_local_network = None  # Preserve any detected value (LLM or regex) for mapping checks
         if category and str(category).strip():
+            paired_network = _extract_local_network_paired_with_category(
+                extracted_text, category, all_local_networks
+            )
+            if paired_network:
+                local_network = paired_network
+                original_detected_local_network = paired_network
+                print(f"DEBUG: Local network from category-paired NAS label: {local_network}")
             table_network = _extract_local_network_from_table_layout(extracted_text, category, all_local_networks)
-            if table_network:
+            if not local_network and table_network:
                 local_network = table_network
                 original_detected_local_network = table_network
                 print(f"DEBUG: Local network from table layout: {local_network}")
@@ -4476,35 +4597,53 @@ async def _process_file_for_network_detection(
         parentheses_matches = re.findall(parentheses_pattern, text_for_local_network, re.IGNORECASE)
         
         # Common network tier codes (prioritize these)
-        common_network_codes = ['GN', 'CN', 'RN', 'SRN', 'GN+', 'RN1', 'RN2', 'RN3', 'N1', 'N2', 'N3', 'N4']
+        common_network_codes = list(_COMMON_NETWORK_CODES)
         
+        # PRIORITY 0.5: Explicit NAS tier labels in the (category) text — never span
+        # into unrelated "Network refers to..." paragraphs looking for any parentheses.
+        if not local_network:
+            nas_label_match = _NAS_TIER_WITH_CODE_RE.search(text_for_local_network)
+            if nas_label_match:
+                match_normalized = nas_label_match.group("code").strip().upper()
+                local_network = _map_network_code_to_db_local_network(match_normalized, all_local_networks)
+                original_regex_detected_value = match_normalized
+                print(
+                    f"DEBUG: Matched local_network '{local_network}' from explicit NAS tier label "
+                    f"'{nas_label_match.group(0).strip()}'"
+                )
+
         # PRIORITY 1: Check for parentheses near "Network" keyword first (highest priority)
-        # This handles "Network\n\nCLASSIC NAS General (GN)" - extract "(GN)"
-        # Allow newlines and whitespace between "Network" and parentheses (within reasonable distance)
-        network_section_pattern = r'Network\s+(?:[^\n]|\n)*?\(([A-Z0-9+\-]+)\)'
-        network_section_match = re.search(network_section_pattern, text_for_local_network, re.IGNORECASE)
-        if network_section_match:
-            match_normalized = network_section_match.group(1).strip().upper()
-            # Check if it's a common network code OR if it's in database
-            if match_normalized in common_network_codes:
-                # Check database for exact match
-                for db_local_network in all_local_networks:
-                    if db_local_network and db_local_network.upper().strip() == match_normalized:
-                        local_network = db_local_network
-                        print(f"DEBUG: Matched local_network '{local_network}' from parentheses near 'Network' keyword (common code)")
-                        break
-                # If not in database but is a common code, use it anyway (normalized)
-                if not local_network:
-                    local_network = match_normalized
-                    original_regex_detected_value = match_normalized  # Preserve for mapping
-                    print(f"DEBUG: Matched local_network '{local_network}' from parentheses near 'Network' keyword (common code, not in DB)")
-            else:
-                # Not a common code, check database
-                for db_local_network in all_local_networks:
-                    if db_local_network and db_local_network.upper().strip() == match_normalized:
-                        local_network = db_local_network
-                        print(f"DEBUG: Matched local_network '{local_network}' from parentheses near 'Network' keyword")
-                        break
+        # Prefer a short window after "Network" / "Network:" so we don't bind an early
+        # "Network" word to a later unrelated (SRN)/(DHA)/(FBC) elsewhere in the section.
+        if not local_network:
+            network_section_pattern = (
+                r'Network\s*:?\s{0,40}(?:[^\n]{0,80})?\(([A-Z0-9+\-]+)\)'
+            )
+            network_section_match = re.search(
+                network_section_pattern, text_for_local_network, re.IGNORECASE
+            )
+            if network_section_match:
+                match_normalized = network_section_match.group(1).strip().upper()
+                # Check if it's a common network code OR if it's in database
+                if match_normalized in common_network_codes:
+                    # Check database for exact match
+                    for db_local_network in all_local_networks:
+                        if db_local_network and db_local_network.upper().strip() == match_normalized:
+                            local_network = db_local_network
+                            print(f"DEBUG: Matched local_network '{local_network}' from parentheses near 'Network' keyword (common code)")
+                            break
+                    # If not in database but is a common code, use it anyway (normalized)
+                    if not local_network:
+                        local_network = match_normalized
+                        original_regex_detected_value = match_normalized  # Preserve for mapping
+                        print(f"DEBUG: Matched local_network '{local_network}' from parentheses near 'Network' keyword (common code, not in DB)")
+                else:
+                    # Not a common code, check database
+                    for db_local_network in all_local_networks:
+                        if db_local_network and db_local_network.upper().strip() == match_normalized:
+                            local_network = db_local_network
+                            print(f"DEBUG: Matched local_network '{local_network}' from parentheses near 'Network' keyword")
+                            break
         
         # PRIORITY 2: If not found near Network, check for common network codes in any parentheses
         if not local_network and parentheses_matches:
@@ -4743,18 +4882,42 @@ async def _process_file_for_network_detection(
                             local_network = local_network_normalized
                             local_network_found = True
                     else:
-                        # Check if it contains claim handler name (only if not a common code and not in database)
-                        local_network_lower = local_network.lower().strip()
-                        contains_claim_handler = any(handler in local_network_lower for handler in claim_handlers_lower)
-                        
-                        if contains_claim_handler:
-                            print(f"DEBUG: Detected local_network '{local_network}' contains claim handler name and is not in database. Excluding and defaulting to 'Gold'.")
-                            local_network = None  # Reset to trigger default to Gold
+                        # If value is like "CLASSIC NAS Super Restricted (SRN)", keep the tier code
+                        # instead of discarding the whole string because it contains "NAS".
+                        code_from_value = None
+                        nas_in_value = _NAS_TIER_WITH_CODE_RE.search(local_network)
+                        if nas_in_value:
+                            code_from_value = nas_in_value.group("code").strip().upper()
                         else:
-                            # Not found in database - return original detected value from PDF, or default to Gold
-                            print(f"DEBUG: Detected local_network '{local_network}' not found in database. Returning original detected value.")
-                            # Keep the original detected value (not mapped)
-                            # If it's None or empty, will default to Gold later
+                            paren_code = re.search(
+                                r"\((GN\+|CN\+|SRN|RN|GN|CN)\)",
+                                local_network,
+                                re.IGNORECASE,
+                            )
+                            if paren_code:
+                                code_from_value = paren_code.group(1).strip().upper()
+                        if code_from_value:
+                            local_network = _map_network_code_to_db_local_network(
+                                code_from_value, all_local_networks
+                            )
+                            local_network_found = True
+                            print(
+                                f"DEBUG: Extracted network code '{code_from_value}' from "
+                                f"claim-handler-containing value -> '{local_network}'"
+                            )
+                        else:
+                            # Check if it contains claim handler name (only if not a common code and not in database)
+                            local_network_lower = local_network.lower().strip()
+                            contains_claim_handler = any(handler in local_network_lower for handler in claim_handlers_lower)
+                            
+                            if contains_claim_handler:
+                                print(f"DEBUG: Detected local_network '{local_network}' contains claim handler name and is not in database. Excluding and defaulting to 'Gold'.")
+                                local_network = None  # Reset to trigger default to Gold
+                            else:
+                                # Not found in database - return original detected value from PDF, or default to Gold
+                                print(f"DEBUG: Detected local_network '{local_network}' not found in database. Returning original detected value.")
+                                # Keep the original detected value (not mapped)
+                                # If it's None or empty, will default to Gold later
         
         # DEFAULT RULE: Return what was found in PDF, if nothing found then default to Gold
         # Preserve original detected value (from LLM or regex)
