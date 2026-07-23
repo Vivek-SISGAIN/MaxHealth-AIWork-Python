@@ -2233,9 +2233,17 @@ def _resolve_payload_category_to_tob_category(
 def _extract_local_network_from_table_layout(text: str, category: str, all_local_networks: List[str]) -> Optional[str]:
     """
     Extract local network from columnar table layout (e.g. Sukoon TOB).
-    Table has "Medical Providers Network" row with "Signature Network" | "Edge Network" per category.
-    Strategy: find the Medical Providers row, then find ALL network names with their positions.
-    Category 1 (A) = leftmost network, Category 2 (B) = rightmost network (or 2nd if 2+).
+
+    Sukoon "Medical Providers / Network" rows often look like (PyMuPDF reading order):
+      Medical Providers
+      Network
+      Category A / B / C / D
+      ...
+      Premium
+      Edge
+      Signature
+      Advance
+    so values are several lines below the header, without a trailing "Network" word.
     """
     if not text or not category or not str(category).strip():
         return None
@@ -2248,48 +2256,118 @@ def _extract_local_network_from_table_layout(text: str, category: str, all_local
     if "medical provider" not in text_lower:
         return None
 
-    # Known tier names (Sukoon/Oman etc.) - order by specificity (longer first)
-    tier_names = ["signature network", "edge network", "standard network", "comprehensive plus", "premium", "basic", "advance", "standard"]
+    # Known Sukoon/Oman-style provider network labels (longer phrases first)
+    tier_names = [
+        "signature network",
+        "edge network",
+        "standard network",
+        "comprehensive plus",
+        "premium network",
+        "advance network",
+        "basic network",
+        "signature",
+        "premium",
+        "advance",
+        "edge",
+        "basic",
+        "standard",
+    ]
     db_nets = [n for n in (all_local_networks or []) if n and len(n) > 2]
-
-    # Find the Medical Providers section - network values can be on same line or next line
     lines = text.split("\n")
+
     for i, line in enumerate(lines):
         if "medical provider" not in line.lower():
             continue
-        # Check this line and the next line for network names (values may be on next row)
-        lines_to_scan = [line]
-        if i + 1 < len(lines):
-            lines_to_scan.append(lines[i + 1])
-        for scan_line in lines_to_scan:
-            matches_with_pos: List[Tuple[int, str]] = []
-            scan_lower = scan_line.lower()
-            for db_net in db_nets:
-                idx = scan_lower.find(db_net.lower())
-                if idx >= 0:
-                    matches_with_pos.append((idx, db_net))
-            # Only consider generic tier names when the line looks like a network row.
-            if "network" in scan_lower:
-                for tier in tier_names:
-                    idx = scan_lower.find(tier)
-                    if idx >= 0:
-                        end = idx + len(tier)
-                        while end < len(scan_line) and (scan_line[end].isalnum() or scan_line[end] in " -"):
-                            end += 1
-                        phrase = scan_line[idx:end].strip()
-                        if phrase and not any(m[1].lower() == phrase.lower() for m in matches_with_pos):
-                            matches_with_pos.append((idx, phrase))
+        # Table header is a short label ("Medical Providers"), not prose mentioning providers
+        header = line.strip()
+        if len(header) > 40 or not re.match(r"(?i)^medical\s+providers?\b", header):
+            continue
 
-            if len(matches_with_pos) >= 2:
-                matches_with_pos.sort(key=lambda x: x[0])
-                sel_idx = min(cat_idx, len(matches_with_pos) - 1)
-                result = matches_with_pos[sel_idx][1]
-                print(f"DEBUG: Table layout - category '{category}' -> '{result}' (from {len(matches_with_pos)} matches)")
-                return result
-            elif len(matches_with_pos) == 1 and cat_idx == 0:
-                result = matches_with_pos[0][1]
-                print(f"DEBUG: Table layout - category '{category}' -> '{result}' (single match)")
-                return result
+        # Scan a wider window: header row + following value rows
+        window_lines = lines[i : min(i + 16, len(lines))]
+        window_text = "\n".join(window_lines)
+        window_lower = window_text.lower()
+
+        # Sukoon network row: Premium / Edge / Signature / Advance (with or without "Network")
+        primary_tiers = ("premium", "edge", "signature", "advance")
+        primary_hits = [t for t in primary_tiers if re.search(rf"\b{t}\b", window_lower)]
+        if len(primary_hits) < 2:
+            # Not the Sukoon Medical Providers network row — try next header
+            continue
+
+        matches_with_pos: List[Tuple[int, str]] = []
+
+        for db_net in db_nets:
+            idx = window_lower.find(db_net.lower())
+            if idx >= 0:
+                matches_with_pos.append((idx, db_net))
+
+        # Collect only known network labels in this window (order = category columns)
+        for tier in tier_names:
+            for m in re.finditer(rf"\b{re.escape(tier)}\b", window_text, re.IGNORECASE):
+                phrase = m.group(0).strip()
+                if phrase.lower() in ("network", "networks"):
+                    continue
+                if any(existing[1].lower() == phrase.lower() for existing in matches_with_pos):
+                    continue
+                if any(
+                    phrase.lower() != existing[1].lower()
+                    and phrase.lower() in existing[1].lower()
+                    for existing in matches_with_pos
+                ):
+                    continue
+                matches_with_pos = [
+                    existing
+                    for existing in matches_with_pos
+                    if not (
+                        existing[1].lower() != phrase.lower()
+                        and existing[1].lower() in phrase.lower()
+                    )
+                ]
+                matches_with_pos.append((m.start(), phrase))
+
+        matches_with_pos.sort(key=lambda x: x[0])
+        ordered: List[str] = []
+        seen = set()
+        for _, phrase in matches_with_pos:
+            key = phrase.lower().strip()
+            key_norm = re.sub(r"\s+network$", "", key).strip()
+            if key_norm in seen:
+                continue
+            if key_norm in ("network", "networks", "tariff", "settlement", "standard", "basic"):
+                # Ignore non-column noise; Sukoon columns are Premium/Edge/Signature/Advance
+                # (standard/basic only kept if no primary tiers were found — already gated above)
+                if key_norm in ("standard", "basic") and len(primary_hits) >= 2:
+                    continue
+                if key_norm in ("network", "networks", "tariff", "settlement"):
+                    continue
+            seen.add(key_norm)
+            ordered.append(phrase)
+
+        # Prefer the ordered primary Sukoon labels when present
+        primary_ordered = []
+        primary_seen = set()
+        for phrase in ordered:
+            key_norm = re.sub(r"\s+network$", "", phrase.lower().strip())
+            if key_norm in primary_tiers and key_norm not in primary_seen:
+                primary_seen.add(key_norm)
+                primary_ordered.append(phrase)
+        if len(primary_ordered) >= 2:
+            ordered = primary_ordered
+
+        if len(ordered) >= 2:
+            sel_idx = min(cat_idx, len(ordered) - 1)
+            result = ordered[sel_idx]
+            print(
+                f"DEBUG: Table layout - category '{category}' -> '{result}' "
+                f"(from {ordered})"
+            )
+            return result
+        if len(ordered) == 1 and cat_idx == 0:
+            result = ordered[0]
+            print(f"DEBUG: Table layout - category '{category}' -> '{result}' (single match)")
+            return result
+
     return None
 
 
@@ -2596,6 +2674,10 @@ def _normalize_local_network_candidate(value: Optional[str], all_local_networks:
         r"current\s+list",
         r"periodically",
         r"providers?\s+list",
+        r"network\s+tariff",
+        r"basis\s+of\s+claims",
+        r"\bcoins\b",
+        r"claims\s+settlement",
     ]
     if any(re.search(pattern, candidate, re.IGNORECASE) for pattern in advisory_patterns):
         return None
@@ -2617,6 +2699,12 @@ def _normalize_local_network_candidate(value: Optional[str], all_local_networks:
         r"General Network",
         r"Restricted Network",
         r"Super Restricted Network",
+        r"\bSignature(?:\s+Network)?\b",
+        r"\bPremium(?:\s+Network)?\b",
+        r"\bAdvance(?:\s+Network)?\b",
+        r"\bEdge(?:\s+Network)?\b",
+        r"\bStandard(?:\s+Network)?\b",
+        r"\bBasic(?:\s+Network)?\b",
         r"\bCN\+?\b",
         r"\bGN\+?\b",
         r"\bRN\b",
@@ -2624,6 +2712,12 @@ def _normalize_local_network_candidate(value: Optional[str], all_local_networks:
         r"\bN[1-4]\b",
     ]
     if any(re.search(pattern, candidate, re.IGNORECASE) for pattern in tier_patterns):
+        # Reject long concatenated table rows that merely contain a tier word
+        if len(candidate) > 40 and not re.fullmatch(
+            r"(?i)(?:sukoon\s+)?(?:signature|premium|advance|edge|standard|basic)(?:\s+network)?",
+            candidate.strip(),
+        ):
+            return None
         return candidate
 
     if len(candidate) > 40:
@@ -4358,8 +4452,20 @@ async def _process_file_for_network_detection(
                 print(f"DEBUG: Could not extract images from PDF for insurer detection: {e}")
 
         # Fallback OCR: scan header/footer regions for branding text (useful when logos are not extracted as images)
+        # Skip when a real insurer was already matched from logo — saves ~4 Textract calls per category
+        # and avoids worker timeouts when multiple categories of the same TOB run in parallel.
         header_footer_text = ""
-        if textract_parser.client:
+        already_have_logo_insurer = bool(
+            insurer_from_logo
+            and insurer_from_logo != "OTHER / NOT AVAILABLE"
+            and matched_insurer_id not in (None, 5)
+        )
+        if already_have_logo_insurer:
+            print(
+                f"DEBUG: Skipping header/footer OCR — insurer already matched from logo "
+                f"('{insurer_from_logo}', ID: {matched_insurer_id})"
+            )
+        elif textract_parser.client:
             try:
                 import fitz
 
@@ -6156,9 +6262,19 @@ async def analyze_tob(
             print(f"Warning: Could not pre-fetch local networks: {e}")
             _process_file_for_network_detection._cached_local_networks = []
         
-        # Step 2: Process all files in parallel (with shared cache)
+        # Step 2: Process files with bounded concurrency.
+        # Each category of the same TOB redoes logo Textract; unbounded gather OOMs / times out workers.
+        _process_semaphore = asyncio.Semaphore(2)
+
+        async def _process_with_limit(file_data, file_bytes):
+            async with _process_semaphore:
+                return await _process_single_file(
+                    file_data, file_bytes, total_members_value, db, sql_server_db,
+                    default_insurer_cache, insurers_cache,
+                )
+
         processing_tasks = [
-            _process_single_file(file_data, file_bytes, total_members_value, db, sql_server_db, default_insurer_cache, insurers_cache)
+            _process_with_limit(file_data, file_bytes)
             for file_data, file_bytes in validated_files
         ]
         results = await asyncio.gather(*processing_tasks, return_exceptions=True)
