@@ -1065,6 +1065,16 @@ def _extract_text_from_first_two_pages(file_path: str, max_pages_for_image_pdf: 
         )
 
 
+def _safe_sql_server_rollback(sql_server_db: Optional[Session]) -> None:
+    """Rollback a poisoned SQL Server session so later queries can proceed."""
+    if sql_server_db is None:
+        return
+    try:
+        sql_server_db.rollback()
+    except Exception as rollback_err:
+        print(f"DEBUG: SQL Server rollback failed: {rollback_err}")
+
+
 def _load_insurers_cache(sql_server_db: Session) -> Dict[str, tuple]:
     """
     Load all insurers into memory once for fast caching during request.
@@ -1091,6 +1101,7 @@ def _load_insurers_cache(sql_server_db: Session) -> Dict[str, tuple]:
         print(f"DEBUG: Loaded {len(insurers)} insurers into cache")
         return insurers
     except Exception as e:
+        _safe_sql_server_rollback(sql_server_db)
         print(f"WARNING: Failed to load insurers cache: {e}. Proceeding without cache.")
         return {}
 
@@ -1324,7 +1335,7 @@ def _match_insurer_name(sql_server_db: Session, extracted_insurer_name: Optional
             return {"insurer": insurer_name, "insurer_id": insurer_id}
         
         # Try partial matches in cache (extracted contains insurer name or vice versa)
-        common_words = {"AND", "OR", "THE", "CO", "COMPANY", "INSURANCE", "REINSURANCE", "NATIONAL", "INTERNATIONAL", "GROUP", "HOLDING", "LLC", "LTD", "LIMITED"}
+        common_words = {"AND", "OR", "THE", "CO", "COMPANY", "INSURANCE", "REINSURANCE", "NATIONAL", "INTERNATIONAL", "GROUP", "HOLDING", "LLC", "LTD", "LIMITED", "TM", "PJSC", "PSC"}
         extracted_words = set(re.findall(r'\b\w+\b', normalized_extracted)) - common_words
         
         best_match = None
@@ -1344,16 +1355,24 @@ def _match_insurer_name(sql_server_db: Session, extracted_insurer_name: Optional
                 print(f"DEBUG: Substring match in cache for '{extracted_insurer_name}': {insurer_name}")
                 return {"insurer": insurer_name, "insurer_id": insurer_id}
             
-            # Keyword match
+            # Significant token from extracted text appears in insurer name
+            # e.g. "S SUKOON TM INSURANCE" -> SUKOON matches insurer "SUKOON"
             insurer_words = set(re.findall(r'\b\w+\b', insurer_name_upper)) - common_words
+            for token in extracted_words:
+                if len(token) >= 5 and (token in insurer_name_upper or token in insurer_words):
+                    print(f"DEBUG: Token cache match for '{extracted_insurer_name}': {insurer_name} (token: {token})")
+                    return {"insurer": insurer_name, "insurer_id": insurer_id}
+
+            # Keyword match
             common_keyw = extracted_words & insurer_words
             if common_keyw:
-                score = len(common_keyw)
+                # Prefer distinctive long tokens (SUKOON, ORIENT, etc.)
+                score = sum(2 if len(w) >= 5 else 1 for w in common_keyw)
                 if score > best_score:
                     best_score = score
                     best_match = (insurer_id, insurer_name)
         
-        if best_match and best_score >= 2:
+        if best_match and best_score >= 1:
             insurer_id, insurer_name = best_match
             print(f"DEBUG: Keyword match in cache for '{extracted_insurer_name}': {insurer_name} (score: {best_score})")
             return {"insurer": insurer_name, "insurer_id": insurer_id}
@@ -1377,11 +1396,16 @@ def _match_insurer_name(sql_server_db: Session, extracted_insurer_name: Optional
         ORDER BY match_priority
     """)
     
-    result_optimized = sql_server_db.execute(
-        query_optimized,
-        {"name": normalized_extracted, "name_partial": f"%{normalized_extracted}%"}
-    )
-    match_optimized = result_optimized.fetchone()
+    try:
+        result_optimized = sql_server_db.execute(
+            query_optimized,
+            {"name": normalized_extracted, "name_partial": f"%{normalized_extracted}%"}
+        )
+        match_optimized = result_optimized.fetchone()
+    except Exception as sql_err:
+        _safe_sql_server_rollback(sql_server_db)
+        print(f"DEBUG: Batch insurer match query failed for '{extracted_insurer_name}': {sql_err}")
+        match_optimized = None
     
     if match_optimized:
         print(f"DEBUG: Batch query match found for '{extracted_insurer_name}': {match_optimized[1]}")
@@ -1400,8 +1424,13 @@ def _match_insurer_name(sql_server_db: Session, extracted_insurer_name: Optional
         FROM dbo.Insurers
         WHERE ID = 5 AND IsArchived = 0
     """)
-    result_not_available = sql_server_db.execute(query_not_available)
-    not_available_insurer = result_not_available.fetchone()
+    try:
+        result_not_available = sql_server_db.execute(query_not_available)
+        not_available_insurer = result_not_available.fetchone()
+    except Exception as sql_err:
+        _safe_sql_server_rollback(sql_server_db)
+        print(f"DEBUG: NOT AVAILABLE insurer lookup failed: {sql_err}")
+        not_available_insurer = None
     
     if not_available_insurer:
         return {"insurer": not_available_insurer[1], "insurer_id": not_available_insurer[0]}
@@ -2705,6 +2734,13 @@ def _normalize_local_network_candidate(value: Optional[str], all_local_networks:
         r"\bEdge(?:\s+Network)?\b",
         r"\bStandard(?:\s+Network)?\b",
         r"\bBasic(?:\s+Network)?\b",
+        r"\bPearl\b",
+        r"\bRuby\b",
+        r"\bDiamond\b",
+        r"\bExecutive\b",
+        r"\bLimited\b",
+        r"Silver Premium",
+        r"Silver Classic",
         r"\bCN\+?\b",
         r"\bGN\+?\b",
         r"\bRN\b",
@@ -2875,6 +2911,9 @@ def _extract_category_section_from_tob_text(text: str, category: str) -> str:
     # Do not use PLAN 1/2/3 as end boundaries so the category section includes "plan N" for Cigna override.
     text_lower = text.lower()
     is_cigna_smartcare = "smartcare" in text_lower and "cigna" in text_lower
+    # MetLife Care+ plan titles include "Option 1/2" (e.g. "Balanced/Option 1 - Classic")
+    # — those are plan names, not category section boundaries.
+    is_metlife_care_plus = "metlife" in text_lower or "care+" in text_lower or "care +" in text_lower
     other_letters = [c for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ" if c != cat]
     end_patterns = []
     for c in other_letters:
@@ -2884,10 +2923,13 @@ def _extract_category_section_from_tob_text(text: str, category: str) -> str:
     for num in range(1, 27):
         if num != cat_num:
             end_patterns.append(rf"\bCATEGORY\s+{num}\b")
-            if not (is_cigna_smartcare and num in (1, 2, 3)):
+            # Skip PLAN/OPTION/PACKAGE end boundaries for Cigna SmartCare and MetLife Care+
+            # so in-category plan names ("plan 1", "Option 1 - Classic") don't truncate the section
+            # before the Network row.
+            if not ((is_cigna_smartcare and num in (1, 2, 3)) or is_metlife_care_plus):
                 end_patterns.append(rf"\bPLAN\s+{num}\b")
-            end_patterns.append(rf"\bOPTION\s+{num}\b")
-            end_patterns.append(rf"\bPACKAGE\s+{num}\b")
+                end_patterns.append(rf"\bOPTION\s+{num}\b")
+                end_patterns.append(rf"\bPACKAGE\s+{num}\b")
     end_idx = len(text)
     for pattern in end_patterns:
         m = re.search(pattern, text_upper[start_idx + 10:], re.IGNORECASE)  # skip past current heading
@@ -2896,7 +2938,15 @@ def _extract_category_section_from_tob_text(text: str, category: str) -> str:
             if candidate < end_idx:
                 end_idx = candidate
     section = text[start_idx:end_idx]
-    if len(section) < 50:
+    # Too-short slices usually mean a false end boundary (e.g. "Option 1") cut off the Network row.
+    # Fall back to full text so Network: Pearl / Silver Premium remain visible.
+    if len(section) < 200 or (
+        len(section) < 800 and not re.search(r"\bnetwork\b", section, re.IGNORECASE)
+    ):
+        print(
+            f"DEBUG: Category '{category}' section too short/incomplete "
+            f"({len(section)} chars); falling back to full TOB text for network extraction"
+        )
         return text
     print(f"DEBUG: Using category '{category}' section for network extraction ({len(section)} chars)")
     return section
@@ -4256,9 +4306,15 @@ async def _process_file_for_network_detection(
                                         insurer_match_logo = _match_insurer_name(sql_server_db, logo_text_for_matching, insurers_cache)
                                     except Exception as match_error:
                                         print(f"DEBUG: Error matching insurer from logo text: {match_error}. Trying with shorter text...")
+                                        _safe_sql_server_rollback(sql_server_db)
                                         # Try with just first 50 chars
                                         logo_text_for_matching = logo_text_limited[:50]
-                                        insurer_match_logo = _match_insurer_name(sql_server_db, logo_text_for_matching, insurers_cache)
+                                        try:
+                                            insurer_match_logo = _match_insurer_name(sql_server_db, logo_text_for_matching, insurers_cache)
+                                        except Exception as retry_err:
+                                            _safe_sql_server_rollback(sql_server_db)
+                                            print(f"DEBUG: Retry insurer match also failed: {retry_err}")
+                                            insurer_match_logo = {"insurer": None, "insurer_id": None}
 
                                     if insurer_match_logo.get('insurer') and insurer_match_logo.get('insurer') != "NOT AVAILABLE":
                                         insurer_from_logo = insurer_match_logo.get('insurer')
@@ -4307,9 +4363,24 @@ async def _process_file_for_network_detection(
                                             """)
 
                                         print(f"DEBUG: Filtering insurers by keywords: {logo_keywords}")
-                                    
-                                        all_insurers_result = sql_server_db.execute(insurers_query)
-                                        all_insurers = all_insurers_result.fetchall()
+
+                                        all_insurers = []
+                                        if insurers_cache:
+                                            # Prefer in-memory cache — avoids concurrent SQL on a shared/poisoned session
+                                            for insurer_name_upper, (insurer_id, insurer_name) in insurers_cache.items():
+                                                if insurer_id == 5:
+                                                    continue
+                                                if logo_keywords and not any(kw.upper() in insurer_name_upper for kw in logo_keywords):
+                                                    continue
+                                                all_insurers.append((insurer_id, insurer_name))
+                                        else:
+                                            try:
+                                                all_insurers_result = sql_server_db.execute(insurers_query)
+                                                all_insurers = all_insurers_result.fetchall()
+                                            except Exception as fuzzy_sql_err:
+                                                _safe_sql_server_rollback(sql_server_db)
+                                                print(f"DEBUG: Fuzzy insurer SQL failed: {fuzzy_sql_err}")
+                                                all_insurers = []
                                         print(f"DEBUG: Checking {len(all_insurers)} insurers for fuzzy matching")
                                         
                                         for insurer_row in all_insurers:
@@ -4800,9 +4871,11 @@ async def _process_file_for_network_detection(
             if not skip_db_matching:
                 # First, check for common network tier names in "Network:" patterns (Royal, Comprehensive, etc.)
                 # Pattern: "Network:" or "Network Within UAE:" followed by tier name
+                # Also handles MetLife Care+ Plan Summary rows: "Network\nPearl"
                 network_tier_patterns = [
-                    r'Network\s+(?:Within\s+UAE)?:?\s*([A-Z][a-zA-Z]+)',  # "Network: Royal" or "Network Within UAE: Royal"
+                    r'Network\s+(?:Within\s+UAE)?:?\s*([A-Z][a-zA-Z]+(?:\s+[A-Z][a-zA-Z]+)?)',  # "Network: Royal" / "Network: Silver Premium"
                     r'Network\s+\([^)]+\)\s*Network\s+Within\s+UAE:?\s*([A-Z][a-zA-Z]+)',  # "Network (...) Network Within UAE: Royal"
+                    r'(?m)^Network\s*$[\r\n]+\s*([A-Z][a-zA-Z]+(?:\s+[A-Z][a-zA-Z]+)?)',  # label on one line, value on next
                 ]
                 
                 for pattern_str in network_tier_patterns:
@@ -4810,15 +4883,29 @@ async def _process_file_for_network_detection(
                     for match in matches:
                         tier_name = match.group(1).strip()
                         tier_lower = tier_name.lower()
-                        # Check if it's a known tier name (Royal, Gold, Silver, etc.)
-                        known_tiers = ['royal', 'gold', 'silver', 'platinum', 'diamond', 'emerald', 'green', 'ruby', 'pearl', 'amber', 'bronze', 'blue', 'jade', 'comprehensive', 'general', 'classic', 'premium', 'standard', 'basic', 'exclusive']
-                        if tier_lower in known_tiers:
-                            # Look for this tier in database
-                            for db_local_network in all_local_networks:
+                        # Skip non-tier labels that sit next to the word Network
+                        if tier_lower in ("refers", "applicable", "list", "hospitals", "providers", "tariff", "within", "outside"):
+                            continue
+                        # Check if it's a known tier name (Royal, Gold, Silver, Pearl, etc.)
+                        known_tiers = [
+                            'royal', 'gold', 'silver', 'silver premium', 'silver classic',
+                            'platinum', 'diamond', 'emerald', 'green', 'ruby', 'pearl',
+                            'amber', 'bronze', 'blue', 'jade', 'comprehensive', 'general',
+                            'classic', 'premium', 'standard', 'basic', 'exclusive',
+                            'executive', 'limited', 'restricted',
+                        ]
+                        if tier_lower in known_tiers or any(t in tier_lower for t in ('silver', 'premium', 'classic')):
+                            # Prefer exact/partial DB match when available
+                            for db_local_network in all_local_networks or []:
                                 if db_local_network and tier_lower in db_local_network.lower():
                                     local_network = db_local_network
                                     print(f"DEBUG: Matched local_network '{local_network}' from 'Network: {tier_name}' pattern in PDF text")
                                     break
+                            # Keep the TOB label itself (e.g. Pearl) for provider mapping even if DB list is empty
+                            if not local_network:
+                                local_network = tier_name
+                                original_regex_detected_value = tier_name
+                                print(f"DEBUG: Using TOB Network label '{local_network}' (not in DB list; will map via provider)")
                             if local_network:
                                 break
                     if local_network:
@@ -5438,7 +5525,15 @@ async def _process_single_file(
         upload_file1 = _create_upload_file_from_bytes(file_bytes, filename)
         upload_file2 = _create_upload_file_from_bytes(file_bytes, filename)
         
-        network_task = _process_file_for_network_detection(upload_file1, product_name, allowed_networks, sql_server_db, extracted_text=extracted_text_for_reuse, category=category)
+        network_task = _process_file_for_network_detection(
+            upload_file1,
+            product_name,
+            allowed_networks,
+            sql_server_db,
+            extracted_text=extracted_text_for_reuse,
+            category=category,
+            insurers_cache=insurers_cache,
+        )
         product_task = _process_file_for_network_recommendation(upload_file2, db, extracted_text=extracted_text_for_reuse)
         
         # Wait for both to complete in parallel
@@ -5579,7 +5674,15 @@ async def _process_single_file(
             except ValueError:
                 pass
         
-        network_task = _process_file_for_network_detection(upload_file1, product_name, allowed_networks, sql_server_db, extracted_text=extracted_text_for_reuse, category=category)
+        network_task = _process_file_for_network_detection(
+            upload_file1,
+            product_name,
+            allowed_networks,
+            sql_server_db,
+            extracted_text=extracted_text_for_reuse,
+            category=category,
+            insurers_cache=insurers_cache,
+        )
         policy_task = _suggest_policy_holder_type_from_tob(
             upload_file=upload_file2,
             num_members=num_members,
@@ -6264,14 +6367,25 @@ async def analyze_tob(
         
         # Step 2: Process files with bounded concurrency.
         # Each category of the same TOB redoes logo Textract; unbounded gather OOMs / times out workers.
+        # IMPORTANT: give each concurrent task its own SQL Server session — sharing one Session
+        # across asyncio tasks causes "Can't reconnect until invalid transaction is rolled back".
+        from app.database import SQLServerSessionLocal
+
         _process_semaphore = asyncio.Semaphore(2)
 
         async def _process_with_limit(file_data, file_bytes):
             async with _process_semaphore:
-                return await _process_single_file(
-                    file_data, file_bytes, total_members_value, db, sql_server_db,
-                    default_insurer_cache, insurers_cache,
-                )
+                task_sql_db = SQLServerSessionLocal()
+                try:
+                    return await _process_single_file(
+                        file_data, file_bytes, total_members_value, db, task_sql_db,
+                        default_insurer_cache, insurers_cache,
+                    )
+                except Exception:
+                    _safe_sql_server_rollback(task_sql_db)
+                    raise
+                finally:
+                    task_sql_db.close()
 
         processing_tasks = [
             _process_with_limit(file_data, file_bytes)
@@ -6768,7 +6882,7 @@ async def analyze_tob(
             await upload_file.seek(0)
             
             # Process file for network detection (claim handler + local network) - use category section so we get network from requested category page
-            network_result = await _process_file_for_network_detection(upload_file, product_name, allowed_networks, sql_server_db, extracted_text=extracted_text_for_reuse, category=category)
+            network_result = await _process_file_for_network_detection(upload_file, product_name, allowed_networks, sql_server_db, extracted_text=extracted_text_for_reuse, category=category, insurers_cache=insurers_cache)
             
             # CRITICAL: If product is MAXGLOBAL, force claim handler to NEURON
             # because only maxglobal_neuron plans are available in the database

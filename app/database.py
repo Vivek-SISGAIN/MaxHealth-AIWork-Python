@@ -100,6 +100,9 @@ def get_sql_server_db():
     db = SQLServerSessionLocal()
     try:
         yield db
+    except Exception:
+        db.rollback()
+        raise
     finally:
         db.close()
 

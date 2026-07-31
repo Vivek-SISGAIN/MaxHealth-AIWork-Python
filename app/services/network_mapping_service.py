@@ -353,12 +353,19 @@ class NetworkMappingService:
             "basic": ("MEDNET", "Green"),
         },
         
-        # Metlife mappings (Tier-1: Executive/Standard, Tier-2: Limited, Tier-3: Restricted)
+        # Metlife / Care+ by MetLife mappings
+        # TOB Plan Summary "Network" values (e.g. Pearl, Ruby) map onto MedNet tiers.
         "metlife": {
             "executive": ("MEDNET", "Gold"),  # Tier-1 -> Gold
             "standard": ("MEDNET", "Gold"),  # Tier-1 -> Gold
             "limited": ("MEDNET", "Silver Premium"),  # Tier-2 -> Silver Premium
             "restricted": ("MEDNET", "Silver Classic"),  # Tier-3 -> Silver Classic
+            "pearl": ("MEDNET", "Emerald"),  # Care+ Network: Pearl
+            "ruby": ("MEDNET", "Silver Premium"),  # Care+ Network: Ruby
+            "diamond": ("MEDNET", "Gold"),  # Care+ Network: Diamond
+            "silver premium": ("MEDNET", "Silver Premium"),
+            "silver classic": ("MEDNET", "Silver Classic"),
+            "gold": ("MEDNET", "Gold"),
         },
         
         # SAICO mappings (Tier-1: Gold, Tier-2: Amber+/Amber, Tier-3: Bronze, Tier-4: Emerald, Tier-5: Jade)
