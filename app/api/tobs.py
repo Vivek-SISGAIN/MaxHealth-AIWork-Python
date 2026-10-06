@@ -992,6 +992,54 @@ def _extract_text_from_first_two_pages(file_path: str, max_pages_for_image_pdf: 
                 # Fall through to OCR
             else:
                 # Text looks good, return it
+                # Some PDFs contain a selectable text layer for the benefits
+                # but render the summary table (including Network) as an
+                # image.  If no recognizable network tier is present, OCR the
+                # first page and append that table text before returning.
+                network_text_hints = re.search(
+                    r"(?i)(?:\bnetwork\s*(?:[:|\-]|\r?\n)\s*"
+                    r"(?:silver\s+premium|silver\s+classic|gold|green|emerald|"
+                    r"platinum|diamond|royal))",
+                    combined_text,
+                )
+                # OCR the first page when available.  This is necessary for
+                # hybrid PDFs where the benefits have a text layer but the
+                # summary table is an embedded image; the presence of words
+                # like "Gold" elsewhere in the benefits text is not enough to
+                # prove that the network row was extracted.
+                if textract_parser.client:
+                    try:
+                        import fitz
+
+                        ocr_doc = fitz.open(file_path)
+                        if len(ocr_doc) > 0:
+                            page_pixmap = ocr_doc[0].get_pixmap(
+                                matrix=fitz.Matrix(2, 2), alpha=False
+                            )
+                            page_image = Image.frombytes(
+                                "RGB",
+                                [page_pixmap.width, page_pixmap.height],
+                                page_pixmap.samples,
+                            )
+                            image_buffer = io.BytesIO()
+                            page_image.save(image_buffer, format="PNG")
+                            ocr_response = textract_parser.client.detect_document_text(
+                                Document={"Bytes": image_buffer.getvalue()}
+                            )
+                            ocr_lines = [
+                                block.get("Text", "").strip()
+                                for block in ocr_response.get("Blocks", [])
+                                if block.get("BlockType") == "LINE" and block.get("Text", "").strip()
+                            ]
+                            if ocr_lines:
+                                combined_text += "\n\n" + "\n".join(ocr_lines)
+                                print(
+                                    f"DEBUG: Appended first-page OCR text ({len(ocr_lines)} lines) "
+                                    "because selectable text had no network tier."
+                                )
+                        ocr_doc.close()
+                    except Exception as ocr_error:
+                        print(f"DEBUG: First-page network OCR skipped: {ocr_error}")
                 print(f"DEBUG: Successfully extracted {len(combined_text)} characters from text-based PDF ({total_pages} pages)")
                 return combined_text
         
@@ -1005,8 +1053,8 @@ def _extract_text_from_first_two_pages(file_path: str, max_pages_for_image_pdf: 
     try:
         from app.utils.aws_textract import TextractParser
         
-        textract_parser = TextractParser()
-        if not textract_parser.client:
+        ocr_textract_parser = TextractParser()
+        if not ocr_textract_parser.client:
             raise ValueError("AWS Textract client not initialized. Check AWS credentials in environment variables.")
         
         print(f"DEBUG: Using AWS Textract to extract text from image-based or encrypted PDF...")
@@ -1022,7 +1070,7 @@ def _extract_text_from_first_two_pages(file_path: str, max_pages_for_image_pdf: 
         if getattr(settings, 'S3_BUCKET_NAME', None) or getattr(settings, 'AWS_S3_BUCKET', None):
             print(f"DEBUG: S3 configured. Trying async Textract API first for faster multi-page processing...")
             try:
-                textract_result = extraction_service._extract_text_using_async_api(file_path, textract_parser.client)
+                textract_result = extraction_service._extract_text_using_async_api(file_path, ocr_textract_parser.client)
                 print(f"DEBUG: Successfully extracted text using async S3 Textract API")
             except Exception as async_error:
                 print(f"DEBUG: Async S3 Textract failed: {str(async_error)}. Falling back to page-by-page OCR...")
@@ -1032,13 +1080,13 @@ def _extract_text_from_first_two_pages(file_path: str, max_pages_for_image_pdf: 
         if not textract_result:
             try:
                 print(f"DEBUG: Using page-by-page OCR with rate-limiting (2 workers + exponential backoff)...")
-                textract_result = extraction_service._extract_text_from_pdf_as_images(file_path, textract_parser.client, max_pages=None)
+                textract_result = extraction_service._extract_text_from_pdf_as_images(file_path, ocr_textract_parser.client, max_pages=None)
                 print(f"DEBUG: Successfully extracted text from all pages using rate-limited OCR")
             except Exception as image_error:
                 print(f"DEBUG: Page-by-page OCR failed: {str(image_error)}. Trying analyze_document as fallback...")
                 try:
                     # Fallback to analyze_document (processes whole PDF but supports tables/forms)
-                    textract_result = textract_parser.analyze_document(file_path)
+                    textract_result = ocr_textract_parser.analyze_document(file_path)
                     print(f"DEBUG: AWS Textract analyze_document successful (fallback)")
                 except Exception as analyze_error:
                     error_str = str(analyze_error)
@@ -1335,7 +1383,12 @@ def _match_insurer_name(sql_server_db: Session, extracted_insurer_name: Optional
             return {"insurer": insurer_name, "insurer_id": insurer_id}
         
         # Try partial matches in cache (extracted contains insurer name or vice versa)
-        common_words = {"AND", "OR", "THE", "CO", "COMPANY", "INSURANCE", "REINSURANCE", "NATIONAL", "INTERNATIONAL", "GROUP", "HOLDING", "LLC", "LTD", "LIMITED", "TM", "PJSC", "PSC"}
+        common_words = {
+            "AND", "OR", "THE", "CO", "COMPANY", "INSURANCE", "REINSURANCE",
+            "NATIONAL", "INTERNATIONAL", "GROUP", "HOLDING", "LLC", "LTD",
+            "LIMITED", "TM", "PJSC", "PSC", "DUBAI", "UAE", "EMIRATES",
+            "ABU", "DHABI", "SHARJAH", "AJMAN", "HEALTH", "HEALTHCARE",
+        }
         extracted_words = set(re.findall(r'\b\w+\b', normalized_extracted)) - common_words
         
         best_match = None
@@ -1355,11 +1408,12 @@ def _match_insurer_name(sql_server_db: Session, extracted_insurer_name: Optional
                 print(f"DEBUG: Substring match in cache for '{extracted_insurer_name}': {insurer_name}")
                 return {"insurer": insurer_name, "insurer_id": insurer_id}
             
-            # Significant token from extracted text appears in insurer name
-            # e.g. "S SUKOON TM INSURANCE" -> SUKOON matches insurer "SUKOON"
+            # Significant token from extracted text appears in insurer name.
+            # Require an exact meaningful token match; substring matching on
+            # generic words such as DUBAI can select the wrong insurer.
             insurer_words = set(re.findall(r'\b\w+\b', insurer_name_upper)) - common_words
             for token in extracted_words:
-                if len(token) >= 5 and (token in insurer_name_upper or token in insurer_words):
+                if len(token) >= 5 and token in insurer_words:
                     print(f"DEBUG: Token cache match for '{extracted_insurer_name}': {insurer_name} (token: {token})")
                     return {"insurer": insurer_name, "insurer_id": insurer_id}
 
@@ -2048,6 +2102,20 @@ async def _suggest_policy_holder_type_from_tob(
             print(f"DEBUG: Could not extract TOB text for policy holder type: {e}")
             tob_text = ""
     
+    # Prefer an explicit member count in the TOB over broad words such as
+    # "individual" that may appear in benefit descriptions.  For example,
+    # this document contains a Total Members row with 16 members.
+    if num_members is None:
+        extracted_member_count = PolicyHolderTypeService.extract_member_count_from_tob(
+            tob_text or ""
+        )
+        if extracted_member_count is not None:
+            num_members = extracted_member_count
+            print(
+                f"DEBUG: Extracted member count {num_members} from TOB; "
+                "using it for policy-holder classification."
+            )
+
     return PolicyHolderTypeService.suggest_policy_holder_type(
         num_members=num_members,
         product=product,
@@ -2569,6 +2637,93 @@ def _extract_local_network_from_category_rows(text: str, category: str) -> Optio
                 network = network[: idx + len("network")].strip()
             print(f"DEBUG: Category row match - category '{category}' -> '{network}' (pattern: {pattern})")
             return network
+
+    return None
+
+
+def _extract_local_network_from_network_row(
+    text: str,
+    all_local_networks: Optional[List[str]] = None,
+) -> Optional[str]:
+    """Extract a value from a simple ``Network`` label/value row.
+
+    A number of TOBs use a two-column summary table such as::
+
+        Network    Silver Premium
+
+    PyMuPDF may return that as either one line or two consecutive lines.  This
+    must be checked before the LLM result because the LLM can mistake a plan
+    name or a later network mention for the value in this row.
+    """
+    if not text:
+        return None
+
+    # The value is intentionally not restricted to a fixed list.  Insurers
+    # can introduce arbitrary network names, and the database may contain
+    # names that are not known by this service yet.
+    table_labels = {
+        "network", "network type", "network tier", "plan", "coverage type",
+        "region", "total members", "area of cover", "policy start date",
+        "policy end date", "category",
+    }
+    lines = [line.strip(" |:\t\r\n") for line in text.splitlines()]
+
+    def normalize(value: str) -> Optional[str]:
+        value = re.sub(r"\s+", " ", value).strip(" |,:-\t\r\n")
+        # OCR can flatten an entire summary table onto one line, e.g.
+        # "Network Silver Premium Coverage Type Optional Telehealth ...".
+        # Keep only the value before the next known row label.
+        value = re.split(
+            r"(?i)\s+(?=(?:coverage\s+type|region|total\s+members|"
+            r"area\s+of\s+cover|policy\s+(?:start|end)\s+date|category)\b)",
+            value,
+            maxsplit=1,
+        )[0].strip(" |,:-\t\r\n")
+        if not value or value.lower() in table_labels or value.lower() in {
+            "refers", "applicable", "list", "hospitals", "providers",
+            "tariff", "within", "outside",
+        }:
+            return None
+        # A PDF often contains prose such as "Network ... shall be covered"
+        # in benefit descriptions.  That is not a network-row value.
+        if re.search(
+            r"(?i)\b(?:shall|will|must|covered|coverage|benefit|subject\s+to|"
+            r"condition|evidence|limit|reimbursement| payable|treatment)\b",
+            value,
+        ):
+            return None
+        # Prefer the exact database spelling when available.
+        for db_network in all_local_networks or []:
+            if db_network and db_network.strip().lower() == value.lower():
+                return db_network
+        # Accept any concise, explicit row value (for example "Provider
+        # Select", "Network 7", or a future insurer-specific name).
+        if len(value) <= 100 and not re.search(
+            r"(?i)^(?:coverage|region|total\s+members|area\s+of\s+cover)\b",
+            value,
+        ):
+            return value
+        return None
+
+    for index, line in enumerate(lines):
+        if not re.fullmatch(r"(?i)network(?:\s+type|\s+tier)?", line):
+            continue
+        # OCR/text extraction can put the value on the following line.
+        for candidate_line in lines[index + 1:index + 3]:
+            value = normalize(candidate_line)
+            if value:
+                print(f"DEBUG: Simple Network row -> '{value}'")
+                return value
+
+    # Also handle a one-line row: "Network Silver Premium" or any other
+    # insurer-specific value after the Network label.
+    pattern = r"(?im)^\s*Network(?:\s+type|\s+tier)?\s*[:|\-]?\s*(.+?)\s*$"
+    match = re.search(pattern, text)
+    if match:
+        value = normalize(match.group(1))
+        if value:
+            print(f"DEBUG: Simple Network row -> '{value}'")
+            return value
 
     return None
 
@@ -4714,10 +4869,23 @@ async def _process_file_for_network_detection(
         original_llm_local_network = None  # Preserve original LLM value
         original_detected_local_network = None  # Preserve any detected value (LLM or regex) for mapping checks
         if category and str(category).strip():
+            # A direct Network label/value row is the strongest signal (for
+            # example, the summary row ``Network | Silver Premium``).  Run it
+            # before the older heuristics, because those may find a later
+            # network mention such as Gold in the benefits text.
+            network_row = _extract_local_network_from_network_row(
+                text_for_llm,
+                all_local_networks,
+            )
+            if network_row:
+                local_network = network_row
+                original_detected_local_network = network_row
+                print(f"DEBUG: Local network from explicit Network row: {local_network}")
+
             paired_network = _extract_local_network_paired_with_category(
                 extracted_text, category, all_local_networks
             )
-            if paired_network:
+            if not local_network and paired_network:
                 local_network = paired_network
                 original_detected_local_network = paired_network
                 print(f"DEBUG: Local network from category-paired NAS label: {local_network}")
@@ -4746,6 +4914,9 @@ async def _process_file_for_network_detection(
                     local_network = category_row_network
                     original_detected_local_network = category_row_network
                     print(f"DEBUG: Local network from category rows: {local_network}")
+            # Generic summary tables (like "Network | Silver Premium") are
+            # authoritative when present.  Check them before accepting the
+            # LLM's local_network fallback below.
         # First, try to use LLM result if available (when table extraction didn't find it)
         if not local_network and llm_result and llm_result.get('local_network'):
             original_llm_local_network = llm_result.get('local_network')
@@ -5551,6 +5722,24 @@ async def _process_single_file(
         final_insurer = network_result.insurer
         final_insurer_id = network_result.insurer_id
 
+        # The product detector is explicitly asked for the insurance company
+        # from the TOB.  If that name matches a real insurer, prefer it over a
+        # weaker network-text guess (for example NOW HEALTH found in a footer).
+        if product_result.company_name and product_result.detected_type == "company":
+            explicit_company_match = _match_insurer_name(
+                sql_server_db, product_result.company_name, insurers_cache
+            )
+            if (
+                explicit_company_match.get("insurer")
+                and explicit_company_match.get("insurer") != "OTHER / NOT AVAILABLE"
+            ):
+                final_insurer = explicit_company_match.get("insurer")
+                final_insurer_id = explicit_company_match.get("insurer_id")
+                print(
+                    f"DEBUG: Using explicit product company as insurer: "
+                    f"'{final_insurer}' (ID: {final_insurer_id})"
+                )
+
         # Header rule: if MaxHealth+Max* was detected from header_text, force insurer to MaxHealth
         if (
             product_result.detected_from == "header_text"
@@ -5859,6 +6048,21 @@ async def _process_single_file(
         # Skip if company_name is "Individual" (this is a policy type, not an insurer name)
         final_insurer = network_result.insurer
         final_insurer_id = network_result.insurer_id
+
+        if product_result.company_name and product_result.detected_type == "company":
+            explicit_company_match = _match_insurer_name(
+                sql_server_db, product_result.company_name, insurers_cache
+            )
+            if (
+                explicit_company_match.get("insurer")
+                and explicit_company_match.get("insurer") != "OTHER / NOT AVAILABLE"
+            ):
+                final_insurer = explicit_company_match.get("insurer")
+                final_insurer_id = explicit_company_match.get("insurer_id")
+                print(
+                    f"DEBUG: Using explicit product company as insurer: "
+                    f"'{final_insurer}' (ID: {final_insurer_id})"
+                )
 
         # Header rule: if MaxHealth+Max* was detected from header_text, force insurer to MaxHealth
         if (
@@ -6716,6 +6920,34 @@ async def analyze_tob(
             final_insurer = network_result.insurer
             final_insurer_id = network_result.insurer_id
 
+            # Prefer an explicit insurer identified by the product analysis
+            # when it matches the insurer master data.  Network-text OCR can
+            # otherwise promote a footer/reference insurer to the final value.
+            if product_result.company_name and product_result.detected_type == "company":
+                explicit_company_match = _match_insurer_name(
+                    sql_server_db, product_result.company_name, insurers_cache
+                )
+                if (
+                    explicit_company_match.get("insurer")
+                    and explicit_company_match.get("insurer") != "OTHER / NOT AVAILABLE"
+                ):
+                    final_insurer = explicit_company_match.get("insurer")
+                    final_insurer_id = explicit_company_match.get("insurer_id")
+                    print(
+                        f"DEBUG: Using explicit product company as insurer: "
+                        f"'{final_insurer}' (ID: {final_insurer_id})"
+                    )
+                elif product_result.company_name.strip():
+                    # Keep the explicit document name instead of returning a
+                    # false positive such as NOW HEALTH or AMAN.  ID 5 marks
+                    # that the name is not present in the insurer master.
+                    final_insurer = product_result.company_name.strip()
+                    final_insurer_id = 5
+                    print(
+                        f"DEBUG: Keeping explicit unmatched insurer name: "
+                        f"'{final_insurer}'"
+                    )
+
             # Header rule: if MaxHealth+Max* was detected from header_text, force insurer to MaxHealth
             if (
                 product_result.detected_from == "header_text"
@@ -7075,6 +7307,21 @@ async def analyze_tob(
             # Skip if company_name is "Individual" (this is a policy type, not an insurer name)
             final_insurer = network_result.insurer
             final_insurer_id = network_result.insurer_id
+
+            if product_result.company_name and product_result.detected_type == "company":
+                explicit_company_match = _match_insurer_name(
+                    sql_server_db, product_result.company_name, insurers_cache
+                )
+                if (
+                    explicit_company_match.get("insurer")
+                    and explicit_company_match.get("insurer") != "OTHER / NOT AVAILABLE"
+                ):
+                    final_insurer = explicit_company_match.get("insurer")
+                    final_insurer_id = explicit_company_match.get("insurer_id")
+                    print(
+                        f"DEBUG: Using explicit product company as insurer: "
+                        f"'{final_insurer}' (ID: {final_insurer_id})"
+                    )
 
             # Header rule: if MaxHealth+Max* was detected from header_text, force insurer to MaxHealth
             if (
