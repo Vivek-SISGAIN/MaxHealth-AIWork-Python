@@ -1389,10 +1389,17 @@ def _match_insurer_name(sql_server_db: Session, extracted_insurer_name: Optional
             "LIMITED", "TM", "PJSC", "PSC", "DUBAI", "UAE", "EMIRATES",
             "ABU", "DHABI", "SHARJAH", "AJMAN", "HEALTH", "HEALTHCARE",
         }
+        # Shared by several insurers (e.g. WATANIA TAKAFUL vs ABU DHABI NATIONAL TAKAFUL),
+        # so they must never decide a match on their own.
+        generic_insurer_words = {
+            "TAKAFUL", "FAMILY", "LIFE", "GENERAL", "ASSURANCE", "MEDICAL", "ISLAMIC",
+        }
         extracted_words = set(re.findall(r'\b\w+\b', normalized_extracted)) - common_words
         
         best_match = None
         best_score = 0
+        best_has_distinctive = False
+        best_is_tied = False
         
         for insurer_name_upper, (insurer_id, insurer_name) in insurers_cache.items():
             if insurer_id == 5:  # Skip NOT AVAILABLE
@@ -1408,28 +1415,36 @@ def _match_insurer_name(sql_server_db: Session, extracted_insurer_name: Optional
                 print(f"DEBUG: Substring match in cache for '{extracted_insurer_name}': {insurer_name}")
                 return {"insurer": insurer_name, "insurer_id": insurer_id}
             
-            # Significant token from extracted text appears in insurer name.
-            # Require an exact meaningful token match; substring matching on
-            # generic words such as DUBAI can select the wrong insurer.
             insurer_words = set(re.findall(r'\b\w+\b', insurer_name_upper)) - common_words
-            for token in extracted_words:
-                if len(token) >= 5 and token in insurer_words:
-                    print(f"DEBUG: Token cache match for '{extracted_insurer_name}': {insurer_name} (token: {token})")
-                    return {"insurer": insurer_name, "insurer_id": insurer_id}
-
-            # Keyword match
             common_keyw = extracted_words & insurer_words
-            if common_keyw:
-                # Prefer distinctive long tokens (SUKOON, ORIENT, etc.)
-                score = sum(2 if len(w) >= 5 else 1 for w in common_keyw)
-                if score > best_score:
-                    best_score = score
-                    best_match = (insurer_id, insurer_name)
+            if not common_keyw:
+                continue
+
+            distinctive = {w for w in common_keyw if w not in generic_insurer_words and len(w) >= 5}
+            score = 0
+            for w in common_keyw:
+                if w in distinctive:
+                    score += 3
+                else:
+                    score += 1
+
+            if score > best_score:
+                best_score = score
+                best_match = (insurer_id, insurer_name)
+                best_has_distinctive = bool(distinctive)
+                best_is_tied = False
+            elif score == best_score:
+                best_is_tied = True
         
-        if best_match and best_score >= 1:
+        if best_match and (best_has_distinctive or not best_is_tied):
             insurer_id, insurer_name = best_match
             print(f"DEBUG: Keyword match in cache for '{extracted_insurer_name}': {insurer_name} (score: {best_score})")
             return {"insurer": insurer_name, "insurer_id": insurer_id}
+        if best_match:
+            print(
+                f"DEBUG: Ambiguous keyword match for '{extracted_insurer_name}' "
+                f"(only generic words shared by several insurers) - skipping cache match"
+            )
     
     # **FALLBACK: If no cache, use optimized single batch query instead of 4-5 queries**
     print(f"DEBUG: No cache match, using batch SQL query for '{extracted_insurer_name}'")
