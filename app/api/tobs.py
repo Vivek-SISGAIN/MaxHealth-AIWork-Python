@@ -1417,6 +1417,12 @@ def _match_insurer_name(sql_server_db: Session, extracted_insurer_name: Optional
             
             insurer_words = set(re.findall(r'\b\w+\b', insurer_name_upper)) - common_words
             common_keyw = extracted_words & insurer_words
+            # Logo OCR often drops the first letter of a stylised brand ("iventa" for VIVENTA).
+            for w in insurer_words - common_keyw:
+                if w in generic_insurer_words:
+                    continue
+                if any(len(t) >= 5 and len(w) == len(t) + 1 and w.endswith(t) for t in extracted_words):
+                    common_keyw = common_keyw | {w}
             if not common_keyw:
                 continue
 
@@ -3052,11 +3058,13 @@ def _extract_category_section_from_tob_text(text: str, category: str) -> str:
         return text
     text_upper = text.upper()
     # Patterns that start the requested category section (e.g. CATEGORY B, Cat B, Class B)
+    # "\(?" also accepts bracketed headings such as "Category (A)" (Viventa), which can sit
+    # above the Network row while a later "Category A" mention comes after it.
     start_patterns = [
-        rf"\bCATEGORY\s+{re.escape(cat)}\b",
-        rf"\bCAT\s+{re.escape(cat)}\b",
+        rf"\bCATEGORY(?:\s+|\s*\(\s*){re.escape(cat)}\b",
+        rf"\bCAT(?:\s+|\s*\(\s*){re.escape(cat)}\b",
         rf"\bCAT\s*{re.escape(cat)}\b",
-        rf"\bCLASS\s+{re.escape(cat)}\b",
+        rf"\bCLASS(?:\s+|\s*\(\s*){re.escape(cat)}\b",
     ]
     # Category 2 -> B, Category 1 -> A, etc.
     cat_num = ord(cat) - ord("A") + 1
@@ -3087,9 +3095,9 @@ def _extract_category_section_from_tob_text(text: str, category: str) -> str:
     other_letters = [c for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ" if c != cat]
     end_patterns = []
     for c in other_letters:
-        end_patterns.append(rf"\bCATEGORY\s+{re.escape(c)}\b")
-        end_patterns.append(rf"\bCAT\s+{re.escape(c)}\b")
-        end_patterns.append(rf"\bCLASS\s+{re.escape(c)}\b")
+        end_patterns.append(rf"\bCATEGORY(?:\s+|\s*\(\s*){re.escape(c)}\b")
+        end_patterns.append(rf"\bCAT(?:\s+|\s*\(\s*){re.escape(c)}\b")
+        end_patterns.append(rf"\bCLASS(?:\s+|\s*\(\s*){re.escape(c)}\b")
     for num in range(1, 27):
         if num != cat_num:
             end_patterns.append(rf"\bCATEGORY\s+{num}\b")
@@ -4807,7 +4815,14 @@ async def _process_file_for_network_detection(
         # Heuristic override: if ISON is explicitly present in text, prefer ISON over generic insurer mentions
         text_for_llm_lower = text_for_llm.lower()
         has_dubaicare = bool(re.search(r"\bdubai\s*care\b|\bdubaicare\b", text_for_llm_lower))
-        if has_dubaicare:
+        # Viventa footers say "underwritten by Dubai Insurance Company", which the LLM reports
+        # as the insurer; the logo OCR also tends to drop the leading "V" ("iventa").
+        brand_text_lower = f"{extracted_text or ''} {header_footer_text or ''}".lower()
+        has_viventa = bool(re.search(r"\bviventa", brand_text_lower))
+        if has_viventa:
+            print("DEBUG: Detected 'Viventa' in PDF text; overriding extracted insurer to VIVENTA (DIN).")
+            extracted_insurer_name = "VIVENTA (DIN)"
+        elif has_dubaicare:
             print("DEBUG: Detected 'DubaiCare' in PDF text; overriding extracted insurer to Dubai Insurance (DIN).")
             extracted_insurer_name = "Dubai Insurance (DIN)"
         elif re.search(r"\bison\b", text_for_llm_lower):
