@@ -4781,8 +4781,26 @@ async def _process_file_for_network_detection(
             category_section = _extract_category_section_from_tob_text(extracted_text, category)
             if category_section and len(category_section) >= 50:
                 text_for_llm = category_section
+        # Single-plan SmartCare brochures name their plan throughout ("SmartCare by Cigna - Plan 2",
+        # "Cigna Plan 2", "SmartCare Plan - 2.DXB") but list every Cigna Open network as ticked, so the
+        # plan number is the only reliable tier signal. Multi-category TOBs name several plans and
+        # fall through to the per-category section search below.
+        if product_normalized and product_normalized.lower() == "maxglobal":
+            plan_source_text = f"{extracted_text or ''} {header_footer_text or ''}"
+            document_plan_numbers = {
+                m.group(1)
+                for m in re.finditer(
+                    r"\b(?:cigna|smart\s*care(?:\s+by\s+cigna)?)\s*[-–]?\s*plan\s*[-–]?\s*([123])\b",
+                    plan_source_text,
+                    re.IGNORECASE,
+                )
+            }
+            if len(document_plan_numbers) == 1:
+                plan_number = next(iter(document_plan_numbers))
+                cigna_plan_from_section = (0, f"SmartCare {plan_number}")
+                print(f"DEBUG: Cigna/SmartCare - document names only Plan {plan_number} -> local_network 'SmartCare {plan_number}'")
         # Cigna/SmartCare: plan name in category section (e.g. "SmartCare by Cigna - plan 1") determines tier; use first "plan 1/2/3" in section
-        if category and str(category).strip() and text_for_llm and product_normalized and product_normalized.lower() == "maxglobal":
+        if not cigna_plan_from_section and category and str(category).strip() and text_for_llm and product_normalized and product_normalized.lower() == "maxglobal":
             section_lower = text_for_llm.lower()
             if "smartcare" in section_lower or "cigna" in section_lower:
                 for n, label in [(1, "Cigna Open 1"), (2, "Cigna Open 2"), (3, "Cigna Open 3")]:
