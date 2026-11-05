@@ -287,6 +287,14 @@ class CompanyDetector:
                 print(f"Error extracting images from PDF: {error_msg}")
             return []
     
+    @staticmethod
+    def _is_meaningful_logo_fragment(logo_text: str, company_lower: str) -> bool:
+        fragment = re.sub(r"[^a-z0-9]", "", logo_text.lower())
+        if len(fragment) >= 4:
+            return True
+        company_words = re.findall(r"[a-z0-9]+", company_lower)
+        return bool(fragment) and fragment in company_words
+
     def detect_company_from_logo(self, images: List[Image.Image], textract_client=None) -> Optional[str]:
         """
         Detect company name from logo images using AWS Textract OCR
@@ -368,8 +376,13 @@ class CompanyDetector:
                     detected_companies.append(company)
                     continue
                 
+                # Reverse checks below treat the logo text as a fragment of the company name.
+                # OCR of tiny icons returns fragments like "a" or "our", which are substrings of
+                # many names, so the fragment must be long enough or a whole word of the name.
+                fragment_ok = self._is_meaningful_logo_fragment(logo_text, company_lower)
+                
                 # Reverse check: logo text in company name (for partial matches)
-                if logo_text.strip() in company_lower:
+                if fragment_ok and logo_text.strip() in company_lower:
                     print(f"DEBUG: [MATCH] Found reverse match: logo text in '{company}'")
                     detected_companies.append(company)
                     continue
@@ -387,7 +400,7 @@ class CompanyDetector:
                 # Fuzzy match for variations (e.g., "Takaful Emarat" vs "TakafulEmarat")
                 company_no_spaces = company_lower.replace(' ', '').replace('-', '').replace('.', '')
                 logo_no_spaces = logo_text.replace(' ', '').replace('-', '').replace('.', '')
-                if company_no_spaces in logo_no_spaces or logo_no_spaces in company_no_spaces:
+                if company_no_spaces in logo_no_spaces or (fragment_ok and logo_no_spaces in company_no_spaces):
                     print(f"DEBUG: [MATCH] Found fuzzy match: {company}")
                     detected_companies.append(company)
             

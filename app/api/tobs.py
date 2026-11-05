@@ -208,6 +208,19 @@ async def _fetch_file_from_url(url: str, filename: str) -> UploadFile:
         )
 
 
+_NO_COMPANY_RE = re.compile(r"(?i)^\s*$|\bnot\b|unknown|\bn/?a\b|\bnone\b|unspecified")
+
+
+def _is_cigna_tob(company_name: Optional[str], text: Optional[str]) -> bool:
+    """Cigna is the insurer: named as the company, or (no company named) mentioned at least twice in the text."""
+    company = (company_name or "").strip()
+    if "cigna" in company.lower():
+        return "flex" not in company.lower()
+    if company and not _NO_COMPANY_RE.search(company):
+        return False
+    return len(re.findall(r"(?i)\bcigna\b", text or "")) >= 2
+
+
 async def _process_file_for_network_recommendation(file: UploadFile, db: Session, extracted_text: Optional[str] = None) -> NetworkRecommendationResponse:
     """
     Process a single file and return network recommendation based on logo detection
@@ -427,6 +440,17 @@ async def _process_file_for_network_recommendation(file: UploadFile, db: Session
                 llm_product_result = await asyncio.to_thread(_detect_product_with_llm, llm_input_text)
                 if llm_product_result:
                     print(f"DEBUG: LLM detected product: {llm_product_result}")
+                    if (
+                        str(llm_product_result.get('product') or 'Maxmed').lower() == "maxmed"
+                        and _is_cigna_tob(llm_product_result.get('company_name'), llm_input_text)
+                    ):
+                        print("DEBUG: Cigna TOB without SmartCare/Cigna Flex keywords -> product Maxglobal")
+                        llm_product_result = {
+                            **llm_product_result,
+                            'product': 'Maxglobal',
+                            'company_name': 'Cigna',
+                            'reason': f"Insurer is Cigna, so product is Maxglobal. {llm_product_result.get('reason') or ''}".strip(),
+                        }
                     return NetworkRecommendationResponse(
                         recommended_network=llm_product_result.get('product', 'Maxmed'),
                         confidence=llm_product_result.get('confidence', 'medium'),
@@ -1270,6 +1294,29 @@ def _map_insurer_to_tpa(insurer_name: Optional[str], local_network: Optional[str
     
     print(f"DEBUG: No TPA mapping found for insurer '{insurer_name}'")
     return None
+
+
+# Insurer names that are also ordinary words or broker branding in TOB text.
+_INSURER_MENTION_EXCLUDED = {"OTHER / NOT AVAILABLE", "APRIL", "MAXHEALTH", "ORANGE"}
+
+
+def _most_mentioned_insurer_in_text(text: Optional[str], insurers_cache: Optional[Dict[str, tuple]]) -> Optional[str]:
+    """Known insurer named most often in the TOB text (at least twice, no tie), else None."""
+    if not text or not insurers_cache:
+        return None
+    counts: Dict[str, int] = {}
+    for name_upper, (_insurer_id, insurer_name) in insurers_cache.items():
+        if name_upper in _INSURER_MENTION_EXCLUDED or len(re.sub(r"[^A-Z0-9]", "", name_upper)) < 4:
+            continue
+        hits = len(re.findall(rf"(?<![A-Za-z0-9]){re.escape(insurer_name)}(?![A-Za-z0-9])", text, re.IGNORECASE))
+        if hits >= 2:
+            counts[insurer_name] = hits
+    if not counts:
+        return None
+    ranked = sorted(counts.items(), key=lambda kv: kv[1], reverse=True)
+    if len(ranked) > 1 and ranked[0][1] == ranked[1][1]:
+        return None
+    return ranked[0][0]
 
 
 def _match_insurer_name(sql_server_db: Session, extracted_insurer_name: Optional[str], insurers_cache: Optional[Dict[str, tuple]] = None) -> Dict[str, Any]:
@@ -2707,8 +2754,12 @@ def _extract_local_network_from_network_row(
         )[0].strip(" |,:-\t\r\n")
         if not value or value.lower() in table_labels or value.lower() in {
             "refers", "applicable", "list", "hospitals", "providers",
-            "tariff", "within", "outside",
+            "tariff", "within", "outside", "member",
         }:
+            return None
+        # Table-of-contents entries ("Network ....... 3", "Network / Member")
+        # and list markers ("d.") are not network names.
+        if re.fullmatch(r"\d{1,3}", value) or re.search(r"\.{3,}", value) or len(re.findall(r"[A-Za-z]", value)) < 2:
             return None
         # A PDF often contains prose such as "Network ... shall be covered"
         # in benefit descriptions.  That is not a network-row value.
@@ -2733,6 +2784,11 @@ def _extract_local_network_from_network_row(
 
     for index, line in enumerate(lines):
         if not re.fullmatch(r"(?i)network(?:\s+type|\s+tier)?", line):
+            continue
+        # A lowercase "network" or one after a hyphenated break ("Out-Of-" / "Network")
+        # is a wrapped word inside prose, not a row label.
+        previous_line = next((prev for prev in reversed(lines[:index]) if prev), "")
+        if line == line.lower() or previous_line.endswith("-"):
             continue
         # OCR/text extraction can put the value on the following line.
         for candidate_line in lines[index + 1:index + 3]:
@@ -3828,6 +3884,14 @@ async def _get_plan_recommendation_for_category(
                     tier_candidate = local_network_upper
                 else:
                     tier_candidate = _extract_neuron_tier(local_network_upper)
+                # Cigna Global Care TOBs name their network rather than a SmartCare plan.
+                if not tier_candidate:
+                    if "COMPREHENSIVE" in local_network_upper:
+                        tier_candidate = "CN"
+                    elif "GENERAL PLUS" in local_network_upper:
+                        tier_candidate = "GN+"
+                    elif "GENERAL" in local_network_upper:
+                        tier_candidate = "GN"
 
                 if tier_candidate:
                     mapped_tier_names = [tier_candidate]
@@ -4136,6 +4200,10 @@ async def _get_plan_recommendation_for_category(
                             return 0
                         if "restricted" in nn:
                             return 1
+                        # MaxGlobal sells its RN tier as the "Enhanced" plan, whose networkName
+                        # reads "Neuron General (GN) including MedCare" rather than RN/Restricted.
+                        if is_maxglobal_neuron and "enhanced" in (it.get("name") or "").lower():
+                            return 0
                     elif t_upper == "SRN":
                         if "super" in nn and "restricted" in nn:
                             return 0
@@ -4915,6 +4983,21 @@ async def _process_file_for_network_detection(
             print(f"DEBUG: Using fallback insurer from logo: '{matched_insurer}' (ID: {matched_insurer_id})")
         else:
             print(f"DEBUG: No insurer name extracted from logo or LLM text")
+
+        if not matched_insurer or matched_insurer_id in (None, 5):
+            mentioned_insurer = _most_mentioned_insurer_in_text(
+                f"{extracted_text or ''} {header_footer_text or ''}", insurers_cache
+            )
+            if mentioned_insurer:
+                mention_match = _match_insurer_name(sql_server_db, mentioned_insurer, insurers_cache)
+                if mention_match.get("insurer") and mention_match.get("insurer_id") not in (None, 5):
+                    matched_insurer = mention_match.get("insurer")
+                    matched_insurer_id = mention_match.get("insurer_id")
+                    insurer_source = "text"
+                    print(
+                        f"DEBUG: [TEXT] No insurer from logo/LLM; using insurer named most often in PDF text: "
+                        f"'{matched_insurer}' (ID: {matched_insurer_id})"
+                    )
         
         # Note: company_name from product detection will be used as fallback in the analyze-tob endpoint
         # after network_result is returned, if insurer is still not found

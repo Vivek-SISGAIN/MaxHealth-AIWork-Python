@@ -95,6 +95,44 @@ class Settings(BaseSettings):
     EXTERNAL_PLAN_API_URL: str = "https://api.maxhealth.ae/api/plan/get-for-recommendation"
     EXTERNAL_PLAN_API_TOKEN: Optional[str] = None
     #lkm
+
+    # Individual underwriting intake agent (Phase 1)
+    # Postgres for agent-owned tables. Falls back to PG_* when empty.
+    AGENT_DB_URL: Optional[str] = None
+    AGENT_DB_SCHEMA: str = "ai_agent"
+    AGENT_STORAGE_DIR: str = "./uploads/intake"
+    AGENT_WORKER_POLL_SECONDS: int = 5
+    # Microsoft Graph (app-only, restricted to the agent mailbox via an application access policy)
+    GRAPH_TENANT_ID: Optional[str] = None
+    GRAPH_CLIENT_ID: Optional[str] = None
+    GRAPH_CLIENT_SECRET: Optional[str] = None
+    AGENT_MAILBOX: Optional[str] = None
+    GRAPH_WEBHOOK_URL: Optional[str] = None  # public HTTPS URL of /api/v1/intake/graph/webhook
+    GRAPH_CLIENT_STATE: Optional[str] = None  # shared secret echoed back by Graph on every notification
+    # Demo only: when Graph is not configured, mark approved emails as sent instead of failing. Never enable in production.
+    DEMO_SIMULATE_EMAIL: bool = False
+    # Broker Portal case API: "stub" keeps cases local until the portal API exists, "live" calls it
+    BROKER_PORTAL_MODE: str = "stub"
+    BROKER_PORTAL_API_URL: Optional[str] = None
+    BROKER_PORTAL_API_TOKEN: Optional[str] = None
+    # Secure MAF link for clients
+    MAF_LINK_SECRET: Optional[str] = None
+    MAF_LINK_BASE_URL: str = "https://broker-uat.maxhealth.ae/maf"
+    MAF_LINK_TTL_HOURS: int = 72
+    # Shared key the Broker Portal sends in X-Intake-Key when calling the intake API
+    INTAKE_API_KEY: Optional[str] = None
+
+    @property
+    def agent_db_url(self) -> Optional[str]:
+        if self.AGENT_DB_URL:
+            return self.AGENT_DB_URL
+        if self.PG_HOST and self.PG_NAME:
+            import urllib.parse as _up
+            user = _up.quote_plus(self.PG_USER or "")
+            password = _up.quote_plus(self.PG_PASSWORD or "")
+            auth = f"{user}:{password}@" if user else ""
+            return f"postgresql+psycopg2://{auth}{self.PG_HOST}:{self.PG_PORT or '5432'}/{self.PG_NAME}"
+        return None
     # Logging
     LOG_LEVEL: str = "INFO"
     
