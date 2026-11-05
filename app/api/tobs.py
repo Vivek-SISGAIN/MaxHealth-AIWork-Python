@@ -865,6 +865,11 @@ class MultipleTOBAnalysisWrapperResponse(BaseModel):
     results: MultipleTOBAnalysisResponse  # Results for each TOB file
 
 
+# Separates first-page OCR text appended after the selectable text. That block is page 1 only,
+# so category sections must not absorb it just because they run to the end of the document.
+FIRST_PAGE_OCR_MARKER = "[[FIRST PAGE OCR]]"
+
+
 def _extract_text_from_first_two_pages(file_path: str, max_pages_for_image_pdf: int = 3) -> str:
     """
     Extract text from PDF for LLM analysis (network detection).
@@ -1032,7 +1037,7 @@ def _extract_text_from_first_two_pages(file_path: str, max_pages_for_image_pdf: 
                                 if block.get("BlockType") == "LINE" and block.get("Text", "").strip()
                             ]
                             if ocr_lines:
-                                combined_text += "\n\n" + "\n".join(ocr_lines)
+                                combined_text += f"\n\n{FIRST_PAGE_OCR_MARKER}\n" + "\n".join(ocr_lines)
                                 print(
                                     f"DEBUG: Appended first-page OCR text ({len(ocr_lines)} lines) "
                                     "because selectable text had no network tier."
@@ -3056,6 +3061,11 @@ def _extract_category_section_from_tob_text(text: str, category: str) -> str:
     cat = str(category).strip().upper()
     if len(cat) != 1 or not cat.isalpha():
         return text
+    full_text = text
+    ocr_block = ""
+    marker_idx = text.find(FIRST_PAGE_OCR_MARKER)
+    if marker_idx != -1:
+        text, ocr_block = text[:marker_idx], text[marker_idx:]
     text_upper = text.upper()
     # Patterns that start the requested category section (e.g. CATEGORY B, Cat B, Class B)
     # "\(?" also accepts bracketed headings such as "Category (A)" (Viventa), which can sit
@@ -3083,7 +3093,7 @@ def _extract_category_section_from_tob_text(text: str, category: str) -> str:
             print(f"DEBUG: Found category '{category}' section at index {start_idx} (pattern: {pattern})")
             break
     if start_idx is None:
-        return text
+        return full_text
     # Find where the next *other* category section starts (so we don't include Cat A in Cat B section)
     # In Cigna SmartCare TOBs, "plan 1", "plan 2", "plan 3" are tier names within a category, not section headers.
     # Do not use PLAN 1/2/3 as end boundaries so the category section includes "plan N" for Cigna override.
@@ -3101,6 +3111,7 @@ def _extract_category_section_from_tob_text(text: str, category: str) -> str:
     for num in range(1, 27):
         if num != cat_num:
             end_patterns.append(rf"\bCATEGORY\s+{num}\b")
+            end_patterns.append(rf"\bCAT\s+{num}\b")
             # Skip PLAN/OPTION/PACKAGE end boundaries for Cigna SmartCare and MetLife Care+
             # so in-category plan names ("plan 1", "Option 1 - Classic") don't truncate the section
             # before the Network row.
@@ -3116,6 +3127,8 @@ def _extract_category_section_from_tob_text(text: str, category: str) -> str:
             if candidate < end_idx:
                 end_idx = candidate
     section = text[start_idx:end_idx]
+    if ocr_block and _ocr_block_belongs_to_category(ocr_block, start_patterns, end_patterns):
+        section += "\n\n" + ocr_block
     # Too-short slices usually mean a false end boundary (e.g. "Option 1") cut off the Network row.
     # Fall back to full text so Network: Pearl / Silver Premium remain visible.
     if len(section) < 200 or (
@@ -3125,9 +3138,36 @@ def _extract_category_section_from_tob_text(text: str, category: str) -> str:
             f"DEBUG: Category '{category}' section too short/incomplete "
             f"({len(section)} chars); falling back to full TOB text for network extraction"
         )
-        return text
+        return full_text
     print(f"DEBUG: Using category '{category}' section for network extraction ({len(section)} chars)")
     return section
+
+
+def _ocr_block_belongs_to_category(ocr_block: str, start_patterns: List[str], other_patterns: List[str]) -> bool:
+    """Page-1 OCR goes with the category it names; with no category heading at all it is shared."""
+    upper = ocr_block.upper()
+    if any(re.search(p, upper) for p in start_patterns):
+        return True
+    return not any(re.search(p, upper) for p in other_patterns)
+
+
+_CIGNA_PLAN_RE = re.compile(r"\b(?:cigna|smart\s*care)\s*[-–]?\s*plan\s*[-–]?\s*([123])\b", re.IGNORECASE)
+_ANY_PLAN_RE = re.compile(r"\bplan\s*[-–]?\s*([123])\b", re.IGNORECASE)
+
+
+def _cigna_plan_mentions(section_text: str) -> List[int]:
+    """Cigna SmartCare plan numbers named in a category section, in order of appearance."""
+    found = [int(m.group(1)) for m in _CIGNA_PLAN_RE.finditer(section_text or "")]
+    return found or [int(m.group(1)) for m in _ANY_PLAN_RE.finditer(section_text or "")]
+
+
+def _pick_cigna_plan_number(section_text: str) -> Optional[int]:
+    """The plan a category section is about: the most mentioned one, earliest on a tie."""
+    mentions = _cigna_plan_mentions(section_text)
+    if not mentions:
+        return None
+    counts = {n: mentions.count(n) for n in set(mentions)}
+    return max(counts, key=lambda n: (counts[n], -mentions.index(n)))
 
 
 def _filter_external_api_items(
@@ -4799,17 +4839,19 @@ async def _process_file_for_network_detection(
                 plan_number = next(iter(document_plan_numbers))
                 cigna_plan_from_section = (0, f"SmartCare {plan_number}")
                 print(f"DEBUG: Cigna/SmartCare - document names only Plan {plan_number} -> local_network 'SmartCare {plan_number}'")
-        # Cigna/SmartCare: plan name in category section (e.g. "SmartCare by Cigna - plan 1") determines tier; use first "plan 1/2/3" in section
+        # Cigna/SmartCare: the plan the category section is about (e.g. "SmartCare by Cigna - plan 2") determines the tier
+        section_plan_numbers: List[int] = []
         if not cigna_plan_from_section and category and str(category).strip() and text_for_llm and product_normalized and product_normalized.lower() == "maxglobal":
             section_lower = text_for_llm.lower()
             if "smartcare" in section_lower or "cigna" in section_lower:
-                for n, label in [(1, "Cigna Open 1"), (2, "Cigna Open 2"), (3, "Cigna Open 3")]:
-                    m = re.search(rf"\bplan\s*{n}\b", text_for_llm, re.IGNORECASE)
-                    if m:
-                        cigna_plan_from_section = (m.start(), label)
-                        break
-                if cigna_plan_from_section:
-                    print(f"DEBUG: Cigna/SmartCare - category section has 'plan {cigna_plan_from_section[1].split()[-1]}' -> will use '{cigna_plan_from_section[1]}' for local_network")
+                section_plan_numbers = _cigna_plan_mentions(text_for_llm)
+                plan_number = _pick_cigna_plan_number(text_for_llm)
+                if plan_number:
+                    cigna_plan_from_section = (0, f"Cigna Open {plan_number}")
+                    print(
+                        f"DEBUG: Cigna/SmartCare - category section names plans {section_plan_numbers} "
+                        f"-> will use '{cigna_plan_from_section[1]}' for local_network"
+                    )
         # Always run LLM extraction for claim_handler and local_network
         # For insurer: use logo result if found, otherwise use LLM result
         llm_result = None
@@ -4973,9 +5015,14 @@ async def _process_file_for_network_detection(
             print(f"DEBUG: Local network from LLM: {local_network}")
         # Cigna/SmartCare: override with plan from category section (e.g. CAT 2 shows "plan 1" -> Cigna Open 1, not Open 3 from list)
         if cigna_plan_from_section:
-            local_network = cigna_plan_from_section[1]
+            llm_open = re.fullmatch(r"\s*cigna\s+open\s+([123])\s*", str((llm_result or {}).get("local_network") or ""), re.IGNORECASE)
+            if llm_open and int(llm_open.group(1)) in section_plan_numbers:
+                local_network = f"Cigna Open {llm_open.group(1)}"
+                print(f"DEBUG: Keeping LLM local network '{local_network}' - its plan is named in this category section")
+            else:
+                local_network = cigna_plan_from_section[1]
+                print(f"DEBUG: Local network overridden from Cigna/SmartCare category section: {local_network}")
             original_detected_local_network = local_network
-            print(f"DEBUG: Local network overridden from Cigna/SmartCare category section: {local_network}")
         
         # If LLM didn't find local_network, fall back to regex-based extraction
         # Use text_for_llm (category-specific section) so we get each category's network, not another category's
@@ -5239,8 +5286,8 @@ async def _process_file_for_network_detection(
         # BUT: if we have a Cigna/SmartCare plan mapping from the category section, prefer that
         if original_llm_local_network:
             if cigna_plan_from_section:
-                # Prefer plan-derived mapping for Cigna/SmartCare over LLM's picked tier
-                print(f"DEBUG: cigna_plan_from_section present ('{cigna_plan_from_section[1]}') - preferring plan mapping over LLM-detected local_network '{original_llm_local_network}'")
+                # Cigna/SmartCare tier was already decided from the category section (LLM kept when the section agrees)
+                print(f"DEBUG: Cigna/SmartCare local_network '{local_network}' decided from category section (LLM said '{original_llm_local_network}')")
             elif local_network and local_network.strip() and local_network.strip().upper() != original_llm_local_network.strip().upper():
                 print(
                     f"DEBUG: Preserving category-specific local_network '{local_network}' "
