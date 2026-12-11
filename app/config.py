@@ -89,12 +89,9 @@ class Settings(BaseSettings):
     PG_PORT: Optional[str] = None
     PG_NAME: Optional[str] = None
 
-    # External Plan API (Target group service)
-    # EXTERNAL_PLAN_API_URL: str = "https://broker-uat.maxhealth.ae/api/plan/get-for-recommendation"
-    # EXTERNAL_PLAN_API_URL: str = "https://broker-uat.maxhealth.ae/api/plan/get-for-recommendation"
-    EXTERNAL_PLAN_API_URL: str = "https://api.maxhealth.ae/api/plan/get-for-recommendation"
+    # External Plan API (Target group service) — UAT for local/docker; override via .env for prod
+    EXTERNAL_PLAN_API_URL: str = "https://broker-uat.maxhealth.ae/api/plan/get-for-recommendation"
     EXTERNAL_PLAN_API_TOKEN: Optional[str] = None
-    #lkm
 
     # Individual underwriting intake agent (Phase 1)
     # Postgres for agent-owned tables. Falls back to PG_* when empty.
