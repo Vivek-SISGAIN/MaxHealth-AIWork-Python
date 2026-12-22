@@ -1,0 +1,39 @@
+{
+  "scenario": "01_create_case_chat",
+  "goal": "Create a new individual (family) case on the Broker Portal.",
+  "facts": "Client: E2E Khan Family Audit. Industry: Banking. Policy start date: 01 Feb 2027.",
+  "user": "maxai@maxhealth.ae",
+  "case_ref": null,
+  "started": "2026-12-21T11:23:12.280645+00:00",
+  "turns": [
+    {
+      "n": 1,
+      "broker": "Create a new case for E2E Khan Family Audit, industry Banking, policy start 01 Feb 2027",
+      "attached": [],
+      "max": "Here's the New case form. Attach the census (or type the members) and the TOB, then Create.",
+      "outcome": "clarify",
+      "action_id": "create_case",
+      "seconds": 7.2,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        }
+      ],
+      "portal_http": [],
+      "case_ref": null,
+      "actions": [],
+      "files": null,
+      "new_case_form": {
+        "client_name": "E2E Khan Family Audit",
+        "industry": "Banking"
+      },
+      "simulator_note": "Proceeding with attaching required documents to create the case."
+    }
+  ],
+  "end_reason": "hit 1 turns",
+  "case_ref_final": null,
+  "ledger": [],
+  "finished": "2026-12-21T11:23:21.395403+00:00"
+}

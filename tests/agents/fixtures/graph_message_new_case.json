@@ -1,0 +1,24 @@
+{
+  "id": "AAMkAGI2TG93AAA=",
+  "internetMessageId": "<CAF7x1@mail.alpha-brokers.ae>",
+  "conversationId": "AAQkAGI2conv001",
+  "subject": "RE: FW: [EXTERNAL] Individual quote - Ahmed Khan family",
+  "receivedDateTime": "2026-11-04T07:15:22Z",
+  "hasAttachments": true,
+  "from": {"emailAddress": {"name": "Priya Nair", "address": "Priya.Nair@Alpha-Brokers.ae"}},
+  "toRecipients": [{"emailAddress": {"name": "MaxHealth UW Agent", "address": "uw-agent@maxhealth.ae"}}],
+  "ccRecipients": [{"emailAddress": {"name": "Ops", "address": "ops@alpha-brokers.ae"}}],
+  "body": {
+    "contentType": "text",
+    "content": "Hi team,\nPlease quote the below family for Enhanced plan, Dubai visa.\nAhmed Khan 14/03/1985\nSara Khan 02/07/1988\nOmar Khan 20/01/2015\n\n-----Original Message-----\nFrom: client\nOld text"
+  },
+  "uniqueBody": {
+    "contentType": "text",
+    "content": "Hi team,\nPlease quote the below family for Enhanced plan, Dubai visa.\nAhmed Khan 14/03/1985\nSara Khan 02/07/1988\nOmar Khan 20/01/2015"
+  },
+  "internetMessageHeaders": [
+    {"name": "Message-ID", "value": "<CAF7x1@mail.alpha-brokers.ae>"},
+    {"name": "In-Reply-To", "value": "<prev123@client.com>"},
+    {"name": "References", "value": "<root001@client.com> <prev123@client.com>"}
+  ]
+}

@@ -1,0 +1,2976 @@
+{
+ "GET /api/brm-sales-target/my-targets/{year}": {
+  "use_case": "View personal sales targets for a specific year.",
+  "examples": [
+   "Show my targets for 2023",
+   "What are my sales goals this year?"
+  ],
+  "questions": {
+   "year": "Which year's targets do you want to see?"
+  }
+ },
+ "GET /api/brm-sales-target/all-targets/{year}": {
+  "use_case": "Review all brokers' sales targets for a specific year.",
+  "examples": [
+   "List all targets for 2023",
+   "Show everyone's sales goals for this year"
+  ],
+  "questions": {
+   "year": "Which year's targets do you want to review?"
+  }
+ },
+ "POST /api/brm-sales-target/save": {
+  "use_case": "Record or update sales targets and achievements.",
+  "examples": [
+   "Set my target premium for March",
+   "Update achieved cases for April"
+  ],
+  "questions": {}
+ },
+ "POST /api/broker/gets": {
+  "use_case": "Retrieve a list of brokers based on specific criteria.",
+  "examples": [
+   "Find brokers in category A",
+   "List brokers named John"
+  ],
+  "questions": {}
+ },
+ "POST /api/broker/get-parent-brokers-for-dropdownlist": {
+  "use_case": "Generate a dropdown list of parent brokers for selection.",
+  "examples": [
+   "Show parent brokers for selection",
+   "List parent brokers in category B"
+  ],
+  "questions": {}
+ },
+ "POST /api/broker/assign-plan-to-brokers": {
+  "use_case": "Assign a specific plan to selected brokers.",
+  "examples": [
+   "Assign plan X to broker 123",
+   "Add plan Y to multiple brokers"
+  ],
+  "questions": {
+   "brokerIDs": "Which brokers should the plan be assigned to?"
+  }
+ },
+ "POST /api/broker/get-recent-brokers": {
+  "use_case": "List brokers who have recently joined or been active.",
+  "examples": [
+   "Show recent brokers",
+   "List newly active brokers"
+  ],
+  "questions": {}
+ },
+ "GET /api/broker/get-top-brokers": {
+  "use_case": "Identify brokers with the highest performance.",
+  "examples": [
+   "Who are the top brokers?",
+   "List the best-performing brokers"
+  ],
+  "questions": {}
+ },
+ "GET /api/broker/get-overview-lookups/{companyID}": {
+  "use_case": "Access overview data for a specific company.",
+  "examples": [
+   "Get overview for company 456",
+   "Show company 789's details"
+  ],
+  "questions": {}
+ },
+ "GET /api/broker/get-company-overview/{companyID}": {
+  "use_case": "View a detailed overview of a specific company.",
+  "examples": [
+   "Show overview for company 123",
+   "Get details for company 456"
+  ],
+  "questions": {}
+ },
+ "GET /api/broker/get-company-users/{companyID}": {
+  "use_case": "List all brokers associated with a specific company.",
+  "examples": [
+   "Who are the brokers for company 789?",
+   "List users for company 456"
+  ],
+  "questions": {}
+ },
+ "GET /api/broker/get-company-cases/{companyID}": {
+  "use_case": "Review all cases associated with a specific company.",
+  "examples": [
+   "Show cases for company 123",
+   "List all cases for company 456"
+  ],
+  "questions": {}
+ },
+ "POST /api/broker/update-company": {
+  "use_case": "Update the details of a company in the system.",
+  "examples": [
+   "Change the company's email address.",
+   "Update the office phone number.",
+   "Modify the company's address."
+  ],
+  "questions": {
+   "category": "What is the name of the company you want to update?"
+  }
+ },
+ "POST /api/broker/add-broker": {
+  "use_case": "Add a new broker to the system.",
+  "examples": [
+   "Register a new broker with their email and phone number.",
+   "Add a broker with a specific insurance authorization number.",
+   "Include a broker's position and contact details."
+  ],
+  "questions": {
+   "firstName": "What is the first name of the broker?",
+   "lastName": "What is the last name of the broker?",
+   "email": "What is the broker's email address?",
+   "mobileNumber": "What is the broker's mobile number?",
+   "positionName": "What is the broker's position?",
+   "insuranceAuthRegNumber": "What is the broker's insurance authorization registration number?"
+  }
+ },
+ "POST /api/broker/migrate-to-new-system/{companyID}": {
+  "use_case": "Migrate a company's data to a new system.",
+  "examples": [
+   "Transfer company data to the updated platform.",
+   "Migrate all records for a specific company.",
+   "Ensure company information is moved to the new system."
+  ],
+  "questions": {}
+ },
+ "POST /api/broker/add-broker-user": {
+  "use_case": "Add a new user under a broker's account.",
+  "examples": [
+   "Create a user profile for a broker's assistant.",
+   "Add contact details for a new broker user.",
+   "Register a broker user with their phone number."
+  ],
+  "questions": {
+   "firstName": "What is the first name of the broker user?",
+   "lastName": "What is the last name of the broker user?",
+   "primaryPhoneNumber": "What is the primary phone number of the broker user?"
+  }
+ },
+ "POST /api/broker/update-user": {
+  "use_case": "Update the details of an existing broker user.",
+  "examples": [
+   "Change the broker user's email address.",
+   "Update the broker user's phone number.",
+   "Modify the broker user's name."
+  ],
+  "questions": {
+   "firstName": "What is the first name of the broker user?",
+   "lastName": "What is the last name of the broker user?",
+   "primaryEmailAddress": "What is the broker user's primary email address?",
+   "primaryPhoneNumber": "What is the broker user's primary phone number?"
+  }
+ },
+ "POST /api/broker/delete-brokers": {
+  "use_case": "Remove brokers from the system.",
+  "examples": [
+   "Delete brokers who are no longer active.",
+   "Remove multiple brokers at once.",
+   "Clear out brokers with outdated information."
+  ],
+  "questions": {
+   "brokerIDs": "What are the IDs of the brokers you want to delete?"
+  }
+ },
+ "POST /api/broker/delete-broker-users": {
+  "use_case": "Remove broker users from the system.",
+  "examples": [
+   "Delete users who no longer work with a broker.",
+   "Remove multiple broker users at once.",
+   "Clear out broker users with outdated information."
+  ],
+  "questions": {
+   "userIDs": "What are the IDs of the broker users you want to delete?"
+  }
+ },
+ "POST /api/broker/change-brokers-category": {
+  "use_case": "Change the category of brokers in the system.",
+  "examples": [
+   "Reclassify brokers to a different category.",
+   "Update the category for multiple brokers.",
+   "Adjust broker categories for compliance."
+  ],
+  "questions": {
+   "brokerIDs": "What are the IDs of the brokers whose category you want to change?"
+  }
+ },
+ "POST /api/broker/merge-broker": {
+  "use_case": "Combine multiple brokers into a single entity.",
+  "examples": [
+   "Merge two brokers into one.",
+   "Consolidate broker records.",
+   "Unify broker contact information."
+  ],
+  "questions": {
+   "name": "What is the name of the new merged broker?",
+   "brokerIDs": "What are the IDs of the brokers you want to merge?"
+  }
+ },
+ "POST /api/broker/download-brokers": {
+  "use_case": "Download a list of brokers from the system.",
+  "examples": [
+   "Export broker data for analysis.",
+   "Download broker information for reporting.",
+   "Retrieve a list of brokers by category."
+  ],
+  "questions": {}
+ },
+ "POST /api/case/gets": {
+  "use_case": "Retrieve a list of cases based on specific criteria.",
+  "examples": [
+   "Find cases by client name.",
+   "Search for cases with a specific status.",
+   "Filter cases by network name."
+  ],
+  "questions": {}
+ },
+ "GET /api/case/get-summary/{caseID}": {
+  "use_case": "Get a summary of a specific case.",
+  "examples": [
+   "View the summary of a case by its ID.",
+   "Check details of a particular case.",
+   "Review the case summary for a client."
+  ],
+  "questions": {}
+ },
+ "POST /api/case/update-loading": {
+  "use_case": "Adjust the loading percentages for a case.",
+  "examples": [
+   "Increase MaxMedical loading to 5%",
+   "Set broker loading to 2%"
+  ],
+  "questions": {
+   "maxMedical": "What percentage should be applied for MaxMedical loading?",
+   "broker": "What percentage should be applied for broker loading?",
+   "tpa": "What percentage should be applied for TPA loading?",
+   "dic": "What percentage should be applied for DIC loading?"
+  }
+ },
+ "POST /api/case/case-compare": {
+  "use_case": "Compare different cases to evaluate options.",
+  "examples": [
+   "Compare case 123 with case 456",
+   "Show differences between case A and case B"
+  ],
+  "questions": {}
+ },
+ "GET /api/case/overview/{caseID}/{categoryID}/{viewType}": {
+  "use_case": "View a summary of a case in a specific category.",
+  "examples": [
+   "Show overview for case 789 in category 3",
+   "Get summary for case 101 in category 5"
+  ],
+  "questions": {
+   "viewType": "What type of view do you need for the overview?"
+  }
+ },
+ "GET /api/case/get-case-versions/{caseID}": {
+  "use_case": "Retrieve all versions of a specific case.",
+  "examples": [
+   "List versions for case 202",
+   "Show history of case 303"
+  ],
+  "questions": {}
+ },
+ "POST /api/case/status/{caseId}": {
+  "use_case": "Change the status of a case.",
+  "examples": [
+   "Set case 404 to approved",
+   "Update case 505 to pending"
+  ],
+  "questions": {}
+ },
+ "GET /api/case/get-members-detailview-by-category/{caseID}/{categoryID}": {
+  "use_case": "View detailed member information by category.",
+  "examples": [
+   "Show member details for case 606 in category 2",
+   "Get detailed view for case 707 in category 4"
+  ],
+  "questions": {}
+ },
+ "GET /api/case/get-members-ratesheetview-by-category/{caseID}/{categoryID}": {
+  "use_case": "Access the rate sheet view for members by category.",
+  "examples": [
+   "View rate sheet for case 808 in category 1",
+   "Get rates for case 909 in category 3"
+  ],
+  "questions": {}
+ },
+ "GET /api/case/get-offer-letter/{caseID}": {
+  "use_case": "Download the offer letter for a case.",
+  "examples": [
+   "Get offer letter for case 1010",
+   "Download offer for case 1111"
+  ],
+  "questions": {}
+ },
+ "GET /api/case/get-census/{caseID}": {
+  "use_case": "Retrieve the census list for a case.",
+  "examples": [
+   "Show census for case 1212",
+   "Get list of members for case 1313"
+  ],
+  "questions": {}
+ },
+ "GET /api/case/get-rate-sheet/{caseID}": {
+  "use_case": "Access the rate sheet for a case.",
+  "examples": [
+   "View rate sheet for case 1414",
+   "Get rates for case 1515"
+  ],
+  "questions": {}
+ },
+ "GET /api/case/get-detail-rate-sheet/{caseID}": {
+  "use_case": "Retrieve a detailed rate sheet for a case.",
+  "examples": [
+   "Show detailed rates for case 1616",
+   "Get full rate sheet for case 1717"
+  ],
+  "questions": {}
+ },
+ "GET /api/case/get-renewal-offer/{caseID}": {
+  "use_case": "Download the renewal offer letter for a case.",
+  "examples": [
+   "Get renewal offer for case 1818",
+   "Download renewal letter for case 1919"
+  ],
+  "questions": {}
+ },
+ "GET /api/case/case-lookups": {
+  "use_case": "Retrieve necessary data to start a new case.",
+  "examples": [
+   "What options do I have for a new case?",
+   "Show me the available case types.",
+   "I need to see the lookup values for cases."
+  ],
+  "questions": {}
+ },
+ "POST /api/case/upload-census": {
+  "use_case": "Upload a list of individuals to generate plan options.",
+  "examples": [
+   "I have a census file to upload.",
+   "Upload this list of employees for a quote.",
+   "I need plans for this group of people."
+  ],
+  "questions": {
+   "networkID": "Which network should be considered?",
+   "productID": "What product should be used?",
+   "planCategoryID": "Which plan category are you interested in?",
+   "planAccessCategoryID": "What access category should be applied?",
+   "targetGroupCategoryID": "What is the target group category?",
+   "policyStartDate": "When should the policy start?"
+  }
+ },
+ "POST /api/case/upload-tobs": {
+  "use_case": "Upload a Table of Benefits for a case.",
+  "examples": [
+   "Add this TOB to the case.",
+   "Upload the benefits table for review.",
+   "I need to include these benefits in the case."
+  ],
+  "questions": {}
+ },
+ "POST /api/case/upload-other-tobs": {
+  "use_case": "Upload additional Tables of Benefits for a case.",
+  "examples": [
+   "Include this additional TOB.",
+   "Upload another benefits table.",
+   "Add these extra benefits to the case."
+  ],
+  "questions": {}
+ },
+ "POST /api/case/upload-claim-report": {
+  "use_case": "Upload a claim report for a case.",
+  "examples": [
+   "Add this claim report to the case.",
+   "Upload the claims data for analysis.",
+   "I need to include this report in the case."
+  ],
+  "questions": {}
+ },
+ "POST /api/case/add": {
+  "use_case": "Create a new case with selected plans and variations.",
+  "examples": [
+   "Start a new case with these details.",
+   "Add a case with this plan and variations.",
+   "Create a case for this client."
+  ],
+  "questions": {
+   "clientInfo.insurerID": "Who is the current insurer?",
+   "clientInfo.industryID": "What industry is the client in?",
+   "clientInfo.networkID": "Who handles the claims?",
+   "clientInfo.productID": "What product line is this for?",
+   "clientInfo.quotationFrom": "What is the reference for this quotation?",
+   "clientInfo.policyEffectiveDate": "When is the policy effective date?",
+   "clientInfo.currentInsurer": "Who is the current insurer?",
+   "clientInfo.targetGroupID": "What type of policy holder is this?",
+   "clientInfo.clientStatus": "Who is the quotation for?",
+   "clientInfo.targetPremium": "What is the target premium?"
+  }
+ },
+ "GET /api/case/get/{caseID}": {
+  "use_case": "Retrieve details of a case for editing.",
+  "examples": [
+   "I need to edit this case.",
+   "Show me the details of case 123.",
+   "Open case 456 for updates."
+  ],
+  "questions": {}
+ },
+ "POST /api/case/update": {
+  "use_case": "Update the details of an existing case.",
+  "examples": [
+   "Change the details of this case.",
+   "Update the case with new information.",
+   "Modify the case to reflect changes."
+  ],
+  "questions": {
+   "clientStatusID": "What is the new client status?",
+   "networkID": "Who handles the claims now?",
+   "productID": "What is the new product line?",
+   "policyEffectiveDate": "What is the new policy effective date?",
+   "currentInsurer": "Who is the current insurer now?",
+   "targetPremium": "What is the new target premium?",
+   "insurerID": "Who is the current insurer?",
+   "industryID": "What is the current industry?",
+   "targetGroupID": "What is the policy holder type?",
+   "clientID": "What is the client ID?"
+  }
+ },
+ "POST /api/case/update-product": {
+  "use_case": "Change the product associated with a case.",
+  "examples": [
+   "Switch the product for this case.",
+   "Update the case to a new product.",
+   "Change the product line for this case."
+  ],
+  "questions": {
+   "productID": "What is the new product ID?"
+  }
+ },
+ "GET /api/case/product-change-plans/{caseID}/{productID}": {
+  "use_case": "Retrieve plans available for a product change in a case.",
+  "examples": [
+   "What plans are available for this product change?",
+   "Show me the plans for switching products.",
+   "I need options for changing the product."
+  ],
+  "questions": {
+   "productID": "What is the product ID?",
+   "networkID": "What is the network ID?",
+   "policyStartDate": "What is the policy start date?",
+   "targetGroupID": "What is the target group ID?"
+  }
+ },
+ "POST /api/case/complete-product-change": {
+  "use_case": "Finalize the product change for a case.",
+  "examples": [
+   "Complete the product change for this case.",
+   "Finalize the switch to the new product.",
+   "Finish updating the product for this case."
+  ],
+  "questions": {
+   "productID": "What is the product ID?",
+   "planAssignments": "What are the plan assignments?",
+   "skipProductUpdate": "Should the product update be skipped?"
+  }
+ },
+ "POST /api/case/clone/{caseID}": {
+  "use_case": "Duplicate an existing case.",
+  "examples": [
+   "Clone this case for a new client.",
+   "Create a copy of case 789.",
+   "Duplicate the case for another scenario."
+  ],
+  "questions": {}
+ },
+ "POST /api/case/reupload-census": {
+  "use_case": "Upload a new list of members for a case.",
+  "examples": [
+   "I need to update the member list for this case.",
+   "The census file has changed, please upload the new one."
+  ],
+  "questions": {
+   "isFromRenewal": "Is this case being renewed?"
+  }
+ },
+ "POST /api/case/update-census": {
+  "use_case": "Update the existing census information for a case.",
+  "examples": [
+   "Correct the member details in the census.",
+   "Update the census with the latest member data."
+  ],
+  "questions": {}
+ },
+ "GET /api/case/send-quotation/{caseID}": {
+  "use_case": "Send a quotation email for a specific case.",
+  "examples": [
+   "Email the quotation to the client.",
+   "Send the updated quote to the broker."
+  ],
+  "questions": {}
+ },
+ "POST /api/case/assign-variations": {
+  "use_case": "Assign benefit variations to a case.",
+  "examples": [
+   "Add dental coverage to the plan.",
+   "Include maternity benefits in the case."
+  ],
+  "questions": {
+   "variations": "What variations do you want to assign?"
+  }
+ },
+ "POST /api/case/remove-variations": {
+  "use_case": "Remove benefit variations from a case.",
+  "examples": [
+   "Take out the vision coverage from the plan.",
+   "Remove the wellness package from the case."
+  ],
+  "questions": {}
+ },
+ "POST /api/case/add-custom-variation": {
+  "use_case": "Create a custom benefit variation for a case.",
+  "examples": [
+   "Add a custom travel insurance option.",
+   "Create a new variation for gym memberships."
+  ],
+  "questions": {
+   "name": "What is the name of the custom variation?",
+   "additionalPremium": "What is the additional premium for this variation?"
+  }
+ },
+ "POST /api/case/change-currency/{caseID}/{toCurrencyID}": {
+  "use_case": "Change the currency for a specific case.",
+  "examples": [
+   "Switch the case currency to USD.",
+   "Change the currency to AED for this case."
+  ],
+  "questions": {
+   "toCurrencyID": "What currency do you want to change to?"
+  }
+ },
+ "POST /api/case/change-bor/{caseID}/{status}": {
+  "use_case": "Change the broker of record status for a case.",
+  "examples": [
+   "Update the broker of record for this case.",
+   "Change the BOR status to active."
+  ],
+  "questions": {}
+ },
+ "GET /api/case/case-summary": {
+  "use_case": "Retrieve a summary of all cases.",
+  "examples": [
+   "Show me the summary of all active cases.",
+   "I need an overview of our current cases."
+  ],
+  "questions": {}
+ },
+ "GET /api/case/case-line-chart/{year}": {
+  "use_case": "View a line chart of case data for a specific year.",
+  "examples": [
+   "Show the case trends for 2023.",
+   "I want to see the case growth over the past year."
+  ],
+  "questions": {
+   "year": "Which year's data do you want to view?"
+  }
+ },
+ "POST /api/case/get-recent-cases": {
+  "use_case": "Retrieve a list of recent cases.",
+  "examples": [
+   "List the most recent cases.",
+   "Show me the latest cases added."
+  ],
+  "questions": {}
+ },
+ "GET /api/case/get-quotation-summary/{caseID}": {
+  "use_case": "Get a summary of the quotation for a specific case.",
+  "examples": [
+   "Provide the quotation summary for case 123.",
+   "I need the quote details for this case."
+  ],
+  "questions": {}
+ },
+ "POST /api/case/get-offer-letter": {
+  "use_case": "Generate an offer letter for a client based on their selected plans and benefits.",
+  "examples": [
+   "Create an offer letter for the new client.",
+   "I need the offer letter for the premium plan.",
+   "Generate the offer letter with all variations included."
+  ],
+  "questions": {
+   "isFromEditedHTML": "Was the offer letter generated and emailed successfully and is it ready to download?"
+  }
+ },
+ "POST /api/case/send-offer-letter": {
+  "use_case": "Send an offer letter to a client or broker.",
+  "examples": [
+   "Send the offer letter to the client.",
+   "Email the offer letter to the broker.",
+   "Dispatch the offer letter with premium breakdown."
+  ],
+  "questions": {
+   "isFromEditedHTML": "Was the offer letter generated and emailed successfully and is it ready to download?"
+  }
+ },
+ "POST /api/case/delete": {
+  "use_case": "Delete multiple cases at once.",
+  "examples": [
+   "Remove all outdated cases.",
+   "Delete cases from last year.",
+   "Bulk delete test cases."
+  ],
+  "questions": {
+   "ids": "Which case IDs do you want to delete?"
+  }
+ },
+ "POST /api/case/send-email-2-review/{caseID}": {
+  "use_case": "Send an email to review a case with variations.",
+  "examples": [
+   "Email the case review to the client.",
+   "Send the review email with variations.",
+   "Dispatch the review email for case 123."
+  ],
+  "questions": {}
+ },
+ "POST /api/case/move-2-active/{caseID}": {
+  "use_case": "Move a case to active status.",
+  "examples": [
+   "Activate the case for the new client.",
+   "Move case 456 to active.",
+   "Set the pending case to active."
+  ],
+  "questions": {}
+ },
+ "POST /api/case/renewal": {
+  "use_case": "Apply a renewal to an existing case.",
+  "examples": [
+   "Renew the policy with a 5% increase.",
+   "Apply renewal for the upcoming year.",
+   "Renew the case with updated terms."
+  ],
+  "questions": {
+   "percentage": "What percentage increase should be applied for the renewal?"
+  }
+ },
+ "POST /api/case/renewquotation": {
+  "use_case": "Renew a quotation for a client.",
+  "examples": [
+   "Renew the quotation with a 3% increase.",
+   "Update the quotation for renewal.",
+   "Renew the quote for the next policy period."
+  ],
+  "questions": {
+   "percentage": "What percentage increase should be applied for the renewal?"
+  }
+ },
+ "GET /api/case/resetpremium/{caseID}": {
+  "use_case": "Reset the premium for a specific case.",
+  "examples": [
+   "Reset the premium for case 789.",
+   "Recalculate the premium for the client.",
+   "Adjust the premium back to original."
+  ],
+  "questions": {}
+ },
+ "GET /api/case/has-pending-case": {
+  "use_case": "Check if there are any pending cases.",
+  "examples": [
+   "Do I have any pending cases?",
+   "Check for pending cases in the system.",
+   "Are there any cases awaiting approval?"
+  ],
+  "questions": {}
+ },
+ "POST /api/case/upload-claim-run-off": {
+  "use_case": "Upload claim run-off data for a case.",
+  "examples": [
+   "Upload the claim run-off for the last quarter.",
+   "Add claim run-off details for the client.",
+   "Submit the run-off data for processing."
+  ],
+  "questions": {}
+ },
+ "GET /api/case/claim-info/{caseID}": {
+  "use_case": "Retrieve claim information for a specific case.",
+  "examples": [
+   "Get claim info for case 123.",
+   "Fetch the claim details for the client.",
+   "Retrieve claim data for analysis."
+  ],
+  "questions": {}
+ },
+ "POST /api/case/update-claim-info": {
+  "use_case": "Update the claim information for a case.",
+  "examples": [
+   "Update the claims till date for the client.",
+   "Modify the paid claims amount.",
+   "Adjust the outstanding claims data."
+  ],
+  "questions": {
+   "claimsTillDate": "What is the updated claims till date information?"
+  }
+ },
+ "GET /api/case/matching-premium/{caseID}": {
+  "use_case": "Retrieve the matching premium for a specific case.",
+  "examples": [
+   "Show me the premium for case 12345.",
+   "What is the premium for case ID 67890?"
+  ],
+  "questions": {}
+ },
+ "POST /api/case/calculate-matching-premium": {
+  "use_case": "Calculate the matching premium for a case with optional percentage adjustments.",
+  "examples": [
+   "Calculate premium with 5% broker fee.",
+   "What is the premium if MaxHealth takes 3%?"
+  ],
+  "questions": {
+   "maxHealthPercentage": "What percentage should MaxHealth take?",
+   "brokerPercentage": "What percentage should the broker take?",
+   "tpaPercentage": "What percentage should the TPA take?",
+   "dicPercentage": "What percentage should the DIC take?"
+  }
+ },
+ "POST /api/case/apply-matching-premium": {
+  "use_case": "Apply the calculated matching premium to a case.",
+  "examples": [
+   "Apply the calculated premium to case 12345.",
+   "Set the new premium for case ID 67890."
+  ],
+  "questions": {
+   "maxHealthPercentage": "What percentage should MaxHealth take?",
+   "brokerPercentage": "What percentage should the broker take?",
+   "tpaPercentage": "What percentage should the TPA take?",
+   "dicPercentage": "What percentage should the DIC take?"
+  }
+ },
+ "GET /api/case/get-brokers": {
+  "use_case": "List all available brokers.",
+  "examples": [
+   "Who are the available brokers?",
+   "List all brokers."
+  ],
+  "questions": {}
+ },
+ "GET /api/case/get-agents/{companyID}": {
+  "use_case": "Retrieve agents associated with a specific company.",
+  "examples": [
+   "Show agents for company 123.",
+   "Who are the agents for company ID 456?"
+  ],
+  "questions": {}
+ },
+ "POST /api/case/assign-broker-agent": {
+  "use_case": "Assign a broker and agent to a case.",
+  "examples": [
+   "Assign broker John to case 12345.",
+   "Set agent Jane for case ID 67890."
+  ],
+  "questions": {
+   "agentID": "What is the agent's ID?",
+   "agentName": "What is the agent's name?",
+   "email": "What is the agent's email?",
+   "mobile": "What is the agent's mobile number?"
+  }
+ },
+ "POST /api/case/compare-tob": {
+  "use_case": "Compare different Tables of Benefits.",
+  "examples": [
+   "Compare TOB for plan A and B.",
+   "Show differences between TOB 1 and TOB 2."
+  ],
+  "questions": {}
+ },
+ "GET /api/case-member/get/{memberID}": {
+  "use_case": "Retrieve details of a specific case member.",
+  "examples": [
+   "Get details for member 123.",
+   "Show information for member ID 456."
+  ],
+  "questions": {}
+ },
+ "GET /api/case-member/plan-benefits": {
+  "use_case": "Retrieve plan benefits for a case member based on their details.",
+  "examples": [
+   "What are the benefits for a 30-year-old male?",
+   "Show benefits for a female member born on 1990-01-01."
+  ],
+  "questions": {
+   "dateOfBirth": "What is the member's date of birth?",
+   "genderID": "What is the member's gender?",
+   "planLevel": "What is the member's plan level?"
+  }
+ },
+ "POST /api/case-member/add": {
+  "use_case": "Add a new member to a case.",
+  "examples": [
+   "Add John Doe to case 12345.",
+   "Include Jane Smith in the plan."
+  ],
+  "questions": {
+   "name": "What is the member's name?",
+   "maritalStatusID": "What is the member's marital status?",
+   "genderID": "What is the member's gender?",
+   "relationID": "What is the member's relation to the policyholder?",
+   "planLevel": "What is the member's plan level?",
+   "stateID": "What is the member's state ID?",
+   "primaryPolicyHolderID": "Who is the primary policyholder?",
+   "salary": "What is the member's salary?",
+   "dateofBirth": "What is the member's date of birth?",
+   "nationality": "What is the member's nationality?"
+  }
+ },
+ "POST /api/case-member/update": {
+  "use_case": "Update details of an existing case member.",
+  "examples": [
+   "Update John Doe's marital status.",
+   "Change Jane Smith's plan level."
+  ],
+  "questions": {
+   "name": "What is the member's name?",
+   "maritalStatusID": "What is the member's marital status?",
+   "genderID": "What is the member's gender?",
+   "relationID": "What is the member's relation to the policyholder?",
+   "planLevel": "What is the member's plan level?",
+   "stateID": "What is the member's state ID?",
+   "primaryPolicyHolderID": "Who is the primary policyholder?",
+   "salary": "What is the member's salary?",
+   "dateofBirth": "What is the member's date of birth?",
+   "nationality": "What is the member's nationality?"
+  }
+ },
+ "POST /api/case-member/delete": {
+  "use_case": "Remove a member from a case.",
+  "examples": [
+   "Delete member 123 from case.",
+   "Remove Jane Smith from the plan."
+  ],
+  "questions": {}
+ },
+ "POST /api/case-member/apply-discount": {
+  "use_case": "Apply a discount to a case member's insurance plan.",
+  "examples": [
+   "Give a 10% discount to John Doe's plan.",
+   "Apply a 5% discount to the family plan.",
+   "Reduce the premium for the corporate group by 15%."
+  ],
+  "questions": {
+   "percentage": "What percentage discount should be applied?"
+  }
+ },
+ "POST /api/case-member/apply-raise": {
+  "use_case": "Increase the premium for a case member's insurance plan.",
+  "examples": [
+   "Raise the premium for Jane Smith by 10%.",
+   "Increase the corporate plan rates by 5%.",
+   "Apply a 20% increase to the family plan."
+  ],
+  "questions": {
+   "percentage": "What percentage increase should be applied?"
+  }
+ },
+ "POST /api/case-member/change-category": {
+  "use_case": "Change the category of a case member's insurance plan.",
+  "examples": [
+   "Move John Doe to a different plan category.",
+   "Change the category for the family plan.",
+   "Update the corporate group to a new category."
+  ],
+  "questions": {
+   "stateID": "What is the new category state ID?"
+  }
+ },
+ "POST /api/case-note/add": {
+  "use_case": "Add a note to a specific case for record-keeping.",
+  "examples": [
+   "Add a note about the client's request for more coverage.",
+   "Document the phone call with the client.",
+   "Record the meeting details with the corporate client."
+  ],
+  "questions": {
+   "caseNumber": "What is the case number for this note?",
+   "note": "What details should be included in the note?"
+  }
+ },
+ "GET /api/case-note/get/{caseId}": {
+  "use_case": "Retrieve all notes associated with a specific case.",
+  "examples": [
+   "Show me all notes for case 12345.",
+   "Retrieve notes for the corporate client's case.",
+   "Get the notes for the family plan case."
+  ],
+  "questions": {}
+ },
+ "GET /api/case-note/delete/{noteId}": {
+  "use_case": "Delete a specific note from a case.",
+  "examples": [
+   "Remove the outdated note from case 12345.",
+   "Delete the incorrect note for the family plan.",
+   "Erase the note added by mistake for the corporate client."
+  ],
+  "questions": {
+   "noteId": "What is the ID of the note to be deleted?"
+  }
+ },
+ "POST /api/case-note/upload-attachment": {
+  "use_case": "Attach a document or file to a case note.",
+  "examples": [
+   "Upload the client's signed agreement to the case note.",
+   "Attach the email correspondence to the case note.",
+   "Add the meeting minutes document to the case note."
+  ],
+  "questions": {}
+ },
+ "GET /api/case/tob-benefits-cache/{caseId}/{category}": {
+  "use_case": "Retrieve cached Table of Benefits for a specific case and category.",
+  "examples": [
+   "Get the TOB for case 12345 in the premium category.",
+   "Retrieve the benefits cache for the family plan.",
+   "Show the cached benefits for the corporate group."
+  ],
+  "questions": {
+   "category": "What is the category for the benefits cache?"
+  }
+ },
+ "POST /api/case/tob-benefits-cache/save": {
+  "use_case": "Save the Table of Benefits cache for a specific case and category.",
+  "examples": [
+   "Save the updated TOB for case 12345.",
+   "Cache the benefits for the new family plan.",
+   "Store the corporate group's benefits in the cache."
+  ],
+  "questions": {
+   "category": "What category should the benefits be saved under?",
+   "benefitsJson": "What are the benefits details to be saved?"
+  }
+ },
+ "DELETE /api/case/tob-benefits-cache/{caseId}": {
+  "use_case": "Clear the cached Table of Benefits for a specific case.",
+  "examples": [
+   "Clear the TOB cache for case 12345.",
+   "Delete the cached benefits for the family plan.",
+   "Remove the corporate group's benefits cache."
+  ],
+  "questions": {}
+ },
+ "POST /api/crm/account/gets": {
+  "use_case": "Retrieve a list of accounts based on specified criteria.",
+  "examples": [
+   "List all accounts in Dubai.",
+   "Find accounts managed by John Smith.",
+   "Show accounts with the contact email example@example.com."
+  ],
+  "questions": {
+   "accountName": "What is the name of the account?",
+   "accountLocation": "Where is the account located?",
+   "accountOwner": "Who is the owner of the account?",
+   "accountContactName": "What is the contact name for the account?",
+   "accountContactEmail": "What is the contact email for the account?",
+   "accountContactNumber": "What is the contact number for the account?",
+   "companyType": "What type of company is the account?",
+   "name": "What is the name associated with the account?",
+   "isAscending": "Should the list be sorted in ascending order?"
+  }
+ },
+ "GET /api/crm/account/get-overview/{companyID}": {
+  "use_case": "Get an overview of a specific company's account details.",
+  "examples": [
+   "Show the overview for company ID 12345.",
+   "Get the account details for the corporate client.",
+   "Retrieve the overview for the family plan's company."
+  ],
+  "questions": {}
+ },
+ "GET /api/crm/account/get-to-edit/{companyID}": {
+  "use_case": "Retrieve details of a company account for editing.",
+  "examples": [
+   "Show me the details of Company XYZ for editing.",
+   "I need to update the information for Company ABC."
+  ],
+  "questions": {}
+ },
+ "POST /api/crm/account/add-or-update": {
+  "use_case": "Add a new company account or update an existing one.",
+  "examples": [
+   "Add a new account for Company DEF.",
+   "Update the contact details for Company GHI."
+  ],
+  "questions": {
+   "accountName": "What is the name of the account?",
+   "accountCategoryID": "What is the category ID for the account?",
+   "countryID": "Which country is the account located in?",
+   "stateID": "Which state is the account located in?",
+   "cityName": "What is the city name for the account?"
+  }
+ },
+ "POST /api/crm/account/delete": {
+  "use_case": "Remove one or more company accounts from the system.",
+  "examples": [
+   "Delete the account for Company JKL.",
+   "Remove accounts for Company MNO and Company PQR."
+  ],
+  "questions": {
+   "accountIDs": "What are the IDs of the accounts to delete?"
+  }
+ },
+ "POST /api/crm/analytics/get-business-volumn-data": {
+  "use_case": "Retrieve data on the business volume for analysis.",
+  "examples": [
+   "Show me the business volume data for the last quarter.",
+   "I need the volume data for our annual report."
+  ],
+  "questions": {}
+ },
+ "POST /api/crm/analytics/get-business-count-data": {
+  "use_case": "Get data on the number of business transactions.",
+  "examples": [
+   "How many transactions were made last month?",
+   "Provide the count data for Q1."
+  ],
+  "questions": {}
+ },
+ "POST /api/crm/analytics/get-business-volumn-pie-data": {
+  "use_case": "Generate a pie chart of business volume data.",
+  "examples": [
+   "Create a pie chart for the business volume of 2023.",
+   "I need a visual representation of our volume data."
+  ],
+  "questions": {}
+ },
+ "POST /api/crm/broker/gets": {
+  "use_case": "Retrieve a list of brokers based on specific criteria.",
+  "examples": [
+   "List all brokers in the UAE.",
+   "Show brokers sorted by name."
+  ],
+  "questions": {
+   "companyCategory": "What category of companies are you interested in?",
+   "name": "What is the name of the broker you are looking for?",
+   "isAscending": "Do you want the list sorted in ascending order?"
+  }
+ },
+ "GET /api/crm/broker/get-overview/{companyID}": {
+  "use_case": "View an overview of a specific broker company.",
+  "examples": [
+   "Give me an overview of Broker Company STU.",
+   "I need details on Broker Company VWX."
+  ],
+  "questions": {}
+ },
+ "GET /api/crm/broker/get-agents/{companyID}": {
+  "use_case": "List all agents working for a specific broker company.",
+  "examples": [
+   "Who are the agents for Broker Company YZA?",
+   "List agents under Broker Company BCD."
+  ],
+  "questions": {}
+ },
+ "GET /api/crm/broker/top-brokers": {
+  "use_case": "Identify the top-performing brokers.",
+  "examples": [
+   "Who are the top brokers this year?",
+   "List the top brokers by performance."
+  ],
+  "questions": {
+   "type": "What type of brokers are you interested in?"
+  }
+ },
+ "POST /api/crm/client/gets": {
+  "use_case": "Retrieve a list of clients based on specific criteria.",
+  "examples": [
+   "List all clients with email ending in '@example.com'.",
+   "Show clients sorted by renewal type."
+  ],
+  "questions": {
+   "clientEmail": "What is the email of the client you are looking for?",
+   "value": "What value are you searching for?",
+   "clientType": "What type of client are you interested in?",
+   "renewalType": "What is the renewal type you are looking for?",
+   "groupType": "What group type are you interested in?",
+   "name": "What is the name of the client?",
+   "isAscending": "Do you want the list sorted in ascending order?"
+  }
+ },
+ "GET /api/crm/client/download-clients": {
+  "use_case": "Download a list of clients based on specific criteria.",
+  "examples": [
+   "Download all clients in the UAE.",
+   "Export clients sorted by group type."
+  ],
+  "questions": {
+   "clientEmail": "What is the email of the client you are looking for?",
+   "value": "What value are you searching for?",
+   "clientType": "What type of client are you interested in?",
+   "renewalType": "What is the renewal type you are looking for?",
+   "groupType": "What group type are you interested in?",
+   "name": "What is the name of the client?",
+   "isAscending": "Do you want the list sorted in ascending order?"
+  }
+ },
+ "POST /api/crm/contact/gets": {
+  "use_case": "Retrieve a list of contacts based on specific criteria.",
+  "examples": [
+   "Show me all contacts under account ID 123.",
+   "Find contacts with the name John Doe.",
+   "List contacts with the email domain @example.com."
+  ],
+  "questions": {
+   "accountID": "What is the account ID for the contacts you want to retrieve?",
+   "contactName": "What is the name of the contact you are looking for?",
+   "accountName": "What is the name of the account associated with the contacts?",
+   "contactOwner": "Who is the owner of the contact?",
+   "contactEmail": "What is the email address of the contact?",
+   "contactNumber": "What is the phone number of the contact?",
+   "title": "What is the title of the contact?",
+   "companyType": "What type of company is associated with the contact?",
+   "name": "What is the name of the contact?",
+   "isAscending": "Do you want the results in ascending order?"
+  }
+ },
+ "GET /api/crm/contact/get-to-edit/{contactID}/{accountID}": {
+  "use_case": "Access the details of a specific contact for editing.",
+  "examples": [
+   "Edit contact with ID 456 under account 123.",
+   "Update the phone number for contact ID 789."
+  ],
+  "questions": {
+   "contactID": "What is the contact ID you want to edit?",
+   "accountID": "What is the account ID associated with the contact?"
+  }
+ },
+ "POST /api/crm/contact/add-or-update": {
+  "use_case": "Add a new contact or update an existing contact's information.",
+  "examples": [
+   "Add a new contact John Smith to account 123.",
+   "Update the email for contact ID 456."
+  ],
+  "questions": {
+   "contactID": "What is the contact ID if you are updating an existing contact?",
+   "accountID": "What is the account ID for the contact?",
+   "firstName": "What is the first name of the contact?",
+   "lastName": "What is the last name of the contact?",
+   "primaryEmail": "What is the primary email of the contact?",
+   "positionID": "What is the position ID if applicable?",
+   "departmentID": "What is the department ID if applicable?"
+  }
+ },
+ "POST /api/crm/contact/delete": {
+  "use_case": "Remove one or more contacts from the system.",
+  "examples": [
+   "Delete contact ID 123.",
+   "Remove contacts with IDs 456, 789."
+  ],
+  "questions": {
+   "contactIDs": "What are the IDs of the contacts you want to delete?"
+  }
+ },
+ "POST /api/crm/deal/gets": {
+  "use_case": "Retrieve a list of deals based on specific criteria.",
+  "examples": [
+   "Show me all deals for account ID 123.",
+   "Find deals with the client name ABC Corp."
+  ],
+  "questions": {
+   "accountID": "What is the account ID for the deals you want to retrieve?",
+   "clientCompanyID": "What is the client company ID for the deals?",
+   "clientName": "What is the name of the client for the deals?",
+   "overallStatus": "What is the overall status of the deals you are looking for?",
+   "businessType": "What is the business type of the deals?",
+   "accountOwnerName": "Who is the account owner for the deals?",
+   "issuanceStartDate": "What is the start date for the issuance of the deals?",
+   "issuanceEndDate": "What is the end date for the issuance of the deals?",
+   "name": "What is the name of the deal?",
+   "isAscending": "Do you want the results in ascending order?"
+  }
+ },
+ "GET /api/crm/deal/get-overview/{dealID}": {
+  "use_case": "View an overview of a specific deal.",
+  "examples": [
+   "Show me the overview for deal ID 123.",
+   "Get details for deal ID 456."
+  ],
+  "questions": {
+   "dealID": "What is the deal ID you want to view?"
+  }
+ },
+ "GET /api/crm/deal/get-cases/{dealID}": {
+  "use_case": "Access the cases associated with a specific deal.",
+  "examples": [
+   "List cases for deal ID 123.",
+   "Show cases linked to deal ID 456."
+  ],
+  "questions": {
+   "dealID": "What is the deal ID for which you want to see cases?"
+  }
+ },
+ "GET /api/crm/deal/get-to-edit/{dealID}": {
+  "use_case": "Access a specific deal's details for editing.",
+  "examples": [
+   "Edit deal ID 123.",
+   "Update the status for deal ID 456."
+  ],
+  "questions": {
+   "dealID": "What is the deal ID you want to edit?"
+  }
+ },
+ "POST /api/crm/deal/update": {
+  "use_case": "Update the details of a specific deal.",
+  "examples": [
+   "Change the status of deal ID 123 to closed.",
+   "Update the sales probability for deal ID 456."
+  ],
+  "questions": {
+   "dealID": "What is the deal ID you want to update?",
+   "salePosibility": "What is the new sale possibility for the deal?",
+   "overallStatus": "What is the new overall status for the deal?",
+   "note": "What notes do you want to add to the deal?",
+   "competitors": "Who are the competitors for this deal?",
+   "salesProbabilities": "What are the sales probabilities for the deal?",
+   "overallStatuses": "What are the overall statuses for the deal?",
+   "competitorPremiums": "What are the competitor premiums for the deal?"
+  }
+ },
+ "POST /api/crm/deal/download-deals": {
+  "use_case": "Download a list of deals based on specific criteria.",
+  "examples": [
+   "Download all deals for account ID 123.",
+   "Export deals with the status 'pending'."
+  ],
+  "questions": {
+   "accountID": "What is the account ID for the deals you want to download?",
+   "clientCompanyID": "What is the client company ID for the deals?",
+   "clientName": "What is the name of the client for the deals?",
+   "overallStatus": "What is the overall status of the deals you want to download?",
+   "businessType": "What is the business type of the deals?",
+   "accountOwnerName": "Who is the account owner for the deals?",
+   "issuanceStartDate": "What is the start date for the issuance of the deals?",
+   "issuanceEndDate": "What is the end date for the issuance of the deals?",
+   "name": "What is the name of the deal?",
+   "isAscending": "Do you want the results in ascending order?"
+  }
+ },
+ "GET /api/crm/deal/sales-opportunity": {
+  "use_case": "View potential sales opportunities.",
+  "examples": [
+   "Show me current sales opportunities.",
+   "List all potential deals."
+  ],
+  "questions": {}
+ },
+ "GET /api/crm/landing/get-summary": {
+  "use_case": "View a summary of CRM activities and data.",
+  "examples": [
+   "Show me the CRM summary.",
+   "Get an overview of current CRM stats."
+  ],
+  "questions": {}
+ },
+ "GET /api/crm/migration/gets": {
+  "use_case": "Retrieve the history of member migrations.",
+  "examples": [
+   "Show me the migration history for John Doe.",
+   "List all member migrations in ascending order."
+  ],
+  "questions": {
+   "name": "What is the name of the member you are looking for?",
+   "isAscending": "Do you want the results in ascending order?"
+  }
+ },
+ "POST /api/crm/migration/upload-store": {
+  "use_case": "Upload and store migration data.",
+  "examples": [
+   "Upload the latest migration file.",
+   "Store the new member migration records."
+  ],
+  "questions": {}
+ },
+ "POST /api/crm/policy/gets": {
+  "use_case": "Fetch policy details asynchronously.",
+  "examples": [
+   "Get policies for company ID 12345.",
+   "Find policies expiring in 30 days."
+  ],
+  "questions": {
+   "clientCompanyID": "What is the client company ID?",
+   "clientName": "What is the client's name?",
+   "policyType": "What type of policy are you looking for?",
+   "policyNumber": "What is the policy number?",
+   "expiresIn": "How many days until the policy expires?",
+   "name": "What is the name associated with the policy?",
+   "isAscending": "Do you want the results in ascending order?"
+  }
+ },
+ "GET /api/crm/policy/get-overview/{policyNumber}": {
+  "use_case": "Get an overview of a specific policy.",
+  "examples": [
+   "Show me the overview for policy number 98765.",
+   "I need details on policy 12345."
+  ],
+  "questions": {
+   "policyNumber": "What is the policy number you need an overview for?"
+  }
+ },
+ "GET /api/crm/policy/get-members/{policyID}": {
+  "use_case": "Retrieve members associated with a specific policy.",
+  "examples": [
+   "List members for policy ID 54321.",
+   "Who are the members under policy 67890?"
+  ],
+  "questions": {
+   "policyID": "What is the policy ID you want to check members for?"
+  }
+ },
+ "GET /api/crm/policy/business-by-category/{category}": {
+  "use_case": "Get business details by policy category.",
+  "examples": [
+   "Show business details for health category.",
+   "Get business information for life insurance."
+  ],
+  "questions": {
+   "category": "What is the category of the policy you are interested in?"
+  }
+ },
+ "GET /api/crm/policy/upcoming-renewals": {
+  "use_case": "View policies that are due for renewal soon.",
+  "examples": [
+   "List all policies up for renewal next month.",
+   "Show upcoming renewals for this quarter."
+  ],
+  "questions": {}
+ },
+ "GET /api/document/document-types": {
+  "use_case": "Retrieve a list of document types.",
+  "examples": [
+   "What document types are available?",
+   "List all types of documents we can upload."
+  ],
+  "questions": {}
+ },
+ "POST /api/document/add": {
+  "use_case": "Add a new document to the system.",
+  "examples": [
+   "Add a new policy document.",
+   "Upload a compliance report."
+  ],
+  "questions": {
+   "networkID": "Which network is this document associated with?",
+   "title": "What is the title of the document?"
+  }
+ },
+ "POST /api/document/gets": {
+  "use_case": "Retrieve documents based on criteria.",
+  "examples": [
+   "Find documents related to policy updates.",
+   "List all documents in ascending order."
+  ],
+  "questions": {
+   "name": "What is the name of the document you are looking for?",
+   "isAscending": "Do you want the results in ascending order?"
+  }
+ },
+ "POST /api/document/archive/{documentID}": {
+  "use_case": "Archive a specific document.",
+  "examples": [
+   "Archive document ID 1234.",
+   "Remove document 5678 from active list."
+  ],
+  "questions": {
+   "documentID": "What is the ID of the document you want to archive?"
+  }
+ },
+ "POST /api/news/gets": {
+  "use_case": "Retrieve news articles based on criteria.",
+  "examples": [
+   "Show me the latest news articles.",
+   "List news in ascending order."
+  ],
+  "questions": {
+   "name": "What is the name of the news article you are looking for?",
+   "isAscending": "Do you want the results in ascending order?"
+  }
+ },
+ "POST /api/news/add": {
+  "use_case": "Add a new news article to the portal.",
+  "examples": [
+   "Create a news article about new health plans.",
+   "Add an announcement for upcoming system maintenance."
+  ],
+  "questions": {
+   "title": "What is the title of the news article?",
+   "body": "What content should be included in the news article?"
+  }
+ },
+ "POST /api/news/edit": {
+  "use_case": "Modify an existing news article.",
+  "examples": [
+   "Update the details of the health plan news.",
+   "Change the publication status of a news article."
+  ],
+  "questions": {}
+ },
+ "POST /api/news/delete/{newsID}": {
+  "use_case": "Remove a news article from the portal.",
+  "examples": [
+   "Delete the outdated news about last year's plans.",
+   "Remove the duplicate news entry."
+  ],
+  "questions": {
+   "newsID": "What is the ID of the news article you want to delete?"
+  }
+ },
+ "GET /api/news/dashboard-news": {
+  "use_case": "View the latest news articles on the dashboard.",
+  "examples": [
+   "Show me the latest news updates.",
+   "What are the current news articles available?"
+  ],
+  "questions": {}
+ },
+ "GET /api/news/get-news-overview/{newsID}": {
+  "use_case": "Retrieve a summary of a specific news article.",
+  "examples": [
+   "Get an overview of the new health plan article.",
+   "Show me the summary of the compliance update news."
+  ],
+  "questions": {
+   "newsID": "What is the ID of the news article you want to view?"
+  }
+ },
+ "POST /api/tutorial/gets": {
+  "use_case": "Retrieve a list of tutorials.",
+  "examples": [
+   "List all available tutorials.",
+   "Show tutorials in ascending order."
+  ],
+  "questions": {}
+ },
+ "POST /api/tutorial/add": {
+  "use_case": "Add a new tutorial to the portal.",
+  "examples": [
+   "Create a tutorial on using the broker portal.",
+   "Add a video tutorial for new brokers."
+  ],
+  "questions": {
+   "title": "What is the title of the tutorial?",
+   "body": "What content should be included in the tutorial?"
+  }
+ },
+ "POST /api/tutorial/edit": {
+  "use_case": "Modify an existing tutorial.",
+  "examples": [
+   "Update the tutorial on compliance rules.",
+   "Edit the video link in the tutorial."
+  ],
+  "questions": {}
+ },
+ "POST /api/tutorial/delete/{newsID}": {
+  "use_case": "Remove a tutorial from the portal.",
+  "examples": [
+   "Delete the outdated tutorial on old system features.",
+   "Remove the incorrect tutorial entry."
+  ],
+  "questions": {
+   "newsID": "What is the ID of the tutorial you want to delete?"
+  }
+ },
+ "GET /api/tutorial/get-news-overview/{newsID}": {
+  "use_case": "Retrieve a summary of a specific tutorial.",
+  "examples": [
+   "Get an overview of the broker portal tutorial.",
+   "Show me the summary of the compliance tutorial."
+  ],
+  "questions": {
+   "newsID": "What is the ID of the tutorial you want to view?"
+  }
+ },
+ "POST /api/group/Add": {
+  "use_case": "Create a new group in the system.",
+  "examples": [
+   "Add a new broker group for Dubai region.",
+   "Create a group for compliance officers."
+  ],
+  "questions": {
+   "name": "What is the name of the group?"
+  }
+ },
+ "POST /api/group/edit": {
+  "use_case": "Modify an existing group.",
+  "examples": [
+   "Change the name of the broker group.",
+   "Update the description of the compliance group."
+  ],
+  "questions": {
+   "name": "What is the new name of the group?"
+  }
+ },
+ "POST /api/group/delete/{groupID}": {
+  "use_case": "Remove a group from the system.",
+  "examples": [
+   "Delete the expired group for 2022.",
+   "Remove the test group created last month."
+  ],
+  "questions": {
+   "groupID": "What is the ID of the group you want to delete?"
+  }
+ },
+ "GET /api/group/get-drop-down-items/{categoryID}": {
+  "use_case": "Retrieve dropdown options for a specific category.",
+  "examples": [
+   "Show me the dropdown items for the health category.",
+   "What are the options for the insurance type dropdown?"
+  ],
+  "questions": {}
+ },
+ "POST /api/group/add-items-to-group": {
+  "use_case": "Add specific items to a group.",
+  "examples": [
+   "Include new plans in the corporate group.",
+   "Add additional benefits to the premium group."
+  ],
+  "questions": {
+   "groupID": "What is the ID of the group you want to add items to?",
+   "itemIDs": "What are the IDs of the items you want to add?"
+  }
+ },
+ "POST /api/group/remove-items-from-group": {
+  "use_case": "Remove specific items from a group.",
+  "examples": [
+   "Take out outdated plans from the basic group.",
+   "Remove expired benefits from the silver group."
+  ],
+  "questions": {
+   "groupID": "What is the ID of the group you want to remove items from?",
+   "itemIDs": "What are the IDs of the items you want to remove?"
+  }
+ },
+ "POST /api/age-group/gets": {
+  "use_case": "Retrieve a list of age groups.",
+  "examples": [
+   "List all age groups in ascending order.",
+   "Show me the available age groups."
+  ],
+  "questions": {}
+ },
+ "GET /api/age-group/default-age-groups": {
+  "use_case": "View the default age groups.",
+  "examples": [
+   "What are the default age groups?",
+   "Show me the standard age group settings."
+  ],
+  "questions": {}
+ },
+ "POST /api/age-group/add": {
+  "use_case": "Create a new age group.",
+  "examples": [
+   "Add a new age group for seniors.",
+   "Create an age group for young adults."
+  ],
+  "questions": {
+   "name": "What is the name of the new age group?",
+   "ages": "What age range does this group cover?"
+  }
+ },
+ "POST /api/age-group/edit": {
+  "use_case": "Modify an existing age group.",
+  "examples": [
+   "Change the age range for the adult group.",
+   "Update the name of the senior age group."
+  ],
+  "questions": {
+   "name": "What is the new name for the age group?",
+   "ages": "What is the new age range for this group?"
+  }
+ },
+ "POST /api/age-group/delete/{ageGroupMasterID}": {
+  "use_case": "Delete an age group from the system.",
+  "examples": [
+   "Remove the obsolete age group for children.",
+   "Delete the temporary age group created for testing."
+  ],
+  "questions": {
+   "ageGroupMasterID": "What is the ID of the age group you want to delete?"
+  }
+ },
+ "GET /api/age-group/age-groups/{ageGroupMasterID}": {
+  "use_case": "Retrieve details of a specific age group.",
+  "examples": [
+   "Get details of the senior age group.",
+   "Show me the information for the young adult age group."
+  ],
+  "questions": {
+   "ageGroupMasterID": "What is the ID of the age group you want to view?"
+  }
+ },
+ "POST /api/benefit/gets": {
+  "use_case": "Retrieve a list of benefits.",
+  "examples": [
+   "List all benefits in ascending order.",
+   "Show me the available benefits."
+  ],
+  "questions": {}
+ },
+ "GET /api/benefit/get-benefit-categories": {
+  "use_case": "View the categories of benefits.",
+  "examples": [
+   "What are the benefit categories?",
+   "Show me the different types of benefit categories."
+  ],
+  "questions": {}
+ },
+ "POST /api/benefit/add": {
+  "use_case": "Add a new benefit to a plan.",
+  "examples": [
+   "Add dental coverage",
+   "Include vision care",
+   "Create maternity benefit"
+  ],
+  "questions": {
+   "name": "What is the name of the benefit you want to add?"
+  }
+ },
+ "POST /api/benefit/edit": {
+  "use_case": "Modify details of an existing benefit.",
+  "examples": [
+   "Change dental coverage details",
+   "Update vision care description",
+   "Edit maternity benefit notes"
+  ],
+  "questions": {}
+ },
+ "POST /api/benefit/delete/{benefitID}": {
+  "use_case": "Remove a benefit from a plan.",
+  "examples": [
+   "Delete dental coverage",
+   "Remove vision care",
+   "Erase maternity benefit"
+  ],
+  "questions": {
+   "benefitID": "What is the ID of the benefit you want to delete?"
+  }
+ },
+ "POST /api/case-member-category/add/{caseID}": {
+  "use_case": "Add a member category to a case.",
+  "examples": [
+   "Add family category",
+   "Include employee category",
+   "Create senior category"
+  ],
+  "questions": {}
+ },
+ "POST /api/compliance-premium/gets": {
+  "use_case": "Retrieve a list of compliance premiums.",
+  "examples": [
+   "List all compliance premiums",
+   "Show premiums in ascending order",
+   "Get compliance premium details"
+  ],
+  "questions": {}
+ },
+ "POST /api/compliance-premium/add": {
+  "use_case": "Add a new compliance premium with age bands.",
+  "examples": [
+   "Create new premium for age 30-40",
+   "Add premium with minimum $100",
+   "Set premium for seniors"
+  ],
+  "questions": {
+   "name": "What is the name of the compliance premium?",
+   "bands": "What are the age bands and minimum premiums?"
+  }
+ },
+ "GET /api/compliance-premium/get-detail/{id}": {
+  "use_case": "View details of a specific compliance premium.",
+  "examples": [
+   "Show details of premium ID 123",
+   "Get premium information for ID 456",
+   "View compliance premium ID 789"
+  ],
+  "questions": {}
+ },
+ "POST /api/compliance-premium/edit": {
+  "use_case": "Update an existing compliance premium.",
+  "examples": [
+   "Edit premium for age 30-40",
+   "Update minimum premium to $150",
+   "Change premium name"
+  ],
+  "questions": {}
+ },
+ "POST /api/compliance-premium/archive/{id}": {
+  "use_case": "Archive a compliance premium for future reference.",
+  "examples": [
+   "Archive premium ID 123",
+   "Store premium ID 456",
+   "Save premium ID 789"
+  ],
+  "questions": {}
+ },
+ "POST /api/compliance-premium/delete/{id}": {
+  "use_case": "Permanently remove a compliance premium.",
+  "examples": [
+   "Delete premium ID 123",
+   "Remove premium ID 456",
+   "Erase premium ID 789"
+  ],
+  "questions": {}
+ },
+ "GET /api/compliance-premium/get-audit/{masterId}": {
+  "use_case": "Retrieve the audit trail of a compliance premium.",
+  "examples": [
+   "Get audit for premium ID 123",
+   "Show changes for premium ID 456",
+   "View audit history for premium ID 789"
+  ],
+  "questions": {
+   "masterId": "What is the master ID of the compliance premium you want to audit?"
+  }
+ },
+ "GET /api/compliance-premium/case-issues/{caseId}": {
+  "use_case": "Identify issues related to compliance premiums in a case.",
+  "examples": [
+   "List issues for case ID 123",
+   "Show resolved issues for case ID 456",
+   "Get case issues for ID 789"
+  ],
+  "questions": {}
+ },
+ "POST /api/compliance-premium/validate-case/{caseId}": {
+  "use_case": "Verify if a specific case meets compliance premium requirements.",
+  "examples": [
+   "Check if case 12345 is compliant.",
+   "Validate the premium compliance for case 67890."
+  ],
+  "questions": {}
+ },
+ "POST /api/compliance-premium/preview": {
+  "use_case": "Preview the compliance premium details before finalizing.",
+  "examples": [
+   "Show me a preview of the compliance premium.",
+   "I want to see the compliance premium details before submission."
+  ],
+  "questions": {}
+ },
+ "POST /api/compliance-variance/gets": {
+  "use_case": "Retrieve a list of all compliance variance rules.",
+  "examples": [
+   "List all compliance variance rules.",
+   "Show me the current compliance variances."
+  ],
+  "questions": {}
+ },
+ "GET /api/compliance-variance/get-detail/{id}": {
+  "use_case": "View detailed information about a specific compliance variance.",
+  "examples": [
+   "Get details for variance ID 101.",
+   "Show me the specifics of variance 202."
+  ],
+  "questions": {}
+ },
+ "POST /api/compliance-variance/add": {
+  "use_case": "Create a new compliance variance rule.",
+  "examples": [
+   "Add a new variance rule for 2024.",
+   "Create a variance for new policy changes."
+  ],
+  "questions": {
+   "name": "What is the name of the compliance variance?",
+   "effectiveFrom": "When should the compliance variance take effect?",
+   "applicability": "Who does this compliance variance apply to?",
+   "triggerScope": "What triggers this compliance variance?"
+  }
+ },
+ "POST /api/compliance-variance/edit": {
+  "use_case": "Modify an existing compliance variance rule.",
+  "examples": [
+   "Edit the variance rule for 2023.",
+   "Update the applicability of variance 303."
+  ],
+  "questions": {
+   "name": "What is the new name of the compliance variance?",
+   "effectiveFrom": "When should the changes to the compliance variance take effect?",
+   "applicability": "Who does the updated compliance variance apply to?",
+   "triggerScope": "What triggers the updated compliance variance?"
+  }
+ },
+ "POST /api/compliance-variance/enable/{id}": {
+  "use_case": "Activate a specific compliance variance rule.",
+  "examples": [
+   "Enable variance rule 404.",
+   "Turn on the compliance variance for new regulations."
+  ],
+  "questions": {}
+ },
+ "POST /api/compliance-variance/disable/{id}": {
+  "use_case": "Deactivate a specific compliance variance rule.",
+  "examples": [
+   "Disable variance rule 505.",
+   "Turn off the compliance variance for outdated policies."
+  ],
+  "questions": {}
+ },
+ "POST /api/compliance-variance/archive/{id}": {
+  "use_case": "Archive a compliance variance rule for record-keeping.",
+  "examples": [
+   "Archive variance rule 606.",
+   "Store the compliance variance for historical reference."
+  ],
+  "questions": {}
+ },
+ "GET /api/compliance-variance/get-audit/{ruleId}": {
+  "use_case": "Review the audit history of a specific compliance variance rule.",
+  "examples": [
+   "Audit the changes to variance rule 707.",
+   "Show me the audit trail for compliance variance 808."
+  ],
+  "questions": {
+   "ruleId": "What is the ID of the compliance variance rule you want to audit?"
+  }
+ },
+ "POST /api/female-premium-floor/gets": {
+  "use_case": "Retrieve a list of female premium floor rules.",
+  "examples": [
+   "List all female premium floor rules.",
+   "Show me the current female premium floors."
+  ],
+  "questions": {}
+ },
+ "POST /api/female-premium-floor/add": {
+  "use_case": "Add a new rule for female premium floor.",
+  "examples": [
+   "Create a new female premium floor rule for 2025.",
+   "Add a rule for female premiums in the new product line."
+  ],
+  "questions": {
+   "name": "What is the name of the female premium floor rule?"
+  }
+ },
+ "GET /api/female-premium-floor/get-detail/{id}": {
+  "use_case": "Retrieve detailed information about a specific female premium floor.",
+  "examples": [
+   "Show me the details for premium floor ID 123.",
+   "I need to check the specifics of the premium floor with ID 456."
+  ],
+  "questions": {}
+ },
+ "POST /api/female-premium-floor/edit": {
+  "use_case": "Modify the attributes of a female premium floor.",
+  "examples": [
+   "Change the factor for premium floor ID 789.",
+   "Update the description for the premium floor."
+  ],
+  "questions": {
+   "name": "What is the new name for the premium floor?",
+   "description": "What should the new description be?",
+   "factor": "What is the new factor value?",
+   "mode": "What mode should be set?",
+   "productID": "Which product ID does this apply to?",
+   "productNames": "What are the names of the products?",
+   "planCategoryScope": "What is the scope of the plan category?",
+   "planCategories": "Which plan categories are included?",
+   "targetGroupCategory": "What is the target group category?",
+   "targetGroupCategories": "Which target group categories are included?"
+  }
+ },
+ "POST /api/female-premium-floor/submit/{id}": {
+  "use_case": "Submit a female premium floor for approval.",
+  "examples": [
+   "Submit the premium floor ID 321 for review.",
+   "I want to submit the changes for premium floor ID 654."
+  ],
+  "questions": {}
+ },
+ "POST /api/female-premium-floor/approve/{id}": {
+  "use_case": "Approve a submitted female premium floor.",
+  "examples": [
+   "Approve the premium floor ID 987.",
+   "I need to approve the changes for premium floor ID 432."
+  ],
+  "questions": {}
+ },
+ "POST /api/female-premium-floor/reject": {
+  "use_case": "Reject a female premium floor submission.",
+  "examples": [
+   "Reject the premium floor submission due to incorrect data.",
+   "I want to reject the premium floor because it doesn't meet criteria."
+  ],
+  "questions": {
+   "reason": "What is the reason for rejecting the premium floor?"
+  }
+ },
+ "POST /api/female-premium-floor/activate/{id}": {
+  "use_case": "Activate a female premium floor to make it effective.",
+  "examples": [
+   "Activate the premium floor ID 111.",
+   "I need to activate the premium floor for immediate use."
+  ],
+  "questions": {}
+ },
+ "POST /api/female-premium-floor/deactivate/{id}": {
+  "use_case": "Deactivate a female premium floor to make it inactive.",
+  "examples": [
+   "Deactivate the premium floor ID 222.",
+   "I want to deactivate the premium floor temporarily."
+  ],
+  "questions": {}
+ },
+ "POST /api/female-premium-floor/archive/{id}": {
+  "use_case": "Archive a female premium floor for record-keeping.",
+  "examples": [
+   "Archive the premium floor ID 333.",
+   "I need to archive the old premium floor data."
+  ],
+  "questions": {}
+ },
+ "GET /api/female-premium-floor/get-audit/{ruleId}": {
+  "use_case": "Retrieve the audit trail for a specific female premium floor rule.",
+  "examples": [
+   "Show me the audit for rule ID 444.",
+   "I need to see the changes made to rule ID 555."
+  ],
+  "questions": {
+   "ruleId": "What is the rule ID for the audit you want to retrieve?"
+  }
+ },
+ "POST /api/female-premium-floor/exceptions": {
+  "use_case": "Identify exceptions in female premium floor rules.",
+  "examples": [
+   "Find exceptions for product ID 666.",
+   "I want to see exceptions in the plan category."
+  ],
+  "questions": {
+   "productID": "Which product ID are you checking for exceptions?",
+   "planCategory": "What is the plan category for the exceptions?",
+   "targetGroupCategory": "What is the target group category for the exceptions?",
+   "reviewStatus": "What is the review status of the exceptions?",
+   "isAscending": "Should the results be sorted in ascending order?"
+  }
+ },
+ "POST /api/female-premium-floor/exceptions/review": {
+  "use_case": "Update the review status of female premium floor exceptions.",
+  "examples": [
+   "Mark the exception as reviewed.",
+   "Add a note to the exception review."
+  ],
+  "questions": {
+   "reviewStatus": "What is the new review status?",
+   "reviewNote": "What note would you like to add to the review?"
+  }
+ },
+ "POST /api/female-premium-floor/report": {
+  "use_case": "Generate a report on female premium floor activities.",
+  "examples": [
+   "Generate a report for all premium floor activities.",
+   "I need a report on recent premium floor changes."
+  ],
+  "questions": {}
+ },
+ "GET /api/female-premium-floor/alerts": {
+  "use_case": "View the current alert configurations for female premium floor.",
+  "examples": [
+   "Show me the alert settings for female premiums.",
+   "What are the current alerts for female premium floor?",
+   "List all female premium floor alerts."
+  ],
+  "questions": {}
+ },
+ "POST /api/female-premium-floor/alerts/save": {
+  "use_case": "Set up or update alert configurations for female premium floor.",
+  "examples": [
+   "Set an alert for female premiums exceeding 10%.",
+   "Notify me if exceptions are above 5.",
+   "Add my email to the alert notifications."
+  ],
+  "questions": {
+   "period": "What time period should the alert cover?",
+   "exceptionCountThreshold": "What is the threshold for exception count?",
+   "impactThreshold": "What is the impact threshold for the alert?",
+   "notifyEmails": "Which emails should receive notifications?",
+   "notifyRoles": "Which roles should be notified?"
+  }
+ },
+ "POST /api/formula/gets": {
+  "use_case": "Retrieve a list of all formulas.",
+  "examples": [
+   "List all formulas.",
+   "Show formulas in ascending order.",
+   "Get the latest formulas."
+  ],
+  "questions": {
+   "isAscending": "Should the formulas be listed in ascending order?"
+  }
+ },
+ "POST /api/formula/add": {
+  "use_case": "Create a new formula for calculations.",
+  "examples": [
+   "Add a new formula for premium calculations.",
+   "Create a formula named 'Standard Plan'.",
+   "Set up a formula with max medical coverage."
+  ],
+  "questions": {
+   "name": "What is the name of the formula?",
+   "description": "What is the description of the formula?",
+   "maxMedical": "What is the maximum medical coverage?",
+   "broker": "Which broker is associated with this formula?",
+   "tpa": "Which TPA is linked to this formula?",
+   "dic": "What is the DIC for this formula?"
+  }
+ },
+ "POST /api/formula/edit": {
+  "use_case": "Modify an existing formula.",
+  "examples": [
+   "Change the description of 'Standard Plan'.",
+   "Update the max medical for a formula.",
+   "Edit the broker associated with a formula."
+  ],
+  "questions": {
+   "name": "What is the new name of the formula?",
+   "description": "What is the new description of the formula?",
+   "maxMedical": "What is the new maximum medical coverage?",
+   "broker": "Which broker should be associated now?",
+   "tpa": "Which TPA should be linked now?",
+   "dic": "What is the new DIC for this formula?"
+  }
+ },
+ "POST /api/formula/delete/{formulaID}": {
+  "use_case": "Remove a formula from the system.",
+  "examples": [
+   "Delete the 'Standard Plan' formula.",
+   "Remove formula ID 123.",
+   "Erase the outdated formula."
+  ],
+  "questions": {
+   "formulaID": "What is the ID of the formula to delete?"
+  }
+ },
+ "POST /api/industry/gets": {
+  "use_case": "Retrieve a list of all industries.",
+  "examples": [
+   "List all industries.",
+   "Show industries in ascending order.",
+   "Get the latest industry data."
+  ],
+  "questions": {
+   "isAscending": "Should the industries be listed in ascending order?"
+  }
+ },
+ "POST /api/industry/add": {
+  "use_case": "Add a new industry to the system.",
+  "examples": [
+   "Add 'Healthcare' as a new industry.",
+   "Create an industry with a 5% raise.",
+   "Include deflation requirement for 'Technology'."
+  ],
+  "questions": {
+   "industryName": "What is the name of the industry?",
+   "industryRaisePercentage": "What is the raise percentage for the industry?",
+   "isDeflationRequired": "Is deflation required for this industry?"
+  }
+ },
+ "POST /api/industry/edit": {
+  "use_case": "Update details of an existing industry.",
+  "examples": [
+   "Change the raise percentage for 'Healthcare'.",
+   "Edit the deflation requirement for 'Technology'.",
+   "Update the name of an industry."
+  ],
+  "questions": {}
+ },
+ "POST /api/industry/delete/{industryID}": {
+  "use_case": "Delete an industry from the system.",
+  "examples": [
+   "Remove the 'Healthcare' industry.",
+   "Delete industry ID 456.",
+   "Erase the outdated industry."
+  ],
+  "questions": {
+   "industryID": "What is the ID of the industry to delete?"
+  }
+ },
+ "POST /api/insurer/gets": {
+  "use_case": "Retrieve a list of all insurers.",
+  "examples": [
+   "List all insurers.",
+   "Show insurers in ascending order.",
+   "Get the latest insurer data."
+  ],
+  "questions": {
+   "isAscending": "Should the insurers be listed in ascending order?"
+  }
+ },
+ "POST /api/insurer/add": {
+  "use_case": "Add a new insurer to the system.",
+  "examples": [
+   "Add 'Global Health' as a new insurer.",
+   "Create an insurer with a deflation factor of 0.9.",
+   "Include 'Secure Life' in the insurer list."
+  ],
+  "questions": {
+   "insurerName": "What is the name of the insurer?",
+   "deflationFactor": "What is the deflation factor for the insurer?"
+  }
+ },
+ "POST /api/insurer/edit": {
+  "use_case": "Update the details of an existing insurer.",
+  "examples": [
+   "Change the contact information for Insurer A",
+   "Update the address of Insurer B"
+  ],
+  "questions": {}
+ },
+ "POST /api/insurer/delete/{insurerID}": {
+  "use_case": "Remove an insurer from the system.",
+  "examples": [
+   "Delete Insurer C from the list",
+   "Remove Insurer D"
+  ],
+  "questions": {
+   "insurerID": "What is the ID of the insurer you want to delete?"
+  }
+ },
+ "POST /api/network/gets": {
+  "use_case": "Retrieve a list of networks.",
+  "examples": [
+   "Show me all available networks",
+   "List networks in ascending order"
+  ],
+  "questions": {
+   "isAscending": "Do you want the networks listed in ascending order?"
+  }
+ },
+ "POST /api/network/add": {
+  "use_case": "Add a new network to the system.",
+  "examples": [
+   "Create a new network called Network X",
+   "Add Network Y with code 123"
+  ],
+  "questions": {
+   "name": "What is the name of the network?",
+   "code": "What is the code for the network?",
+   "description": "How would you describe the network?",
+   "accessCategoryID": "What is the access category ID for the network?"
+  }
+ },
+ "POST /api/network/edit": {
+  "use_case": "Modify the details of an existing network.",
+  "examples": [
+   "Change the name of Network Z",
+   "Update the description for Network A"
+  ],
+  "questions": {
+   "name": "What is the new name for the network?",
+   "code": "What is the new code for the network?",
+   "description": "What is the new description for the network?",
+   "accessCategoryID": "What is the new access category ID for the network?"
+  }
+ },
+ "POST /api/network/delete/{networkID}": {
+  "use_case": "Delete a network from the system.",
+  "examples": [
+   "Remove Network B",
+   "Delete the network with ID 456"
+  ],
+  "questions": {
+   "networkID": "What is the ID of the network you want to delete?"
+  }
+ },
+ "GET /api/network/get-drop-down-items": {
+  "use_case": "Get a list of network options for dropdown menus.",
+  "examples": [
+   "Fetch network dropdown items",
+   "Get network options for selection"
+  ],
+  "questions": {}
+ },
+ "POST /api/product/gets": {
+  "use_case": "Retrieve a list of products.",
+  "examples": [
+   "List all products",
+   "Show products for Network ID 789"
+  ],
+  "questions": {
+   "networkID": "Do you want to filter products by a specific network ID?",
+   "isAscending": "Do you want the products listed in ascending order?"
+  }
+ },
+ "POST /api/product/add": {
+  "use_case": "Add a new product to the system.",
+  "examples": [
+   "Create a new product named Product X",
+   "Add Product Y with folder name 'Health'"
+  ],
+  "questions": {
+   "name": "What is the name of the product?",
+   "folderName": "What is the folder name for the product?",
+   "networkID": "What is the network ID associated with the product?",
+   "description": "How would you describe the product?",
+   "accessCategoryID": "What is the access category ID for the product?"
+  }
+ },
+ "POST /api/product/edit": {
+  "use_case": "Update the details of an existing product.",
+  "examples": [
+   "Change the name of Product Z",
+   "Update the description for Product A"
+  ],
+  "questions": {
+   "name": "What is the new name for the product?",
+   "folderName": "What is the new folder name for the product?",
+   "networkID": "What is the new network ID for the product?",
+   "description": "What is the new description for the product?",
+   "accessCategoryID": "What is the new access category ID for the product?"
+  }
+ },
+ "POST /api/product/delete/{productID}": {
+  "use_case": "Remove a product from the system.",
+  "examples": [
+   "Delete Product B",
+   "Remove the product with ID 123"
+  ],
+  "questions": {
+   "productID": "What is the ID of the product you want to delete?"
+  }
+ },
+ "GET /api/product/category-drop-down-items": {
+  "use_case": "Get a list of product category options for dropdown menus.",
+  "examples": [
+   "Fetch product category dropdown items",
+   "Get product category options for selection"
+  ],
+  "questions": {}
+ },
+ "GET /api/variation/get-variation-categories": {
+  "use_case": "Retrieve a list of available variation categories.",
+  "examples": [
+   "Show me all variation categories.",
+   "What categories of variations can I choose from?"
+  ],
+  "questions": {}
+ },
+ "POST /api/variation/gets": {
+  "use_case": "Fetch a list of variations based on specific criteria.",
+  "examples": [
+   "List all variations for group ID 5.",
+   "Show variations in ascending order."
+  ],
+  "questions": {
+   "groupID": "What is the group ID you want to filter by?",
+   "isAscending": "Do you want the list in ascending order?"
+  }
+ },
+ "POST /api/variation/add": {
+  "use_case": "Create a new variation with specific details.",
+  "examples": [
+   "Add a new dental coverage variation.",
+   "Create a mandatory vision care variation."
+  ],
+  "questions": {
+   "name": "What is the name of the variation?",
+   "accessCategory": "Which access category does this variation belong to?",
+   "description": "Can you provide a description for the variation?",
+   "isMandatory": "Is this variation mandatory?",
+   "isDefault": "Should this variation be set as default?"
+  }
+ },
+ "POST /api/variation/edit": {
+  "use_case": "Modify the details of an existing variation.",
+  "examples": [
+   "Change the name of variation ID 3.",
+   "Update the description for the wellness package."
+  ],
+  "questions": {
+   "accessCategoryList": "What are the new access categories for this variation?",
+   "name": "What is the new name for the variation?",
+   "description": "What is the updated description for the variation?",
+   "isMandatory": "Should this variation be mandatory?",
+   "isDefault": "Should this variation be the default option?",
+   "accessCategory": "What is the new access category for this variation?"
+  }
+ },
+ "POST /api/variation/delete/{variationID}": {
+  "use_case": "Remove a specific variation from the system.",
+  "examples": [
+   "Delete variation ID 7.",
+   "Remove the outdated maternity coverage variation."
+  ],
+  "questions": {}
+ },
+ "POST /api/variation/bulkdelete": {
+  "use_case": "Delete multiple variations at once.",
+  "examples": [
+   "Bulk delete variations with IDs 2, 4, and 6.",
+   "Remove all variations from the old plan."
+  ],
+  "questions": {
+   "iDs": "Which variation IDs do you want to delete?"
+  }
+ },
+ "POST /api/variation/get-plan-detail": {
+  "use_case": "Get details of variations associated with specific plan IDs.",
+  "examples": [
+   "Show variations for plan ID 10.",
+   "What variations are available for the new industry plan?"
+  ],
+  "questions": {
+   "policyEffectiveDate": "What is the effective date of the policy?",
+   "industryID": "What is the industry ID for the plan?"
+  }
+ },
+ "POST /api/variation/get-plans-variations": {
+  "use_case": "Retrieve variations for all plans.",
+  "examples": [
+   "List all plan variations.",
+   "Show me variations across all plans."
+  ],
+  "questions": {}
+ },
+ "POST /api/variation/get-plan-variations": {
+  "use_case": "Fetch variations for a specific plan category.",
+  "examples": [
+   "Get variations for plan category ID 3.",
+   "What are the variations for the premium plan category?"
+  ],
+  "questions": {
+   "planCategoryID": "What is the plan category ID you are interested in?"
+  }
+ },
+ "POST /api/variation/get-assigned-variations": {
+  "use_case": "Retrieve variations assigned to a specific plan category.",
+  "examples": [
+   "Show assigned variations for plan category ID 5.",
+   "What variations are currently assigned to the basic plan category?"
+  ],
+  "questions": {
+   "planCategoryID": "What is the plan category ID you want to check?"
+  }
+ },
+ "POST /api/variation/update-access-level": {
+  "use_case": "Change the access level for specific variations.",
+  "examples": [
+   "Update access level for item IDs 1, 2, and 3.",
+   "Change access level to restricted for variation ID 4."
+  ],
+  "questions": {
+   "accessLevelID": "What is the new access level ID?",
+   "itemIDs": "Which item IDs do you want to update?"
+  }
+ },
+ "POST /api/medical/underwriting-required-from-case/{caseId}": {
+  "use_case": "Determine if underwriting is required for a specific case.",
+  "examples": [
+   "Check if case ID 123 needs underwriting.",
+   "Is underwriting required for the new case?"
+  ],
+  "questions": {}
+ },
+ "GET /api/medical/underwriting-list/{caseId}": {
+  "use_case": "Retrieve the list of underwriting details for a specific case.",
+  "examples": [
+   "Show me the underwriting details for case 12345.",
+   "I need to check the underwriting list for case ID 67890."
+  ],
+  "questions": {}
+ },
+ "GET /api/medical/underwriting-list-all": {
+  "use_case": "View all underwriting lists based on optional filters.",
+  "examples": [
+   "List all underwriting cases created this month.",
+   "Show underwriting lists for client John Doe."
+  ],
+  "questions": {
+   "caseType": "What type of case are you looking for?",
+   "clientName": "What is the client's name?",
+   "createdFrom": "From what date should the cases be listed?",
+   "createdTo": "Until what date should the cases be listed?",
+   "sortDir": "In which order should the results be sorted?"
+  }
+ },
+ "GET /api/medical/underwriting/{referenceNumber}": {
+  "use_case": "Access detailed information about a specific underwriting case.",
+  "examples": [
+   "Get details for underwriting reference 98765.",
+   "I need the underwriting information for reference 54321."
+  ],
+  "questions": {
+   "referenceNumber": "What is the reference number of the underwriting case?"
+  }
+ },
+ "GET /api/medical/underwriting/{referenceNumber}/documents/{documentId}/download": {
+  "use_case": "Download a specific document related to an underwriting case.",
+  "examples": [
+   "Download the document for underwriting reference 98765, document ID 123.",
+   "I need the file for document ID 456 under reference 54321."
+  ],
+  "questions": {
+   "referenceNumber": "What is the reference number of the underwriting case?",
+   "documentId": "What is the ID of the document you want to download?"
+  }
+ },
+ "POST /api/medical/underwriting/{referenceNumber}/respond": {
+  "use_case": "Submit a response to a medical underwriting request.",
+  "examples": [
+   "Respond to the underwriting request for reference 98765.",
+   "I need to send a reply for underwriting reference 54321."
+  ],
+  "questions": {
+   "referenceNumber": "What is the reference number of the underwriting case?"
+  }
+ },
+ "GET /api/medical/underwriting-case-summary/{caseId}": {
+  "use_case": "Get a summary of a specific underwriting case.",
+  "examples": [
+   "Summarize the underwriting case 12345.",
+   "I need a summary for case ID 67890."
+  ],
+  "questions": {}
+ },
+ "GET /api/notifications": {
+  "use_case": "Check for notifications, optionally filtering for unread ones.",
+  "examples": [
+   "Show me all my notifications.",
+   "List only unread notifications."
+  ],
+  "questions": {
+   "unreadOnly": "Do you want to see only unread notifications?"
+  }
+ },
+ "PATCH /api/notifications/{id}/read": {
+  "use_case": "Mark a specific notification as read.",
+  "examples": [
+   "Mark notification 123 as read.",
+   "I have read notification ID 456."
+  ],
+  "questions": {}
+ },
+ "POST /api/offerletter/save": {
+  "use_case": "Save a new offer letter with optional details.",
+  "examples": [
+   "Save an offer letter for category Health.",
+   "Create an offer letter named 'Premium Plan Offer'."
+  ],
+  "questions": {
+   "category": "What category does the offer letter belong to?",
+   "name": "What is the name of the offer letter?",
+   "content": "What content should be included in the offer letter?",
+   "networkListUrl": "What is the URL for the network list?"
+  }
+ },
+ "GET /api/payment/send-payment-link/{caseID}": {
+  "use_case": "Send an email with a payment link for a specific case.",
+  "examples": [
+   "Email the payment link for case 12345.",
+   "Send a payment link to the client for case ID 67890."
+  ],
+  "questions": {}
+ },
+ "POST /api/payment/list": {
+  "use_case": "Retrieve a list of payments with optional filters.",
+  "examples": [
+   "List all installment payments.",
+   "Show me all paid orders."
+  ],
+  "questions": {
+   "isInstallmentOrder": "Are you looking for installment orders?",
+   "isPaidOrder": "Do you want to see only paid orders?",
+   "name": "What is the name associated with the payment?",
+   "isAscending": "Should the list be in ascending order?"
+  }
+ },
+ "GET /api/plan/lookups": {
+  "use_case": "Access lookup information for plans.",
+  "examples": [
+   "Get plan lookup details.",
+   "I need the lookup information for available plans."
+  ],
+  "questions": {}
+ },
+ "POST /api/plan/gets": {
+  "use_case": "Retrieve a list of available plans based on specific criteria.",
+  "examples": [
+   "Show me plans for network ID 5.",
+   "Find plans under product ID 10.",
+   "List plans for the year 2023."
+  ],
+  "questions": {
+   "networkID": "What is the network ID you are interested in?",
+   "productID": "Which product ID should be considered?",
+   "planCategoryID": "What is the plan category ID?",
+   "accessCategoryID": "What is the access category ID?",
+   "targetGroupID": "What is the target group ID?",
+   "planYear": "Which plan year are you looking for?",
+   "planVersion": "What version of the plan do you need?",
+   "standardName": "What is the standard name of the plan?",
+   "name": "What is the name of the plan?",
+   "isAscending": "Should the results be in ascending order?"
+  }
+ },
+ "GET /api/plan/get-basic-info/{planID}": {
+  "use_case": "View basic information about a specific plan.",
+  "examples": [
+   "Tell me the basic info for plan ID 123.",
+   "What are the details of plan ID 456?"
+  ],
+  "questions": {}
+ },
+ "POST /api/plan/update-basic-info": {
+  "use_case": "Modify the basic information of a plan.",
+  "examples": [
+   "Change the network ID for this plan.",
+   "Update the plan name to 'Premium Health'."
+  ],
+  "questions": {
+   "networkID": "What is the new network ID?",
+   "productID": "What is the new product ID?",
+   "formulaID": "What is the new formula ID?",
+   "ageGroupMasterID": "What is the new age group master ID?",
+   "currencyID": "What is the new currency ID?",
+   "planCategoryID": "What is the new plan category ID?",
+   "accessCategoryID": "What is the new access category ID?",
+   "targetGroupID": "What is the new target group ID?",
+   "planName": "What is the new plan name?",
+   "networkName": "What is the new network name?"
+  }
+ },
+ "GET /api/plan/get-plan-premium/{planID}": {
+  "use_case": "Check the premium prices for a specific plan.",
+  "examples": [
+   "How much is the premium for plan ID 789?",
+   "What are the premium details for plan ID 321?"
+  ],
+  "questions": {}
+ },
+ "POST /api/plan/update-plan-premium/{planID}": {
+  "use_case": "Adjust the premium prices for a plan.",
+  "examples": [
+   "Set the net premium to 500 for plan ID 654.",
+   "Update the other amount to 100 for plan ID 987."
+  ],
+  "questions": {
+   "[].priceID": "What is the price ID to update?",
+   "[].netPremium": "What is the new net premium?",
+   "[].otherAmount": "What is the new other amount?"
+  }
+ },
+ "GET /api/plan/get-plan-benefits-2-edit/{planID}": {
+  "use_case": "Access the benefits of a plan for editing purposes.",
+  "examples": [
+   "What benefits can I edit for plan ID 111?",
+   "Show me the editable benefits for plan ID 222."
+  ],
+  "questions": {}
+ },
+ "POST /api/plan/update-plan-benefits/{planID}": {
+  "use_case": "Change the benefits offered by a plan.",
+  "examples": [
+   "Add dental coverage to plan ID 333.",
+   "Remove vision benefits from plan ID 444."
+  ],
+  "questions": {
+   "count": "How many benefits are you updating?",
+   "[].benefitID": "What is the benefit ID to update?",
+   "[].description": "What is the new description for the benefit?",
+   "[].isCovered": "Is this benefit covered?"
+  }
+ },
+ "GET /api/plan/get-plan-variations-2-edit/{planID}": {
+  "use_case": "View the variations of a plan for editing.",
+  "examples": [
+   "What variations can I edit for plan ID 555?",
+   "List the editable variations for plan ID 666."
+  ],
+  "questions": {}
+ },
+ "POST /api/plan/update-plan-variations/{planID}": {
+  "use_case": "Modify the variations available for a plan.",
+  "examples": [
+   "Make the maternity variation mandatory for plan ID 777.",
+   "Set the premium for the dental variation to 200 for plan ID 888."
+  ],
+  "questions": {
+   "[].name": "What is the name of the variation?",
+   "[].variationCategoryName": "What is the category name of the variation?",
+   "[].isMandatory": "Is this variation mandatory?",
+   "[].isDefault": "Is this variation the default?",
+   "[].premium": "What is the premium for this variation?",
+   "[].description": "What is the description of the variation?",
+   "[].isCovered": "Is this variation covered?",
+   "[].isPercentage": "Is this variation a percentage?",
+   "[].isReduction": "Is this variation a reduction?",
+   "[].isSelected": "Is this variation selected?"
+  }
+ },
+ "GET /api/plan/get-plan-exclusion/{planID}": {
+  "use_case": "Review the exclusions of a plan.",
+  "examples": [
+   "What are the exclusions for plan ID 999?",
+   "List the exclusions for plan ID 1010."
+  ],
+  "questions": {}
+ },
+ "POST /api/plan/update-plan-exclusion/{planID}": {
+  "use_case": "Update the exclusions and terms of a plan.",
+  "examples": [
+   "Add a new exclusion to plan ID 1111.",
+   "Update the terms and conditions for plan ID 1212."
+  ],
+  "questions": {
+   "nonHaadExclusions": "What are the non-HAAD exclusions?",
+   "termsAndConditions": "What are the new terms and conditions?"
+  }
+ },
+ "POST /api/plan/delete/{planID}": {
+  "use_case": "Remove a plan from the system.",
+  "examples": [
+   "Delete plan ID 1313.",
+   "Remove plan ID 1414 from the database."
+  ],
+  "questions": {}
+ },
+ "POST /api/plan/bulk-delete": {
+  "use_case": "Remove multiple plans at once.",
+  "examples": [
+   "Delete all expired plans",
+   "Remove plans from last year",
+   "Clear out old plan versions"
+  ],
+  "questions": {
+   "iDs": "Which plan IDs do you want to delete?"
+  }
+ },
+ "POST /api/plan/activate/{planID}": {
+  "use_case": "Activate a specific plan.",
+  "examples": [
+   "Activate the new premium plan",
+   "Enable the updated family plan",
+   "Make the gold plan active"
+  ],
+  "questions": {}
+ },
+ "POST /api/plan/bulk-activate": {
+  "use_case": "Activate multiple plans at once.",
+  "examples": [
+   "Activate all plans for 2024",
+   "Enable plans for the new quarter",
+   "Make all silver plans active"
+  ],
+  "questions": {
+   "iDs": "Which plan IDs do you want to activate?"
+  }
+ },
+ "GET /api/plan/download-prices/{planID}": {
+  "use_case": "Download the pricing details of a specific plan.",
+  "examples": [
+   "Get prices for the gold plan",
+   "Download premium plan rates",
+   "Fetch pricing for the family plan"
+  ],
+  "questions": {}
+ },
+ "POST /api/plan/clone": {
+  "use_case": "Create a copy of an existing plan with modifications.",
+  "examples": [
+   "Clone the basic plan with a 10% increase",
+   "Duplicate the silver plan with reduced benefits",
+   "Copy the premium plan for a new region"
+  ],
+  "questions": {
+   "percentage": "What percentage change do you want to apply?",
+   "otherAmount": "What is the other amount to adjust by?",
+   "isDecrease": "Is this a decrease in value?"
+  }
+ },
+ "GET /api/plan/lookups-to-add": {
+  "use_case": "Retrieve available options for adding new plans.",
+  "examples": [
+   "Check available networks for new plans",
+   "See product options for plan creation",
+   "Find target groups for new plans"
+  ],
+  "questions": {}
+ },
+ "POST /api/plan/add": {
+  "use_case": "Add a new insurance plan.",
+  "examples": [
+   "Create a new gold plan",
+   "Add a family plan with specific terms",
+   "Introduce a new corporate plan"
+  ],
+  "questions": {
+   "nonHaadExclusions": "What are the non-HAAD exclusions?",
+   "termsAndConditions": "What are the terms and conditions?",
+   "basicInfo.networkID": "What is the network ID?",
+   "basicInfo.productID": "What is the product ID?",
+   "basicInfo.formulaID": "What is the formula ID?",
+   "basicInfo.ageGroupMasterID": "What is the age group master ID?",
+   "basicInfo.currencyID": "What is the currency ID?",
+   "basicInfo.planCategoryID": "What is the plan category ID?",
+   "basicInfo.accessCategoryID": "What is the access category ID?",
+   "basicInfo.targetGroupID": "What is the target group ID?"
+  }
+ },
+ "POST /api/plan/assign-2-members": {
+  "use_case": "Assign a plan to members.",
+  "examples": [
+   "Assign the gold plan to new members",
+   "Enroll employees in the corporate plan",
+   "Add family members to the family plan"
+  ],
+  "questions": {}
+ },
+ "POST /api/plan/update-tob-content": {
+  "use_case": "Update the Table of Benefits content for a plan.",
+  "examples": [
+   "Revise benefits for the premium plan",
+   "Update TOB for the silver plan",
+   "Change coverage details in the family plan"
+  ],
+  "questions": {
+   "tobContentHtml": "What is the new TOB content?"
+  }
+ },
+ "GET /api/plan/get-tob-content/{planID}": {
+  "use_case": "Retrieve the Table of Benefits content for a specific plan.",
+  "examples": [
+   "View TOB for the gold plan",
+   "Check benefits for the premium plan",
+   "See coverage details for the family plan"
+  ],
+  "questions": {
+   "refresh": "Do you want to refresh the content?"
+  }
+ },
+ "POST /api/plan/update-tob-layouts": {
+  "use_case": "Modify the layout of the Table of Benefits.",
+  "examples": [
+   "Change TOB layout for the gold plan",
+   "Update display for the premium plan benefits",
+   "Rearrange TOB sections for the family plan"
+  ],
+  "questions": {}
+ },
+ "POST /api/report/get-case-report": {
+  "use_case": "Download a report of insurance cases.",
+  "examples": [
+   "Get report for all active cases",
+   "Download cases for a specific client",
+   "Fetch case details for the last quarter"
+  ],
+  "questions": {
+   "caseNumber": "What is the case number?",
+   "clientName": "What is the client's name?",
+   "clientStateName": "What is the client's state name?",
+   "clientStatus": "What is the client's status?",
+   "policyHolderType": "What is the policy holder type?",
+   "censusVolume": "What is the census volume?",
+   "networkName": "What is the network name?",
+   "dateType": "What is the date type?",
+   "censusVolumeStart": "What is the starting census volume?",
+   "censusVolumeEnd": "What is the ending census volume?"
+  }
+ },
+ "POST /api/report/get-case-by-broker-report": {
+  "use_case": "Generate a report of cases handled by a specific broker.",
+  "examples": [
+   "Show me all cases handled by Broker John.",
+   "I need a report of cases for Broker ID 123.",
+   "List cases managed by Broker Jane."
+  ],
+  "questions": {}
+ },
+ "GET /api/sales/orderamount/{caseId}": {
+  "use_case": "Retrieve the total order amount for a specific case.",
+  "examples": [
+   "What's the order amount for case 456?",
+   "How much is the order for case ID 789?",
+   "Check the total amount for case 101."
+  ],
+  "questions": {}
+ },
+ "POST /api/sales/order": {
+  "use_case": "Create a new sales order for a client.",
+  "examples": [
+   "Create an order for policy number 12345.",
+   "Set up a new order for buyer John Doe.",
+   "Initiate an order for buyer email john@example.com."
+  ],
+  "questions": {
+   "policyNumber": "What is the policy number?",
+   "buyerMobile": "What is the buyer's mobile number?",
+   "buyerName": "What is the buyer's name?",
+   "buyerEmail": "What is the buyer's email address?",
+   "buyerCountryISO3Code": "What is the buyer's country code?",
+   "buyerCityName": "What is the buyer's city name?",
+   "buyerAddress": "What is the buyer's address?",
+   "paymentGatewayOrderID": "What is the payment gateway order ID?",
+   "totalAmount": "What is the total amount?",
+   "payableAmount": "What is the payable amount?"
+  }
+ },
+ "POST /api/sales/order-list": {
+  "use_case": "Retrieve a list of sales orders based on specific criteria.",
+  "examples": [
+   "List all paid orders.",
+   "Show me installment orders.",
+   "Get orders sorted by name."
+  ],
+  "questions": {
+   "isInstallmentOrder": "Is it an installment order?",
+   "isPaidOrder": "Is the order paid?",
+   "name": "What is the name to filter by?",
+   "isAscending": "Should the list be in ascending order?"
+  }
+ },
+ "GET /api/tob/get-tob-case/{caseID}/{isRenewal}": {
+  "use_case": "Retrieve the Table of Benefits for a specific case, considering if it's a renewal.",
+  "examples": [
+   "Get TOB for case 123, renewal.",
+   "Show TOB for case 456, not a renewal.",
+   "Fetch TOB for case 789, renewal status."
+  ],
+  "questions": {
+   "isRenewal": "Is this a renewal case?"
+  }
+ },
+ "GET /api/tob/edit-tob-case/{caseID}/{categoryID}": {
+  "use_case": "Edit the Table of Benefits for a specific case and category.",
+  "examples": [
+   "Edit TOB for case 123, category 5.",
+   "Modify TOB for case 456, category 2.",
+   "Update TOB for case 789, category 3."
+  ],
+  "questions": {}
+ },
+ "POST /api/tob/save-tob-case": {
+  "use_case": "Save changes to the Table of Benefits for a case.",
+  "examples": [
+   "Save TOB changes for case 123.",
+   "Update and save TOB for case 456.",
+   "Finalize TOB edits for case 789."
+  ],
+  "questions": {
+   "category": "What is the category?",
+   "name": "What is the name of the TOB?",
+   "content": "What is the content of the TOB?",
+   "networkListUrl": "What is the network list URL?"
+  }
+ },
+ "GET /api/tob/download-tob-case/{caseID}": {
+  "use_case": "Download the Table of Benefits document for a specific case.",
+  "examples": [
+   "Download TOB for case 123.",
+   "Get TOB document for case 456.",
+   "Fetch TOB file for case 789."
+  ],
+  "questions": {}
+ },
+ "POST /api/upload/get-upload-url": {
+  "use_case": "Obtain a URL to upload a file to the system.",
+  "examples": [
+   "Get upload URL for a PDF file.",
+   "I need an upload link for a document.",
+   "Provide an upload URL for an image."
+  ],
+  "questions": {
+   "fileSizeInByte": "What is the file size in bytes?",
+   "fileExtension": "What is the file extension?",
+   "fileFor": "What is the file for?"
+  }
+ },
+ "POST /api/activity/gets": {
+  "use_case": "Retrieve a list of user activities based on specific criteria.",
+  "examples": [
+   "Show activities sorted by name.",
+   "List activities in ascending order.",
+   "Get activities for user John."
+  ],
+  "questions": {
+   "name": "What is the name to filter by?",
+   "isAscending": "Should the list be in ascending order?"
+  }
+ },
+ "POST /api/user/gets": {
+  "use_case": "Retrieve a list of users based on specific criteria.",
+  "examples": [
+   "List all active users.",
+   "Show users with email domain example.com.",
+   "Get users sorted by name."
+  ],
+  "questions": {
+   "statusID": "What is the status ID to filter by?",
+   "email": "What is the email to filter by?",
+   "value": "What is the value to filter by?",
+   "isAdminList": "Should the list include only admins?",
+   "name": "What is the name to filter by?",
+   "isAscending": "Should the list be in ascending order?"
+  }
+ },
+ "POST /api/user/change-users-status": {
+  "use_case": "Change the status of multiple users in the system.",
+  "examples": [
+   "Deactivate users with IDs 123, 456.",
+   "Activate users with IDs 789, 101.",
+   "Change status to active for user IDs 112, 113."
+  ],
+  "questions": {
+   "statusID": "What is the new status ID?",
+   "userIDs": "What are the user IDs to change status for?"
+  }
+ },
+ "POST /api/user/send-activation-emails": {
+  "use_case": "Send activation emails to new users to activate their accounts.",
+  "examples": [
+   "Activate new broker accounts",
+   "Resend activation to pending users"
+  ],
+  "questions": {
+   "userIDs": "What are the IDs of the users you want to send activation emails to?"
+  }
+ },
+ "POST /api/user/send-password-reset-emails": {
+  "use_case": "Send password reset emails to users who need to reset their passwords.",
+  "examples": [
+   "Reset password for broker John",
+   "Help admin recover account access"
+  ],
+  "questions": {
+   "userIDs": "What are the IDs of the users you want to send password reset emails to?"
+  }
+ },
+ "POST /api/user/add-admin": {
+  "use_case": "Add a new admin to the portal with specified details.",
+  "examples": [
+   "Add new compliance officer",
+   "Register IT support admin"
+  ],
+  "questions": {
+   "firstName": "What is the first name of the new admin?",
+   "lastName": "What is the last name of the new admin?",
+   "email": "What is the email address of the new admin?",
+   "phoneNumber": "What is the phone number of the new admin?"
+  }
+ },
+ "POST /api/user/update-admin": {
+  "use_case": "Update the details of an existing admin in the portal.",
+  "examples": [
+   "Change admin email address",
+   "Update admin contact number"
+  ],
+  "questions": {
+   "adminUserID": "What is the UserID of the admin you want to update?",
+   "name": "What is the new name for the admin?",
+   "email": "What is the new email address for the admin?",
+   "phoneNumber": "What is the new phone number for the admin?"
+  }
+ },
+ "GET /api/user/lookup": {
+  "use_case": "Retrieve information about users in the system.",
+  "examples": [
+   "Find user details by email",
+   "Check user status"
+  ],
+  "questions": {}
+ }
+}

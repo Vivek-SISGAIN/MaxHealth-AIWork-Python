@@ -1,0 +1,208 @@
+run dir: /app/e2e/run1 user: maxai@maxhealth.ae
+
+===================== custom_variation =====================
+
+[02_custom_variation #1] BROKER: I want to add a custom variation on CS-161226-B111486-V1
+  MAX (15.8s, answered): What would you like to name the custom variation?
+  portal calls: []
+
+[02_custom_variation #2] BROKER: Annual Limit Custom E2E
+  MAX (11.0s, clarify): Which variation category does “Annual Limit Custom E2E” belong to? Start typing to see matching categories.
+  cards: ['Annual Limit', 'Pre-existing and Chronic Conditions', 'Network', 'Area of Coverage', 'Deductible / Excess on Consultation', 'Co-Payment on Out Patient', 'Co-Payment on In-Patient', 'Co-Payment on Pharmacy']
+  portal calls: [('GET', '/api/variation/get-variation-categories', 200)]
+
+[02_custom_variation #3] BROKER: Category: Annual Limit
+  MAX (5.0s, answered): What is the coverage amount for the "Annual Limit Custom E2E" variation?
+  portal calls: []
+
+[02_custom_variation #4] BROKER: AED 2,000,000
+  MAX (7.1s, answered): I'll proceed to add the custom variation with the name "Annual Limit Custom E2E" and coverage of AED 2,000,000. Let's specify the additional premium next. What is the additional premium for this variation, and is it a percentage or a fixed amount?
+  portal calls: []
+
+[02_custom_variation #5] BROKER: 250 AED, fixed amount
+  MAX (4.9s, clarify): Tell me whether it reduces the premium (a reduction) or adds to it.
+  portal calls: []
+
+[02_custom_variation #6] BROKER: adds to it
+  MAX (10.4s, clarify): Which plan category should this apply to?
+  cards: ['Category A', 'Category B', 'Category C']
+  portal calls: [('POST', '/api/case/gets', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/get/111486', 200), ('GET', '/api/case/overview/111486/0/0', 200)]
+
+[02_custom_variation #7] BROKER: Category A
+  MAX (5.3s, needs_confirmation): Ready to add custom variation:
+• Case: CS-161226-B111486-V1
+• Plan category: A
+• Name: Annual Limit Custom E2E
+• Variation category: Annual Limit
+• Coverage: AED 2,000,000
+• Additional premium: +250 AED (fixed amount, addition)
+• Private, on the case's assigned plan only
+Shall I go ahead?
+  portal calls: []
+
+[02_custom_variation #8] BROKER: yes
+  MAX (17.3s, failed): I could not complete “Add custom variation”: The token you are sending has expired, please call the API for new JWT
+  portal calls: [('GET', '/api/case/get/111486', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('POST', '/api/case/add-custom-variation', 200)]
+
+[02_custom_variation #9] BROKER: Please refresh the token and try again.
+  MAX (4.5s, needs_confirmation): Ready to add custom variation:
+• Case: CS-161226-B111486-V1
+• Plan category: A
+• Name: Annual Limit Custom E2E
+• Variation category: Annual Limit
+• Coverage: AED 2,000,000
+• Additional premium: +250 AED (fixed amount, addition)
+• Private, on the case's assigned plan only
+Shall I go ahead?
+  portal calls: []
+
+[02_custom_variation #10] BROKER: yes
+  MAX (17.1s, failed): I could not complete “Add custom variation”: The token you are sending has expired, please call the API for new JWT
+  portal calls: [('GET', '/api/case/get/111486', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('POST', '/api/case/add-custom-variation', 200)]
+
+===================== new_variation =====================
+
+[03_new_variation #1] BROKER: Add dental variation on CS-161226-B111486-V1
+  MAX (6.9s, clarify): Which plan category should this apply to?
+  cards: ['Category A', 'Category B', 'Category C']
+  portal calls: [('GET', '/api/case/get/111486', 200), ('GET', '/api/case/overview/111486/0/0', 200)]
+
+[03_new_variation #2] BROKER: Category A
+  MAX (13.5s, clarify): Which “Dental” should I assign? 6 options fit.
+  cards: ['Dental Limit AED 6,000', 'Dental Limit AED 7,000', 'Dental Limit AED 500', 'Dental Limit AED 5,000', 'Dental Limit AED 3,000', 'Dental Limit AED 2,000']
+  portal calls: [('GET', '/api/case/get/111486', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('POST', '/api/variation/get-plan-variations', 200)]
+
+[03_new_variation #3] BROKER: Assign variation ID 33539 (Dental Limit AED 2,000, −50 AED)
+  MAX (25.2s, None): Assigned Dental Limit AED 2,000 (−50 AED).
+Accepted by the portal (no read-back check exists for this change).
+You can ask me to undo this (Remove the variations that were added).
+  portal calls: [('GET', '/api/case/get/111486', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('POST', '/api/variation/get-plan-variations', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('POST', '/api/variation/get-plan-variations', 200), ('POST', '/api/variation/get-assigned-variations', 200), ('POST', '/api/case/assign-variations', 200), ('GET', '/api/case/overview/111486/0/0', 200)]
+
+[03_new_variation #4] BROKER: Apply to all plan categories.
+  MAX (7.1s, clarify): Which plan category should this apply to?
+  cards: ['Category A', 'Category B', 'Category C']
+  portal calls: [('GET', '/api/case/get/111486', 200), ('GET', '/api/case/overview/111486/0/0', 200)]
+
+[03_new_variation #5] BROKER: Category B
+  MAX (12.7s, clarify): No variation called “Dental Limit AED 2,000” on this plan. Did you mean one of these?
+  cards: ['Wanted Variation for Annual Limit', 'Wanted Variation for Dental', 'Wanted Variation for Maternity Limit', 'Wanted Variation for Dental - Co-Payment', 'Wanted Variation for Dental - Major']
+  portal calls: [('GET', '/api/case/get/111486', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('POST', '/api/variation/get-plan-variations', 200)]
+
+[03_new_variation #6] BROKER: Assign variation ID -6 (Wanted Variation for Dental, +0 AED)
+  MAX (19.7s, failed): I could not complete “Assign plan variations”: I couldn't find “ID -6” on this plan. Available on this plan: Deductible / Excess on Consultation, Maternity Co-Pay OP. I haven't changed anything.
+  portal calls: [('GET', '/api/case/get/111486', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('POST', '/api/variation/get-plan-variations', 200)]
+
+[03_new_variation #7] BROKER: Assign the cheapest available Dental variation for Category B.
+  MAX (12.8s, clarify): Which “Dental” should I assign? 3 options fit.
+  cards: ['Wanted Variation for Dental', 'Wanted Variation for Dental - Co-Payment', 'Wanted Variation for Dental - Major']
+  portal calls: [('GET', '/api/case/get/111486', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('POST', '/api/variation/get-plan-variations', 200)]
+
+[03_new_variation #8] BROKER: Assign variation ID -6 (Wanted Variation for Dental, +0 AED)
+  MAX (20.3s, failed): I could not complete “Assign plan variations”: I couldn't find “ID -6” on this plan. Available on this plan: Deductible / Excess on Consultation, Maternity Co-Pay OP. I haven't changed anything.
+  portal calls: [('GET', '/api/case/get/111486', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('POST', '/api/variation/get-plan-variations', 200)]
+
+[03_new_variation #9] BROKER: Please assign the cheapest available Dental variation for Category B.
+  MAX (8.4s, answered): Which “Dental” should I assign? 3 options fit.
+  portal calls: []
+
+[03_new_variation #10] BROKER: Please list the 3 options available.
+  MAX (28.6s, failed): I could not complete “Assign plan variations”: Some essential information is missing.
+  portal calls: [('GET', '/api/case/get/111486', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('POST', '/api/variation/get-plan-variations', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('POST', '/api/variation/get-plan-variations', 200), ('POST', '/api/variation/get-assigned-variations', 200), ('POST', '/api/case/assign-variations', 200)]
+
+===================== remove_variation =====================
+
+[04_remove_variation #1] BROKER: Remove the dental variation from CS-161226-B111486-V1
+  MAX (7.2s, clarify): Which plan category should this apply to?
+  cards: ['Category A', 'Category B', 'Category C']
+  portal calls: [('GET', '/api/case/get/111486', 200), ('GET', '/api/case/overview/111486/0/0', 200)]
+
+[04_remove_variation #2] BROKER: Category A
+  MAX (25.8s, None): Variations removed successfully
+Accepted by the portal (no read-back check exists for this change).
+You can ask me to undo this (Add back the variations that were removed).
+  portal calls: [('GET', '/api/case/get/111486', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('POST', '/api/variation/get-plan-variations', 200), ('POST', '/api/variation/get-assigned-variations', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('POST', '/api/variation/get-plan-variations', 200), ('POST', '/api/variation/get-assigned-variations', 200), ('POST', '/api/case/remove-variations', 200)]
+
+===================== loadings =====================
+
+[05_change_loadings #1] BROKER: Change the broker loading to 7.5% and TPA loading to 2% on CS-161226-B111486-V1
+  MAX (15.2s, failed): I could not complete “Update loadings %”: You do not have permission to modify loading values.
+  portal calls: [('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/get/111486', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('POST', '/api/case/update-loading', 200)]
+
+===================== change_variation =====================
+
+[06_change_variation #1] BROKER: Change the annual limit variation on CS-161226-B111486-V1 to AED 1,000,000
+  MAX (13.8s, clarify): Which plan category should this apply to?
+  cards: ['Category A', 'Category B', 'Category C']
+  portal calls: [('POST', '/api/auth/login', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('POST', '/api/variation/get-assigned-variations', 200), ('POST', '/api/variation/get-assigned-variations', 200), ('POST', '/api/variation/get-assigned-variations', 200), ('POST', '/api/variation/get-plan-variations', 200), ('POST', '/api/variation/get-plan-variations', 200), ('POST', '/api/variation/get-plan-variations', 200), ('GET', '/api/case/get/111486', 200), ('GET', '/api/case/overview/111486/0/0', 200)]
+
+[06_change_variation #2] BROKER: Category A
+  MAX (25.8s, None): Assigned Annual Limit AED 1,000,000 (−2%).
+Accepted by the portal (no read-back check exists for this change).
+You can ask me to undo this (Remove the variations that were added).
+  portal calls: [('GET', '/api/case/get/111486', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('POST', '/api/variation/get-plan-variations', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('POST', '/api/variation/get-plan-variations', 200), ('POST', '/api/variation/get-assigned-variations', 200), ('POST', '/api/case/assign-variations', 200), ('GET', '/api/case/overview/111486/0/0', 200)]
+
+===================== tob =====================
+
+[07_tob_update_specific #1] BROKER: Update the TOB of CS-161226-B111486-V1: in category A set dental limit to AED 3,000
+  MAX (21.1s, failed): I could not complete “Edit TOB (natural language)”: I couldn't apply that TOB edit (Updated the dental limit to AED 3,000 as per broker's instruction.). Missed: missed: “Dental Limit AED 4,000”
+  portal calls: [('GET', '/api/case/get/111486', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/tob/edit-tob-case/111486/1', 200)]
+
+[07_tob_update_specific #2] BROKER: Please try updating the dental limit to AED 3,000 again for Category A.
+  MAX (16.8s, failed): I could not complete “Edit TOB (natural language)”: I couldn't apply that TOB edit (Updated the dental limit to AED 3,000 as per broker's instruction.). Missed: missed: “Dental Limit AED 4,000”
+  portal calls: [('GET', '/api/case/get/111486', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/tob/edit-tob-case/111486/1', 200)]
+
+[07_tob_update_specific #3] BROKER: Please check if there's a restriction preventing the update to AED 3,000.
+  MAX (37.3s, failed): Editable TOB for NEURON MAXGLOBAL PREMIUM PLUS_SME TOB Category A.pdf (category 1). Preview: TABLE OF BENEFITS NEURON MAXGLOBAL PREMIUM PLUS_SME CATEGORY SME Group: 10 members (minimum of 3 employees) up to 300 members AREA OF COVERAGE Worldwide excl. USA NETWORK Neuron Comprehensive (CN) Network ANNUAL AGGREGATE LIMIT AED 1,000,0…
+
+I could not complete “Edit TOB (natural language)”: I couldn't apply that TOB edit (Updated the dental limit from AED 4,000 to AED 3,000 as per broker's instruction.). Missed: missed: “Dental Limit AED 4,000”
+
+I could not complete “Patch TOB text (find/replace)”: I couldn't find “Dental Limit AED 4,000” in the TOB HTML for that category.
+  portal calls: [('GET', '/api/case/get/111486', 200), ('GET', '/api/tob/edit-tob-case/111486/1', 200), ('GET', '/api/case/get/111486', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/tob/edit-tob-case/111486/1', 200), ('GET', '/api/case/get/111486', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/tob/edit-tob-case/111486/1', 200)]
+
+[07_tob_update_specific #4] BROKER: Please check if the dental limit is listed differently in the document or if there are any other restrictions.
+  MAX (11.5s, None): Would you like me to search for specific terms or details in the document to identify any discrepancies or restrictions?
+  portal calls: [('GET', '/api/case/get/111486', 200), ('GET', '/api/tob/edit-tob-case/111486/1', 200)]
+
+[07_tob_update_specific #5] BROKER: Yes, please search for 'Dental Limit' in the document.
+  MAX (12.7s, None): The editable TOB for Category A is loaded, but the specific details of the "Dental Limit" are not visible in the preview. Would you like me to search for any other specific terms or details in the document?
+  portal calls: [('GET', '/api/case/get/111486', 200), ('GET', '/api/tob/edit-tob-case/111486/1', 200)]
+
+[07_tob_update_specific #6] BROKER: Search for 'AED 4,000' in the document.
+  MAX (18.2s, None): The editable TOB for Category A is loaded, but the specific details of "Dental Limit" are not visible in the preview. It seems there might be a discrepancy in how the dental limit is listed or formatted in the document. Would you like to try another approach or search for a different term?
+  portal calls: [('GET', '/api/case/get/111486', 200), ('GET', '/api/tob/edit-tob-case/111486/1', 200), ('GET', '/api/case/get/111486', 200), ('GET', '/api/tob/edit-tob-case/111486/1', 200)]
+
+[07_tob_update_specific #7] BROKER: Try searching for 'Dental' or 'Limit' separately.
+  MAX (10.4s, None): It seems there might be a discrepancy in how the dental limit is listed or formatted in the document. Would you like me to try another approach to update the dental limit?
+  portal calls: [('GET', '/api/case/get/111486', 200), ('GET', '/api/tob/edit-tob-case/111486/1', 200)]
+
+[07_tob_update_specific #8] BROKER: Yes, please try another approach to update the dental limit.
+  MAX (15.7s, failed): I could not complete “Edit TOB (natural language)”: I couldn't apply that TOB edit (Updated the dental limit to AED 3,000 as per broker's instruction.). Missed: missed: “Dental Limit AED 4,000”
+  portal calls: [('GET', '/api/case/get/111486', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/tob/edit-tob-case/111486/1', 200)]
+
+[07_tob_update_specific #9] BROKER: Please try using a manual edit or provide guidance on how to proceed with the update.
+  MAX (8.8s, None): The editable TOB for Category A is now loaded. You can manually update the dental limit to AED 3,000 in the document. Please let me know if you need further assistance with the editing process.
+  portal calls: [('GET', '/api/case/get/111486', 200), ('GET', '/api/tob/edit-tob-case/111486/1', 200)]
+
+[07b_tob_update_all #1] BROKER: On CS-161226-B111486-V1, update the TOB for all categories: optical limit AED 1,000
+  MAX (5.9s, clarify): To edit tob (natural language), please tell me which plan category (A/B/C).
+  portal calls: []
+
+[07b_tob_update_all #2] BROKER: Update TOB for categories A, B, and C: optical limit AED 1,000
+  MAX (40.7s, failed): I could not complete “Edit TOB (natural language)”: I couldn't apply that TOB edit (Updated optical limit to AED 1,000 as per broker's instruction.). Missed: missed: “Prescribed Lenses, Frames, Contact lenses and Annual Eye Exam AED 1,500”
+
+I could not complete “Edit TOB (natural language)”: I couldn't apply that TOB edit (Updated optical benefit limit to AED 1,000 as per broker's instruction.). Missed: missed: “Optical Limit AED 500”
+
+I could not complete “Edit TOB (natural language)”: I couldn't apply that TOB edit (Updated optical benefit limit to AED 1,000 as per broker's instruction.). Missed: missed: “optical limit AED 500”
+  portal calls: [('GET', '/api/case/get/111486', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/tob/edit-tob-case/111486/1', 200), ('GET', '/api/case/get/111486', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/tob/edit-tob-case/111486/2', 200), ('GET', '/api/case/get/111486', 200), ('GET', '/api/case/overview/111486/0/0', 200)]
+
+[07b_tob_update_all #3] BROKER: Please try updating the optical limit to AED 1,000 for all categories again.
+  MAX (35.1s, failed): I could not complete “Edit TOB (natural language)”: I couldn't apply that TOB edit (Updated the optical limit to AED 1,000 as per broker's instruction.). Missed: missed: “Prescribed Lenses, Frames, Contact lenses and Annual Eye Exam AED 1,500”
+
+I could not complete “Edit TOB (natural language)”: I couldn't apply that TOB edit (Updated the optical limit to AED 1,000 as per broker's instruction.). Missed: missed: “Optical Limit AED 500”
+
+I could not complete “Edit TOB (natural language)”: I couldn't apply that TOB edit (Updated the optical limit to AED 1,000 as per broker's instruction.). Missed: missed: “Optical Limit AED 500”
+  portal calls: [('GET', '/api/case/get/111486', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/tob/edit-tob-case/111486/1', 200), ('GET', '/api/case/get/111486', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/case/overview/111486/0/0', 200), ('GET', '/api/tob/edit-tob-case/111486/2', 200), ('GET', '/api/case/get/111486', 200), ('GET', '/api/case/overview/111486/0/0', 200)]
+
+[07b_tob_update_all #4] BROKER: Please escalate this issue to technical support for resolution.
+  MAX (5.3s, answered): I recommend contacting technical support directly through the MaxHealth support portal or your usual support contact method. They will be able to assist you with this issue.
+  portal calls: []

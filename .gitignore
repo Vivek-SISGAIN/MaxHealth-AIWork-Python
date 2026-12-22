@@ -44,6 +44,7 @@ wheels/
 # Environment
 .env
 .env.local
+.env.uat
 
 # IDE
 .vscode/
@@ -113,3 +114,10 @@ plan_792_variations.json
 plan_861_variations.json
 plan_966_variations.json
 deploy.sh
+Dockerfile
+docker-compose.yml
+intake-files/
+# Local TOB test outputs
+tob_test_runs/
+cigna_sc_base64.txt
+cigna_sc_dataurl.txt

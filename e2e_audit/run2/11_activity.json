@@ -1,0 +1,118 @@
+{
+  "scenario": "11_activity",
+  "goal": "See the case activity log.",
+  "facts": "All activity.",
+  "user": "maxai@maxhealth.ae",
+  "case_ref": "CS-161226-B111486-V1",
+  "started": "2026-12-21T12:01:05.911397+00:00",
+  "turns": [
+    {
+      "n": 1,
+      "broker": "Show me the activity of CS-161226-B111486-V1",
+      "attached": [],
+      "max": "I couldn't retrieve the activity log because the Broker Portal session has expired. Please sign in to Max again, and then I can assist you with the activity for the case.",
+      "outcome": "failed",
+      "action_id": "get_case_activity",
+      "seconds": 8.3,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Case activity log\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_VM0Rp6kCWdaSAI06C8nExRMY",
+          "label": "Case activity log",
+          "status": "running",
+          "kind": "read"
+        },
+        {
+          "type": "step",
+          "id": "call_VM0Rp6kCWdaSAI06C8nExRMY",
+          "label": "Case activity log",
+          "status": "failed",
+          "kind": "read",
+          "detail": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again."
+        }
+      ],
+      "portal_http": [],
+      "case_ref": null,
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "The session expired, so the broker needs to sign in again to proceed."
+    },
+    {
+      "n": 2,
+      "broker": "I'll sign in again and request the activity log.",
+      "attached": [],
+      "max": "Great! Once you're signed in, let me know, and I'll retrieve the activity log for you.",
+      "outcome": "answered",
+      "action_id": "chat",
+      "seconds": 5.7,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        }
+      ],
+      "portal_http": [],
+      "case_ref": "CS-161226-B111486-V1",
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": ""
+    },
+    {
+      "n": 3,
+      "broker": "I'm signed in now. Please show me the activity log for CS-161226-B111486-V1.",
+      "attached": [],
+      "max": "It seems the session has expired again. Please try signing in once more, and then I can attempt to retrieve the activity log for you.",
+      "outcome": "failed",
+      "action_id": "get_case_activity",
+      "seconds": 6.4,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Case activity log\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_a7YfQ1pzSvteOk5zEwNpuk3V",
+          "label": "Case activity log",
+          "status": "running",
+          "kind": "read"
+        },
+        {
+          "type": "step",
+          "id": "call_a7YfQ1pzSvteOk5zEwNpuk3V",
+          "label": "Case activity log",
+          "status": "failed",
+          "kind": "read",
+          "detail": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again."
+        }
+      ],
+      "portal_http": [],
+      "case_ref": null,
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "The session keeps expiring, preventing access to the activity log."
+    }
+  ],
+  "end_reason": "hit 3 turns",
+  "case_ref_final": "CS-161226-B111486-V1",
+  "ledger": [],
+  "finished": "2026-12-21T12:01:30.658685+00:00"
+}

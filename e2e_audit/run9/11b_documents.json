@@ -1,0 +1,82 @@
+{
+  "scenario": "11b_documents",
+  "goal": "Get all documents of the case.",
+  "facts": "All documents (census, TOBs, offer letter, etc).",
+  "user": "maxai@maxhealth.ae",
+  "case_ref": "CS-211226-B111510-V1",
+  "started": "2026-12-21T12:44:25.972384+00:00",
+  "turns": [
+    {
+      "n": 1,
+      "broker": "Fetch all documents of CS-211226-B111510-V1",
+      "attached": [],
+      "max": "There are currently no documents available for case CS-211226-B111510-V1.",
+      "outcome": null,
+      "action_id": "list_case_documents",
+      "seconds": 7.4,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: List portal documents\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_ykkWnfW2NVblbST0BPQ3jvAX",
+          "label": "List portal documents",
+          "status": "running",
+          "kind": "read"
+        },
+        {
+          "type": "step",
+          "id": "call_ykkWnfW2NVblbST0BPQ3jvAX",
+          "label": "List portal documents",
+          "status": "done",
+          "kind": "read"
+        }
+      ],
+      "portal_http": [
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/get/111510",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 362,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"caseID\":111510,\"caseNumber\":\"CS-211226-B111510-V1\",\"quotationPreparedBy\":\"MaxAI .\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"accountHandingPersonEmail\":\"maxai@maxhealth.ae\",\"accountHandlingPersonName\":\"DEMO BROKER\",\"clientHandlingMobileNumber\":\"+9710509999999\",\"clientID\":47228,\"clientName\":\"E2E KHAN FAMILY AUDIT\",\"clientContactPersonEmail\":\"maxai@maxhealth.ae\",\"clientStatusID\":5,\"targetGroupID\":1,\"networkI\u2026 (+514 chars)"
+        },
+        {
+          "method": "POST",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/document/gets",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 106,
+          "request": "{\"pageNo\": 1, \"pageSize\": 100, \"keyword\": \"\"}",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"items\":[{\"contentID\":241,\"title\":\"Medical Application Form (Group)\",\"body\":\"\",\"categoryID\":1102,\"lastUpdatedOn\":\"9/21/2026\",\"fileName\":\"2026 MaxHealth Medical Application Form (SME).pdf\",\"documentUrl\":\"https://brokercalculatorblob.blob.core.windows.net/maxhealth/Medical%20Application%20Form%20(Group)/b20a2003-ee29-4ffa-b733-719ba4c4abe9.pdf?sv=2018-03-28&sr=b&sig=8WL%2FwsYI08RDDtbjWkCYRu21Up2S4w6xqPrpZCYbDgE%3D&st=2026-12-21T12%3A43%\u2026 (+5214 chars)"
+        }
+      ],
+      "case_ref": "CS-211226-B111510-V1",
+      "actions": [
+        {
+          "label": "Open case",
+          "to": "/intake/cases/CS-211226-B111510-V1"
+        }
+      ],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "Max confirmed there are no documents available, so the goal cannot be achieved."
+    }
+  ],
+  "end_reason": "goal reached / stopped by simulator: Max confirmed there are no documents available, so the goal cannot be achieved.",
+  "case_ref_final": "CS-211226-B111510-V1",
+  "ledger": [],
+  "finished": "2026-12-21T12:44:35.153746+00:00"
+}

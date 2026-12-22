@@ -1,5 +1,5 @@
 from fastapi import APIRouter
-from app.api import case_chat, cases, tobs, recommendations, products, test_textract, benefit_matching, document_verification, plan_variations, bot
+from app.api import case_chat, cases, tobs, recommendations, products, test_textract, benefit_matching, document_verification, plan_variations, bot, intake, outlook, portal_auth
 
 api_router = APIRouter()
 
@@ -13,4 +13,7 @@ api_router.include_router(document_verification.router, prefix="/document-verifi
 api_router.include_router(plan_variations.router)
 api_router.include_router(bot.router, prefix="/bot", tags=["bot"])
 api_router.include_router(case_chat.router, prefix="/chat", tags=["case-chat"])
-
+api_router.include_router(intake.router, prefix="/intake", tags=["intake-agent"])
+api_router.include_router(intake.settings_router, prefix="/agent-settings", tags=["intake-agent"])
+api_router.include_router(outlook.router, prefix="/outlook", tags=["outlook"])
+api_router.include_router(portal_auth.router, prefix="/auth", tags=["auth"])

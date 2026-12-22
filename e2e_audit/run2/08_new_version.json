@@ -1,0 +1,367 @@
+{
+  "scenario": "08_new_version",
+  "goal": "Create a new version of the case.",
+  "facts": "Just create a new version (copy of the current one); no other changes.",
+  "user": "maxai@maxhealth.ae",
+  "case_ref": "CS-161226-B111486-V1",
+  "started": "2026-12-21T11:55:47.146122+00:00",
+  "turns": [
+    {
+      "n": 1,
+      "broker": "Create a new version of CS-161226-B111486-V1",
+      "attached": [],
+      "max": "Ready to clone case version:\n\u2022 Case: CS-161226-B111486-V1\nShall I go ahead?",
+      "outcome": "needs_confirmation",
+      "action_id": "clone_version",
+      "seconds": 3.5,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Clone case version\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_ad5z4f9VaUklxzl8p709Wkaj",
+          "label": "Clone case version",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_ad5z4f9VaUklxzl8p709Wkaj",
+          "label": "Clone case version",
+          "status": "waiting",
+          "kind": "write",
+          "detail": "Waiting for your OK"
+        }
+      ],
+      "portal_http": [],
+      "case_ref": null,
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": ""
+    },
+    {
+      "n": 2,
+      "broker": "yes",
+      "attached": [],
+      "max": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again.",
+      "outcome": "failed",
+      "action_id": "clone_version",
+      "seconds": 8.4,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Clone case version\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_HN3ao3qz34lnVjFO6eYC7Tgk",
+          "label": "Clone case version",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_HN3ao3qz34lnVjFO6eYC7Tgk",
+          "label": "Clone case version",
+          "status": "failed",
+          "kind": "write",
+          "detail": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again."
+        }
+      ],
+      "portal_http": [],
+      "case_ref": null,
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "The session expired, so the broker needs to sign in again to proceed."
+    },
+    {
+      "n": 3,
+      "broker": "I will sign in again and retry.",
+      "attached": [],
+      "max": "Once you're signed in again, let me know, and we can proceed with creating the new version of the case.",
+      "outcome": "answered",
+      "action_id": "chat",
+      "seconds": 6.1,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        }
+      ],
+      "portal_http": [],
+      "case_ref": "CS-161226-B111486-V1",
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": ""
+    },
+    {
+      "n": 4,
+      "broker": "I'm signed in again. Please proceed with creating the new version of the case.",
+      "attached": [],
+      "max": "Ready to clone case version:\n\u2022 Case: CS-161226-B111486-V1\nShall I go ahead?",
+      "outcome": "needs_confirmation",
+      "action_id": "clone_version",
+      "seconds": 3.7,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Clone case version\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_6Cb12obfgccmFk2mjZBMbnEk",
+          "label": "Clone case version",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_6Cb12obfgccmFk2mjZBMbnEk",
+          "label": "Clone case version",
+          "status": "waiting",
+          "kind": "write",
+          "detail": "Waiting for your OK"
+        }
+      ],
+      "portal_http": [],
+      "case_ref": null,
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": ""
+    },
+    {
+      "n": 5,
+      "broker": "yes",
+      "attached": [],
+      "max": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again.",
+      "outcome": "failed",
+      "action_id": "clone_version",
+      "seconds": 9.6,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Clone case version\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_PqLltWF4O245koEKqtxTGgMG",
+          "label": "Clone case version",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_PqLltWF4O245koEKqtxTGgMG",
+          "label": "Clone case version",
+          "status": "failed",
+          "kind": "write",
+          "detail": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again."
+        }
+      ],
+      "portal_http": [],
+      "case_ref": null,
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "The broker needs to sign in again to proceed with creating the new version."
+    },
+    {
+      "n": 6,
+      "broker": "I will sign in again and retry.",
+      "attached": [],
+      "max": "Once you're signed in again, let me know, and we can proceed with creating the new version of the case.",
+      "outcome": "answered",
+      "action_id": "chat",
+      "seconds": 5.6,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        }
+      ],
+      "portal_http": [],
+      "case_ref": "CS-161226-B111486-V1",
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "The broker needs to inform Max that they are signed in again to proceed with the task."
+    },
+    {
+      "n": 7,
+      "broker": "I'm signed in again. Please proceed with creating the new version of the case.",
+      "attached": [],
+      "max": "Ready to clone case version:\n\u2022 Case: CS-161226-B111486-V1\nShall I go ahead?",
+      "outcome": "needs_confirmation",
+      "action_id": "clone_version",
+      "seconds": 4.1,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Clone case version\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_2qYYrmYcsgExNk0gTnl0z4Q4",
+          "label": "Clone case version",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_2qYYrmYcsgExNk0gTnl0z4Q4",
+          "label": "Clone case version",
+          "status": "waiting",
+          "kind": "write",
+          "detail": "Waiting for your OK"
+        }
+      ],
+      "portal_http": [],
+      "case_ref": null,
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": ""
+    },
+    {
+      "n": 8,
+      "broker": "yes",
+      "attached": [],
+      "max": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again.",
+      "outcome": "failed",
+      "action_id": "clone_version",
+      "seconds": 7.6,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Clone case version\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_h6uGzhbpL39e5676p8KaB5qh",
+          "label": "Clone case version",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_h6uGzhbpL39e5676p8KaB5qh",
+          "label": "Clone case version",
+          "status": "failed",
+          "kind": "write",
+          "detail": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again."
+        }
+      ],
+      "portal_http": [],
+      "case_ref": null,
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "The broker needs to sign in again to proceed with creating the new version of the case."
+    },
+    {
+      "n": 9,
+      "broker": "I will sign in again and retry.",
+      "attached": [],
+      "max": "Once you're signed in again, let me know, and we can proceed with creating the new version of the case.",
+      "outcome": "answered",
+      "action_id": "chat",
+      "seconds": 5.6,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        }
+      ],
+      "portal_http": [],
+      "case_ref": "CS-161226-B111486-V1",
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": ""
+    },
+    {
+      "n": 10,
+      "broker": "I'm signed in again. Please proceed with creating the new version of the case.",
+      "attached": [],
+      "max": "Ready to clone case version:\n\u2022 Case: CS-161226-B111486-V1\nShall I go ahead?",
+      "outcome": "needs_confirmation",
+      "action_id": "clone_version",
+      "seconds": 3.4,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Clone case version\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_vz2OL8Luw6uhyn5iB5wNVRQh",
+          "label": "Clone case version",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_vz2OL8Luw6uhyn5iB5wNVRQh",
+          "label": "Clone case version",
+          "status": "waiting",
+          "kind": "write",
+          "detail": "Waiting for your OK"
+        }
+      ],
+      "portal_http": [],
+      "case_ref": null,
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": ""
+    }
+  ],
+  "end_reason": "hit 10 turns",
+  "case_ref_final": "CS-161226-B111486-V1",
+  "ledger": [],
+  "finished": "2026-12-21T11:56:57.484161+00:00"
+}

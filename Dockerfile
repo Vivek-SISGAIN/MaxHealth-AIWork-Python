@@ -53,4 +53,4 @@ USER appuser
 EXPOSE 8000
 
 # Default to the same production process used in deployment.
-CMD ["gunicorn", "-k", "uvicorn.workers.UvicornWorker", "app.main:app", "-w", "3", "-b", "0.0.0.0:8000"]
+CMD ["gunicorn", "-k", "uvicorn.workers.UvicornWorker", "app.main:app", "-w", "2", "-b", "0.0.0.0:8000", "--timeout", "600", "--graceful-timeout", "60"]

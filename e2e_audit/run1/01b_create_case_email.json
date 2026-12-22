@@ -1,0 +1,74 @@
+{
+  "scenario": "01b_create_case_email",
+  "submission": {
+    "from": "maxai@maxhealth.ae",
+    "subject": "Quotation request - E2E Malik Family Email",
+    "body": "Hi Max team,\n\nPlease prepare a medical quotation for my client's family, E2E Malik Family Email (the principal works in Logistics). New client, policy should start on 01 March 2027. Current insurer is Daman and the target premium is AED 18,000. Member list attached.\n\nRegards,\nMax AI Broker",
+    "fields": {},
+    "attachments": [
+      "census_family.xlsx"
+    ]
+  },
+  "outcome": "portal_create_failed",
+  "case_ref": "CS-211226-A25727-V1",
+  "intake_case": {
+    "portal_case_id": null,
+    "status": "on_hold",
+    "portal_case_ref": null
+  },
+  "replies": [],
+  "seconds": 52.2,
+  "portal_http": [
+    {
+      "method": "POST",
+      "host": "ai-uat.maxhealth.ae",
+      "path": "/api/v1/tobs/analyze-tob",
+      "query": "total_members=1",
+      "status": 200,
+      "ms": 39401,
+      "request": "{\"tobFiles\": [{\"path\": \"19a0f7bd5f5b5762_tob.pdf\", \"preview\": \"data:application/pdf;base64,JVBERi0xLjUKJabpz8QNCjQgMCBvYmoKPDwKL0xlbmd0aCA1IDAgUgovRmlsdGVyIC9GbGF0ZURlY29kZQo+PgpzdHJlYW0NCnjajVw7kiW7bvRnFW3LOCr+Sf85MmVpAQrpPaNbinv3b4hAZoKsuSGFnJmDriKIPwGQrD9+fVZdX58y59cnlfL1599/PV8jP5+Sv372z1nz1/evttonrTfAl77P+9+//vHrP//p17/++jxl42xP//qM4Tjbs//2VdqntI229s8k8A2gDvuV7S/Xz/bYdPVT5/3TXwDC66fQOQn9sRfL+Iy+p2vrM4dB019fn7yfzU9yZubHAR+7gc3GhkYC9Oxhy5jd0LC/bqgPQP2rPobpAPM8STFic/KMwF2L0SoiNrQJ/Ca5tdrPZK/vB45sQ32c1/IndYPKAtRrINzQHrEna8ZIL59cYuoNmVyTTRIQycWbYgs4JQDMXmZQCIGajAk3E6ILeBO2oVyO3Bqma/tnpwi6v2b63sB+Xg1jr9DsLDZxDzWHqKF0iReQhOrDtgxSD5S1UrM+W218c9jPPoK+bXZQHjTRQQc10Snw9LkeQcIctuW2HLsD1d7jTL19WjIqX\u2026 (+604682 chars)",
+      "response": "{\"results\":{\"data\":[{\"product\":\"maxwell\",\"product_id\":18,\"claim_handler\":\"NEURON\",\"claim_handler_id\":4,\"local_network\":\"COMPREHENSIVE\",\"source\":\"pdf\",\"allowed_networks\":[\"NAS\",\"NEURON\",\"MEDNET\"],\"reason\":\"Individual policy detected (total_members=1). Product set to 'Maxwell'. Claim handler 'NEURON' from TOB. Network 'NEURON' found in PDF and is allowed for product 'maxwell'. Local network 'COMPREHENSIVE' detected. Product and claim handler aligned to Category A.\",\"company_name\":null,\"detected_ty\u2026 (+857 chars)"
+    },
+    {
+      "method": "GET",
+      "host": "broker-uat.maxhealth.ae",
+      "path": "/api/case/case-lookups",
+      "query": "",
+      "status": 200,
+      "ms": 476,
+      "request": "",
+      "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"networks\":[{\"sequence\":0,\"value\":\"3\",\"title\":\"NAS\",\"other\":null,\"optional\":null,\"selected\":false,\"variationCategory\":0},{\"sequence\":0,\"value\":\"4\",\"title\":\"Neuron\",\"other\":null,\"optional\":null,\"selected\":false,\"variationCategory\":0},{\"sequence\":0,\"value\":\"1\",\"title\":\"MEDNET\",\"other\":null,\"optional\":null,\"selected\":false,\"variationCategory\":0}],\"products\":[{\"sequence\":0,\"value\":\"8\",\"title\":\"MAXMED\",\"other\":\"1\",\"optional\":null,\"selected\u2026 (+20640 chars)"
+    },
+    {
+      "method": "POST",
+      "host": "broker-uat.maxhealth.ae",
+      "path": "/api/case/upload-census",
+      "query": "",
+      "status": 200,
+      "ms": 237,
+      "request": "<multipart upload>",
+      "response": "{\"isSuccess\":false,\"message\":\"This is not a valid census file. Please download the template and use it.\",\"additionalMessage\":\"\",\"data\":null}"
+    },
+    {
+      "method": "POST",
+      "host": "broker-uat.maxhealth.ae",
+      "path": "/api/case/upload-census",
+      "query": "",
+      "status": 200,
+      "ms": 559,
+      "request": "<multipart upload>",
+      "response": "{\"isSuccess\":false,\"message\":\"There is no plan available under selected product line. Individual and Micro-group is only available in MedNet.\",\"additionalMessage\":\"\",\"data\":null}"
+    },
+    {
+      "method": "POST",
+      "host": "broker-uat.maxhealth.ae",
+      "path": "/api/case/upload-census",
+      "query": "",
+      "status": 200,
+      "ms": 314,
+      "request": "<multipart upload>",
+      "response": "{\"isSuccess\":false,\"message\":\"There is no plan available under selected product line. Individual and Micro-group is only available in MedNet.\",\"additionalMessage\":\"\",\"data\":null}"
+    }
+  ],
+  "ledger": []
+}

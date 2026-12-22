@@ -1,0 +1,82 @@
+{
+  "scenario": "11_activity",
+  "goal": "See the case activity log.",
+  "facts": "All activity.",
+  "user": "maxai@maxhealth.ae",
+  "case_ref": "CS-211226-B111510-V1",
+  "started": "2026-12-21T12:44:11.077204+00:00",
+  "turns": [
+    {
+      "n": 1,
+      "broker": "Show me the activity of CS-211226-B111510-V1",
+      "attached": [],
+      "max": "Recent activity on this case:\n- 21-Dec-2026 04:43 PM \u2014 MaxAI  . generated offer letter for case CS-211226-B111510-V1\n- 21-Dec-2026 04:42 PM \u2014 MaxAI  . changed [Policy Start Date] From [29-Dec-2026] To [30-Dec-2026] of case CS-211226-B111510-V1\n- 21-Dec-2026 04:42 PM \u2014 MaxAI  . reset premium for case CS-211226-B111510-V1 while changing policy effective date\n- 21-Dec-2026 04:40 PM \u2014 MaxAI  . assigned plan MaxWell Elite Individual & Family Plan  to category A of case CS-211226-B111510-V1\n- 21-Dec-2026 04:40 PM \u2014 MaxAI  . uploaded census for case CS-211226-B111510-V1 which can be downloaded <a href='https://brokercalculatorblob.blob.core.windows.net/maxhealth/cases/CS-211226-B111510-V1/uploadedcensuslist/CS-211226-A25727-V1-census.xlsx?sv=2018-03-28&sr=b&sig=D3U2QrFVoiCL8%2BwOCUFlW2GZb8YttGzqDVv%2FkuS2Oj4%3D&st=2026-12-21T12%3A43%3A15Z&se=2026-12-22T12%3A44%3A15Z&sp=r' target='_blank'>here</a>\n- 21-Dec-2026 04:40 PM \u2014 MaxAI  . created case CS-211226-B111510-V1",
+      "outcome": null,
+      "action_id": "get_case_activity",
+      "seconds": 12.7,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Case activity log\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_ObO2AjM1fmdcGX16cNub7JHC",
+          "label": "Case activity log",
+          "status": "running",
+          "kind": "read"
+        },
+        {
+          "type": "step",
+          "id": "call_ObO2AjM1fmdcGX16cNub7JHC",
+          "label": "Case activity log",
+          "status": "done",
+          "kind": "read"
+        }
+      ],
+      "portal_http": [
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/get/111510",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 238,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"caseID\":111510,\"caseNumber\":\"CS-211226-B111510-V1\",\"quotationPreparedBy\":\"MaxAI .\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"accountHandingPersonEmail\":\"maxai@maxhealth.ae\",\"accountHandlingPersonName\":\"DEMO BROKER\",\"clientHandlingMobileNumber\":\"+9710509999999\",\"clientID\":47228,\"clientName\":\"E2E KHAN FAMILY AUDIT\",\"clientContactPersonEmail\":\"maxai@maxhealth.ae\",\"clientStatusID\":5,\"targetGroupID\":1,\"networkI\u2026 (+514 chars)"
+        },
+        {
+          "method": "POST",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/activity/gets",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 401,
+          "request": "{\"caseID\": 111510, \"pageSize\": 15, \"pageNo\": 1, \"timezoneOffset\": -240}",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"items\":[{\"id\":227852,\"activityDate\":\"21-Dec-2026 04:43 PM\",\"userName\":\"MaxAI  .\",\"activity\":\"MaxAI  . generated offer letter for case CS-211226-B111510-V1\",\"azureFilePath\":\"\",\"caseNumber\":\"CS-211226-B111510-V1\",\"caseID\":111510,\"planID\":null,\"planName\":\"\",\"scope\":\"case\"},{\"id\":227851,\"activityDate\":\"21-Dec-2026 04:42 PM\",\"userName\":\"MaxAI  .\",\"activity\":\"MaxAI  . changed [Policy Start Date] From [29-Dec-2026] To [30-Dec-2026] of case \u2026 (+1668 chars)"
+        }
+      ],
+      "case_ref": "CS-211226-B111510-V1",
+      "actions": [
+        {
+          "label": "Open case",
+          "to": "/intake/cases/CS-211226-B111510-V1"
+        }
+      ],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "The activity log has been fully displayed, achieving the goal."
+    }
+  ],
+  "end_reason": "goal reached / stopped by simulator: The activity log has been fully displayed, achieving the goal.",
+  "case_ref_final": "CS-211226-B111510-V1",
+  "ledger": [],
+  "finished": "2026-12-21T12:44:25.648523+00:00"
+}

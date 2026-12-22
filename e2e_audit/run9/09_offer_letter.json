@@ -1,0 +1,633 @@
+{
+  "scenario": "09_offer_letter",
+  "goal": "Generate the offer letter for the case; the policy start date must be changed to 30 December 2026 first because it is needed for the offer. Then download the detailed rate sheet.",
+  "facts": "Policy start date: 30 December 2026. Offer options: show variations yes, premium breakdown yes, do not email broker yes, rate sheet view no. After the offer, ask for the detailed rate sheet download.",
+  "user": "maxai@maxhealth.ae",
+  "case_ref": "CS-211226-B111510-V1",
+  "started": "2026-12-21T12:42:18.946504+00:00",
+  "turns": [
+    {
+      "n": 1,
+      "broker": "Generate the offer letter for CS-211226-B111510-V1, but first change the policy start date to 30 December 2026",
+      "attached": [],
+      "max": "Case saved successfully.\n111510\nAccepted by the portal (no read-back check exists for this change).\n\nReady to generate offer letter for CS-211226-B111510-V1.\n\u2022 Draft status \u2014 OK\n\u2022 No wanted variation \u2014 OK\n\u2022 No compliance error flag \u2014 OK\n\u2022 Product MaxWell \u2014 compliance is not a Max AI hard stop\n\u2022 Target group Individual\n\u2022 Portal quotation check \u2014 OK\n\nGenerate offer for CS-211226-B111510-V1\n\nQuotation summary\n\u2022 MaxWell Elite Individual & Family Plan  - Category A (4 members): AED 64,010.00\n\u2022 NET PREMIUM (4 members): AED 64,010.00\n\u2022 HCV CHARGES AS PER DHA (AED  18.00 /PERSON) (4 members): AED 72.00\n\u2022 BASMAH CHARGES AS PER DHA (AED 19.00/PERSON) (4 members): AED 76.00\n\u2022 TOTAL NET PREMIUM: AED 64,158.00\n\u2022 5% VAT: AED 3,208.00\n\u2022 TOTAL PREMIUM INCLUDING VAT, HCV & BASMAH: AED 67,366.00\n\u2022 AVERAGE PER MEMBER: AED 16,002.00\n\u2022 7.00% PROCESSING FEE: AED 4,705.00\n\u2022 TOTAL PREMIUM INCLUDING PROCESSING FEE: AED 72,071.00\n\nOptions\n\u2610 Do not send email to broker\n\u2610 Generate rate sheet view\n\u2610 Display premium breakdown in offer letter\n\u2610 Display variations breakdown in offer letter\n\u2610 Display list of variations in offer letter\n\nThe system is going to generate the offer and send it through email. You won't be able to make any further changes on this quotation. This takes several minutes, and the email several more to arrive.\nGenerate the offer with these options?",
+      "outcome": "needs_confirmation",
+      "action_id": "send_offer_letter",
+      "seconds": 25.7,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Update case fields\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_FSbHWjw7Zf7aAsZBiCGMEAik",
+          "label": "Update case fields",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_FSbHWjw7Zf7aAsZBiCGMEAik",
+          "label": "Update case fields",
+          "status": "done",
+          "kind": "write"
+        },
+        {
+          "type": "status",
+          "text": "Working: Offer letter readiness\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_E22GEmlLCgn9JjTRuIpTGFLf",
+          "label": "Offer letter readiness",
+          "status": "running",
+          "kind": "read"
+        },
+        {
+          "type": "step",
+          "id": "call_E22GEmlLCgn9JjTRuIpTGFLf",
+          "label": "Offer letter readiness",
+          "status": "done",
+          "kind": "read"
+        },
+        {
+          "type": "status",
+          "text": "Working: Send offer letter\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_ulyCFxE1QhArrFceAgwI8rtn",
+          "label": "Send offer letter",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_ulyCFxE1QhArrFceAgwI8rtn",
+          "label": "Send offer letter",
+          "status": "waiting",
+          "kind": "write",
+          "detail": "Waiting for your OK"
+        }
+      ],
+      "portal_http": [
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/get/111510",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 436,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"caseID\":111510,\"caseNumber\":\"CS-211226-B111510-V1\",\"quotationPreparedBy\":\"MaxAI .\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"accountHandingPersonEmail\":\"maxai@maxhealth.ae\",\"accountHandlingPersonName\":\"DEMO BROKER\",\"clientHandlingMobileNumber\":\"+9710509999999\",\"clientID\":47228,\"clientName\":\"E2E KHAN FAMILY AUDIT\",\"clientContactPersonEmail\":\"maxai@maxhealth.ae\",\"clientStatusID\":5,\"targetGroupID\":1,\"networkI\u2026 (+511 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111510/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1424,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111510,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-211226-B111510-V1\",\"referenceNumber\":\"B111510\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"+9710509999999\",\"targetGroupCategory\":1,\"targetGroupCategor\u2026 (+67269 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111510/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 731,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111510,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-211226-B111510-V1\",\"referenceNumber\":\"B111510\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"+9710509999999\",\"targetGroupCategory\":1,\"targetGroupCategor\u2026 (+67257 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111510/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 620,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111510,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-211226-B111510-V1\",\"referenceNumber\":\"B111510\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"+9710509999999\",\"targetGroupCategory\":1,\"targetGroupCategor\u2026 (+67263 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/get/111510",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 85,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"caseID\":111510,\"caseNumber\":\"CS-211226-B111510-V1\",\"quotationPreparedBy\":\"MaxAI .\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"accountHandingPersonEmail\":\"maxai@maxhealth.ae\",\"accountHandlingPersonName\":\"DEMO BROKER\",\"clientHandlingMobileNumber\":\"+9710509999999\",\"clientID\":47228,\"clientName\":\"E2E KHAN FAMILY AUDIT\",\"clientContactPersonEmail\":\"maxai@maxhealth.ae\",\"clientStatusID\":5,\"targetGroupID\":1,\"networkI\u2026 (+511 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/product-change-plans/111510/18",
+          "as": "maxai@maxhealth.ae",
+          "query": "networkID=1&targetGroupID=1&policyStartDate=2026-12-30",
+          "status": 200,
+          "ms": 152,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"moveToDHAPackages\":[{\"name\":\"MaxWell Elite Individual & Family Plan \",\"id\":\"1098\",\"count\":0,\"other\":\"01-Oct-2026 to 30-Dec-2026\",\"optional\":\"active|public\"},{\"name\":\"MaxWell Prestige Individual & Family Plan\",\"id\":\"1099\",\"count\":0,\"other\":\"01-Oct-2026 to 30-Dec-2026\",\"optional\":\"active|public\"},{\"name\":\"MaxWell Advanced Individual & Family Plan\",\"id\":\"1100\",\"count\":0,\"other\":\"01-Oct-2026 to 31-Dec-2026\",\"optional\":\"active|public\"}],\"\u2026 (+458 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/get/111510",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 80,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"caseID\":111510,\"caseNumber\":\"CS-211226-B111510-V1\",\"quotationPreparedBy\":\"MaxAI .\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"accountHandingPersonEmail\":\"maxai@maxhealth.ae\",\"accountHandlingPersonName\":\"DEMO BROKER\",\"clientHandlingMobileNumber\":\"+9710509999999\",\"clientID\":47228,\"clientName\":\"E2E KHAN FAMILY AUDIT\",\"clientContactPersonEmail\":\"maxai@maxhealth.ae\",\"clientStatusID\":5,\"targetGroupID\":1,\"networkI\u2026 (+511 chars)"
+        },
+        {
+          "method": "POST",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/update",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1355,
+          "request": "{\"caseID\": 111510, \"caseNumber\": \"CS-211226-B111510-V1\", \"quotationPreparedBy\": \"MaxAI .\", \"brokerCompanyName\": \"DEMO BROKER\", \"brokerEmail\": \"maxai@maxhealth.ae\", \"accountHandingPersonEmail\": \"maxai@maxhealth.ae\", \"accountHandlingPersonName\": \"DEMO BROKER\", \"clientHandlingMobileNumber\": \"+9710509999999\", \"clientID\": 47228, \"clientName\": \"E2E KHAN FAMILY AUDIT\", \"clientContactPersonEmail\": \"maxai@maxhealth.ae\", \"clientStatusID\": 5, \"targetGroupID\": 1, \"networkID\": 1, \"productID\": 18, \"quotationFrom\": 1, \"policyEffectiveDate\": \"2026-12-30T00:00:00.000Z\", \"currentInsurer\": \"AXA\", \"tobFileNames\": \"tob.pdf\", \"claimFileName\": \"\", \"status\": 1, \"expiringPremium\": 0, \"renewalPremium\": 0, \"targetPrem\u2026 (+116 chars)",
+          "response": "{\"isSuccess\":true,\"message\":\"Case saved successfully.\",\"additionalMessage\":\"\",\"data\":111510}"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111510/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 724,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111510,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-211226-B111510-V1\",\"referenceNumber\":\"B111510\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"+9710509999999\",\"targetGroupCategory\":1,\"targetGroupCategor\u2026 (+67265 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/get/111510",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 88,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"caseID\":111510,\"caseNumber\":\"CS-211226-B111510-V1\",\"quotationPreparedBy\":\"MaxAI .\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"accountHandingPersonEmail\":\"maxai@maxhealth.ae\",\"accountHandlingPersonName\":\"DEMO BROKER\",\"clientHandlingMobileNumber\":\"+9710509999999\",\"clientID\":47228,\"clientName\":\"E2E KHAN FAMILY AUDIT\",\"clientContactPersonEmail\":\"maxai@maxhealth.ae\",\"clientStatusID\":5,\"targetGroupID\":1,\"networkI\u2026 (+514 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111510/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 634,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111510,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-211226-B111510-V1\",\"referenceNumber\":\"B111510\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"+9710509999999\",\"targetGroupCategory\":1,\"targetGroupCategor\u2026 (+67265 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111510/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 635,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111510,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-211226-B111510-V1\",\"referenceNumber\":\"B111510\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"+9710509999999\",\"targetGroupCategory\":1,\"targetGroupCategor\u2026 (+67271 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/get-quotation-summary/111510",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 205,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"productID\":18,\"premiumList\":[{\"sequence\":0,\"value\":\"4\",\"title\":\"MaxWell Elite Individual & Family Plan  - Category A\",\"other\":\"AED 64,010.00\",\"optional\":null,\"selected\":false,\"variationCategory\":0},{\"sequence\":0,\"value\":\"4\",\"title\":\"NET PREMIUM\",\"other\":\"AED 64,010.00\",\"optional\":null,\"selected\":true,\"variationCategory\":0},{\"sequence\":0,\"value\":\"4\",\"title\":\"HCV CHARGES AS PER DHA (AED  18.00 /PERSON)\",\"other\":\"AED 72.00\",\"optional\":n\u2026 (+1035 chars)"
+        },
+        {
+          "method": "POST",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/gets",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1118,
+          "request": "{\"isAscending\": true, \"orderBy\": \"\", \"keyword\": \"CS-211226-B111510-V1\", \"caseNumber\": \"CS-211226-B111510-V1\", \"brokerCompanyName\": \"\", \"brokerName\": \"\", \"clientName\": \"\", \"clientStateName\": \"\", \"status\": 0, \"clientStatus\": 0, \"censusVolume\": 0, \"networkName\": \"\", \"censusVolumeStart\": 0, \"censusVolumeEnd\": 0, \"premiumStart\": 0, \"premiumEnd\": 0, \"pageSize\": 20, \"pageNo\": 1, \"searchForArchived\": false, \"policyHolderType\": -1, \"productID\": 0, \"isExpired\": false, \"assignedBrokerID\": 0, \"includeAllVersions\": false}",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"items\":[{\"id\":111510,\"brmDealStatus\":null,\"caseNumber\":\"CS-211226-B111510-V1\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerName\":\"MaxAI .\",\"clientName\":\"E2E KHAN FAMILY AUDIT\",\"clientStateName\":\"Dubai\",\"networkName\":\"MEDNET\",\"issuanceDate\":\"0001-01-01T00:00:00\",\"policyStartDate\":\"0001-01-01T00:00:00\",\"status\":0,\"censusVolume\":4,\"totalPremium\":64010,\"userCompanyID\":43904,\"createdByUserID\":0,\"productID\":18,\"planNames\":null,\"clientStatus\":0\u2026 (+382 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111510/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 652,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111510,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-211226-B111510-V1\",\"referenceNumber\":\"B111510\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"+9710509999999\",\"targetGroupCategory\":1,\"targetGroupCategor\u2026 (+67265 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/get-quotation-summary/111510",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 124,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"productID\":18,\"premiumList\":[{\"sequence\":0,\"value\":\"4\",\"title\":\"MaxWell Elite Individual & Family Plan  - Category A\",\"other\":\"AED 64,010.00\",\"optional\":null,\"selected\":false,\"variationCategory\":0},{\"sequence\":0,\"value\":\"4\",\"title\":\"NET PREMIUM\",\"other\":\"AED 64,010.00\",\"optional\":null,\"selected\":true,\"variationCategory\":0},{\"sequence\":0,\"value\":\"4\",\"title\":\"HCV CHARGES AS PER DHA (AED  18.00 /PERSON)\",\"other\":\"AED 72.00\",\"optional\":n\u2026 (+1035 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/get-quotation-summary/111510",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 124,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"productID\":18,\"premiumList\":[{\"sequence\":0,\"value\":\"4\",\"title\":\"MaxWell Elite Individual & Family Plan  - Category A\",\"other\":\"AED 64,010.00\",\"optional\":null,\"selected\":false,\"variationCategory\":0},{\"sequence\":0,\"value\":\"4\",\"title\":\"NET PREMIUM\",\"other\":\"AED 64,010.00\",\"optional\":null,\"selected\":true,\"variationCategory\":0},{\"sequence\":0,\"value\":\"4\",\"title\":\"HCV CHARGES AS PER DHA (AED  18.00 /PERSON)\",\"other\":\"AED 72.00\",\"optional\":n\u2026 (+1035 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111510/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 656,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111510,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-211226-B111510-V1\",\"referenceNumber\":\"B111510\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"+9710509999999\",\"targetGroupCategory\":1,\"targetGroupCategor\u2026 (+67263 chars)"
+        }
+      ],
+      "case_ref": "CS-211226-B111510-V1",
+      "actions": [
+        {
+          "label": "Open case",
+          "to": "/intake/cases/CS-211226-B111510-V1"
+        },
+        {
+          "label": "Portal actions",
+          "to": "/intake/cases/CS-211226-B111510-V1?tab=runs"
+        }
+      ],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": ""
+    },
+    {
+      "n": 2,
+      "broker": "yes",
+      "attached": [],
+      "max": "Offer generated for CS-211226-B111510-V1. The portal is building the offer letter and emailing it; it can take several minutes. The case is now locked for changes, and the letter will be in the case's Documents tab.",
+      "outcome": null,
+      "action_id": "send_offer_letter",
+      "seconds": 51.9,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Send offer letter\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_kDtnrKYppENftqvU2xrrvfP9",
+          "label": "Send offer letter",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_kDtnrKYppENftqvU2xrrvfP9",
+          "label": "Send offer letter",
+          "status": "done",
+          "kind": "write"
+        }
+      ],
+      "portal_http": [
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/get/111510",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 251,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"caseID\":111510,\"caseNumber\":\"CS-211226-B111510-V1\",\"quotationPreparedBy\":\"MaxAI .\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"accountHandingPersonEmail\":\"maxai@maxhealth.ae\",\"accountHandlingPersonName\":\"DEMO BROKER\",\"clientHandlingMobileNumber\":\"+9710509999999\",\"clientID\":47228,\"clientName\":\"E2E KHAN FAMILY AUDIT\",\"clientContactPersonEmail\":\"maxai@maxhealth.ae\",\"clientStatusID\":5,\"targetGroupID\":1,\"networkI\u2026 (+514 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111510/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 767,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111510,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-211226-B111510-V1\",\"referenceNumber\":\"B111510\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"+9710509999999\",\"targetGroupCategory\":1,\"targetGroupCategor\u2026 (+67267 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/get-quotation-summary/111510",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 122,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"productID\":18,\"premiumList\":[{\"sequence\":0,\"value\":\"4\",\"title\":\"MaxWell Elite Individual & Family Plan  - Category A\",\"other\":\"AED 64,010.00\",\"optional\":null,\"selected\":false,\"variationCategory\":0},{\"sequence\":0,\"value\":\"4\",\"title\":\"NET PREMIUM\",\"other\":\"AED 64,010.00\",\"optional\":null,\"selected\":true,\"variationCategory\":0},{\"sequence\":0,\"value\":\"4\",\"title\":\"HCV CHARGES AS PER DHA (AED  18.00 /PERSON)\",\"other\":\"AED 72.00\",\"optional\":n\u2026 (+1035 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111510/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 647,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111510,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-211226-B111510-V1\",\"referenceNumber\":\"B111510\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"+9710509999999\",\"targetGroupCategory\":1,\"targetGroupCategor\u2026 (+67261 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111510/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 629,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111510,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-211226-B111510-V1\",\"referenceNumber\":\"B111510\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"+9710509999999\",\"targetGroupCategory\":1,\"targetGroupCategor\u2026 (+67259 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/get-quotation-summary/111510",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 128,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"productID\":18,\"premiumList\":[{\"sequence\":0,\"value\":\"4\",\"title\":\"MaxWell Elite Individual & Family Plan  - Category A\",\"other\":\"AED 64,010.00\",\"optional\":null,\"selected\":false,\"variationCategory\":0},{\"sequence\":0,\"value\":\"4\",\"title\":\"NET PREMIUM\",\"other\":\"AED 64,010.00\",\"optional\":null,\"selected\":true,\"variationCategory\":0},{\"sequence\":0,\"value\":\"4\",\"title\":\"HCV CHARGES AS PER DHA (AED  18.00 /PERSON)\",\"other\":\"AED 72.00\",\"optional\":n\u2026 (+1035 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111510/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 638,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111510,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-211226-B111510-V1\",\"referenceNumber\":\"B111510\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"+9710509999999\",\"targetGroupCategory\":1,\"targetGroupCategor\u2026 (+67259 chars)"
+        },
+        {
+          "method": "POST",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/send-offer-letter",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 20601,
+          "request": "{\"caseID\": 111510, \"isSendToBroker\": false, \"isRateSheetView\": false, \"isPremiumBreakdown\": false, \"isVariationBreakdown\": false, \"isShowVariation\": false, \"isFromWizard\": true, \"isRenewal\": false}",
+          "response": "{\"isSuccess\":true,\"message\":\"Offer letter is generated and emailed successfully and ready to download.\",\"additionalMessage\":null,\"data\":{\"fileName\":\"CS-211226-B111510-V1.pdf\",\"filePath\":\"C:\\\\inetpub\\\\wwwroot\\\\broker-uat\\\\wwwroot\\\\tempfiles\\\\CS-211226-B111510-V1.pdf\",\"fileUrl\":\"https://broker-uat.maxhealth.ae/api/offerletter/CS-211226-B111510-V1.pdf\",\"azureBlobFilePath\":\"\",\"documentType\":111}}"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111510/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1391,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111510,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-211226-B111510-V1\",\"referenceNumber\":\"B111510\",\"caseStatusID\":5,\"caseStatusName\":\"Emailed\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"+9710509999999\",\"targetGroupCategory\":1,\"targetGroupCateg\u2026 (+67293 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/get-offer-letter/111510",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 7280,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"Offer letter is ready to download.\",\"additionalMessage\":null,\"data\":{\"fileName\":\"CS-211226-B111510-V1.pdf\",\"fileUrl\":\"https://brokercalculatorblob.blob.core.windows.net/maxhealth/cases/CS-211226-B111510-V1/offerletter/CS-211226-B111510-V1.pdf?sv=2018-03-28&sr=b&sig=xfPkvkODCwhzgjG2uJuGjWe8cFAdIEpezglEZHeQel4%3D&st=2026-12-21T12%3A42%3A24Z&se=2026-12-21T13%3A43%3A24Z&sp=r\",\"filePath\":\"C:\\\\inetpub\\\\wwwroot\\\\broker-uat\\\\wwwroot\\\\offerletter\\\\CS-211226-B111510-V1.pdf\"}}"
+        },
+        {
+          "method": "GET",
+          "host": "brokercalculatorblob.blob.core.windows.net",
+          "path": "/maxhealth/cases/CS-211226-B111510-V1/offerletter/CS-211226-B111510-V1.pdf",
+          "as": "maxai@maxhealth.ae",
+          "query": "sv=2018-03-28&sr=b&sig=xfPkvkODCwhzgjG2uJuGjWe8cFAdIEpezglEZHeQel4%3D&st=2026-12-21T12%3A42%3A24Z&se=2026-12-21T13%3A43%3A24Z&sp=r",
+          "status": 400,
+          "ms": 303,
+          "request": "",
+          "response": "<application/xml, 297 bytes>"
+        },
+        {
+          "method": "GET",
+          "host": "brokercalculatorblob.blob.core.windows.net",
+          "path": "/maxhealth/cases/CS-211226-B111510-V1/offerletter/CS-211226-B111510-V1.pdf",
+          "as": "-",
+          "query": "sv=2018-03-28&sr=b&sig=xfPkvkODCwhzgjG2uJuGjWe8cFAdIEpezglEZHeQel4%3D&st=2026-12-21T12%3A42%3A24Z&se=2026-12-21T13%3A43%3A24Z&sp=r",
+          "status": 200,
+          "ms": 6017,
+          "request": "",
+          "response": "<application/pdf, 4629204 bytes>"
+        }
+      ],
+      "case_ref": "CS-211226-B111510-V1",
+      "actions": [
+        {
+          "label": "Open offer letter PDF",
+          "to": "https://broker-uat.maxhealth.ae/api/offerletter/CS-211226-B111510-V1.pdf"
+        },
+        {
+          "label": "Open in Documents",
+          "to": "/intake/cases/CS-211226-B111510-V1?tab=documents"
+        },
+        {
+          "label": "Open case",
+          "to": "/intake/cases/CS-211226-B111510-V1"
+        }
+      ],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": ""
+    },
+    {
+      "n": 3,
+      "broker": "Please download the detailed rate sheet for CS-211226-B111510-V1.",
+      "attached": [],
+      "max": "The detailed rate sheet for CS-211226-B111510-V1 is ready. You can download it using the following link: [Download Detailed Rate Sheet](detail_ratesheet_cs-211226-b111510-v1_111510.xlsx). A copy has also been saved in the case's Documents tab.",
+      "outcome": null,
+      "action_id": "get_detail_rate_sheet",
+      "seconds": 13.4,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Detailed rate sheet\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_gDHBltCudhW3poDmZNMUrKGf",
+          "label": "Detailed rate sheet",
+          "status": "running",
+          "kind": "read"
+        },
+        {
+          "type": "step",
+          "id": "call_gDHBltCudhW3poDmZNMUrKGf",
+          "label": "Detailed rate sheet",
+          "status": "done",
+          "kind": "read"
+        }
+      ],
+      "portal_http": [
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/get/111510",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 322,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"caseID\":111510,\"caseNumber\":\"CS-211226-B111510-V1\",\"quotationPreparedBy\":\"MaxAI .\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"accountHandingPersonEmail\":\"maxai@maxhealth.ae\",\"accountHandlingPersonName\":\"DEMO BROKER\",\"clientHandlingMobileNumber\":\"+9710509999999\",\"clientID\":47228,\"clientName\":\"E2E KHAN FAMILY AUDIT\",\"clientContactPersonEmail\":\"maxai@maxhealth.ae\",\"clientStatusID\":5,\"targetGroupID\":1,\"networkI\u2026 (+514 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/get-detail-rate-sheet/111510",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 2180,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":null,\"additionalMessage\":null,\"data\":{\"fileName\":\"detail_ratesheet_cs-211226-b111510-v1_111510.xlsx\",\"fileUrl\":\"https://brokercalculatorblob.blob.core.windows.net/maxhealth/cases/CS-211226-B111510-V1/detailratesheet/detail_ratesheet_cs-211226-b111510-v1_111510.xlsx?sv=2018-03-28&sr=b&sig=rJvhCkwZmhrqb55%2BRkffJXTUhxJCmi3FeHAMl2cr7WU%3D&st=2026-12-21T12%3A42%3A46Z&se=2026-12-21T13%3A43%3A46Z&sp=r\",\"filePath\":\"\"}}"
+        },
+        {
+          "method": "GET",
+          "host": "brokercalculatorblob.blob.core.windows.net",
+          "path": "/maxhealth/cases/CS-211226-B111510-V1/detailratesheet/detail_ratesheet_cs-211226-b111510-v1_111510.xlsx",
+          "as": "maxai@maxhealth.ae",
+          "query": "sv=2018-03-28&sr=b&sig=rJvhCkwZmhrqb55%2BRkffJXTUhxJCmi3FeHAMl2cr7WU%3D&st=2026-12-21T12%3A42%3A46Z&se=2026-12-21T13%3A43%3A46Z&sp=r",
+          "status": 400,
+          "ms": 248,
+          "request": "",
+          "response": "<application/xml, 297 bytes>"
+        },
+        {
+          "method": "GET",
+          "host": "brokercalculatorblob.blob.core.windows.net",
+          "path": "/maxhealth/cases/CS-211226-B111510-V1/detailratesheet/detail_ratesheet_cs-211226-b111510-v1_111510.xlsx",
+          "as": "-",
+          "query": "sv=2018-03-28&sr=b&sig=rJvhCkwZmhrqb55%2BRkffJXTUhxJCmi3FeHAMl2cr7WU%3D&st=2026-12-21T12%3A42%3A46Z&se=2026-12-21T13%3A43%3A46Z&sp=r",
+          "status": 200,
+          "ms": 61,
+          "request": "",
+          "response": "<application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, 3238 bytes>"
+        }
+      ],
+      "case_ref": "CS-211226-B111510-V1",
+      "actions": [
+        {
+          "label": "Open detail_ratesheet_cs-211226-b111510-v1_111510.xlsx",
+          "to": "https://brokercalculatorblob.blob.core.windows.net/maxhealth/cases/CS-211226-B111510-V1/detailratesheet/detail_ratesheet_cs-211226-b111510-v1_111510.xlsx?sv=2018-03-28&sr=b&sig=rJvhCkwZmhrqb55%2BRkffJXTUhxJCmi3FeHAMl2cr7WU%3D&st=2026-12-21T12%3A42%3A46Z&se=2026-12-21T13%3A43%3A46Z&sp=r"
+        },
+        {
+          "label": "Open in Documents",
+          "to": "/intake/cases/CS-211226-B111510-V1?tab=documents"
+        },
+        {
+          "label": "Open case",
+          "to": "/intake/cases/CS-211226-B111510-V1"
+        }
+      ],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "The goal is fully achieved as the offer letter was generated and the detailed rate sheet is available for download."
+    }
+  ],
+  "end_reason": "goal reached / stopped by simulator: The goal is fully achieved as the offer letter was generated and the detailed rate sheet is available for download.",
+  "case_ref_final": "CS-211226-B111510-V1",
+  "ledger": [
+    {
+      "id": 932,
+      "action": "update_case",
+      "status": "executed",
+      "case": "CS-211226-B111510-V1",
+      "portal_id": "111510",
+      "summary": "Update case fields on CS-211226-B111510-V1",
+      "error": null,
+      "verification": {
+        "text": "Accepted by the portal (no read-back check exists for this change).",
+        "checks": [],
+        "verified": null
+      },
+      "new_version": null,
+      "undo_available": false,
+      "slots": {
+        "case_fields": {
+          "policyStartDate": "2026-12-30",
+          "policyEffectiveDate": "2026-12-30"
+        },
+        "case_ref_or_portal_id": "CS-211226-B111510-V1"
+      }
+    },
+    {
+      "id": 933,
+      "action": "send_offer_letter",
+      "status": "executed",
+      "case": "CS-211226-B111510-V1",
+      "portal_id": "111510",
+      "summary": "Send offer letter on CS-211226-B111510-V1",
+      "error": null,
+      "verification": {
+        "text": "Accepted by the portal (no read-back check exists for this change).",
+        "checks": [],
+        "verified": null
+      },
+      "new_version": null,
+      "undo_available": false,
+      "slots": {
+        "offer_options": {
+          "rate_sheet_view": false,
+          "show_variations": false,
+          "premium_breakdown": false,
+          "do_not_email_broker": false,
+          "variation_breakdown": false
+        },
+        "case_ref_or_portal_id": "CS-211226-B111510-V1"
+      }
+    }
+  ],
+  "finished": "2026-12-21T12:43:55.224551+00:00"
+}

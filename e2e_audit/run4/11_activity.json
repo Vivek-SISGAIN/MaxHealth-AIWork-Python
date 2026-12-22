@@ -1,0 +1,82 @@
+{
+  "scenario": "11_activity",
+  "goal": "See the case activity log.",
+  "facts": "All activity.",
+  "user": "maxai@maxhealth.ae",
+  "case_ref": "CS-161226-B111486-V1",
+  "started": "2026-12-21T12:22:25.968946+00:00",
+  "turns": [
+    {
+      "n": 1,
+      "broker": "Show me the activity of CS-161226-B111486-V1",
+      "attached": [],
+      "max": "Recent activity on this case:\n- 21-Dec-2026 04:19 PM \u2014 MaxAI  . regenerated case CS-161226-B111486-V9 from CS-161226-B111486-V1\n- 21-Dec-2026 04:18 PM \u2014 MaxAI  . regenerated case CS-161226-B111486-V8 from CS-161226-B111486-V1\n- 21-Dec-2026 04:18 PM \u2014 MaxAI  . regenerated case CS-161226-B111486-V7 from CS-161226-B111486-V1\n- 21-Dec-2026 04:18 PM \u2014 MaxAI  . regenerated case CS-161226-B111486-V6 from CS-161226-B111486-V1\n- 21-Dec-2026 04:17 PM \u2014 MaxAI  . regenerated case CS-161226-B111486-V5 from CS-161226-B111486-V1\n- 21-Dec-2026 04:17 PM \u2014 MaxAI  . regenerated case CS-161226-B111486-V4 from CS-161226-B111486-V1\n- 21-Dec-2026 04:16 PM \u2014 MaxAI  . regenerated case CS-161226-B111486-V3 from CS-161226-B111486-V1\n- 21-Dec-2026 04:16 PM \u2014 MaxAI  . regenerated case CS-161226-B111486-V2 from CS-161226-B111486-V1\n- 21-Dec-2026 04:13 PM \u2014 MaxAI  . assigned variations Dental Limit AED 500 (Minimum) to category C of case CS-161226-B111486-V1 (variationIds=33299,33295,33273,33314)\n- 21-Dec-2026 03:37 PM \u2014 MaxAI  . assigned variations Annual Limit AED 1,000,000 to category A of case CS-161226-B111486-V1 (variationIds=33253)\n- 21-Dec-2026 03:36 PM \u2014 MaxAI  . removed variations Dental Limit AED 2,000 (mg) from category A of case CS-161226-B111486-V1 (variationIds=33539)\n- 21-Dec-2026 03:34 PM \u2014 MaxAI  . assigned variations Dental Limit AED 2,000 (mg) to category A of case CS-161226-B111486-V1 (variationIds=33539)\n- 16-Dec-2026 03:19 PM \u2014 MAXHEALTH removed variations Annual Limit AED 4,000,000 from category A of case CS-161226-B111486-V1 (variationIds=33244)\n- 16-Dec-2026 03:18 PM \u2014 MAXHEALTH assigned variations  to category A of case CS-161226-B111486-V1 (variationIds=33244,33538)\n- 16-Dec-2026 03:17 PM \u2014 MAXHEALTH assigned variations Annual Limit AED 4,000,000 to category A of case CS-161226-B111486-V1 (variationIds=33244,33538)",
+      "outcome": null,
+      "action_id": "get_case_activity",
+      "seconds": 12.0,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Case activity log\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_BpBJg4ULq9vWaoO2UdFk0XMe",
+          "label": "Case activity log",
+          "status": "running",
+          "kind": "read"
+        },
+        {
+          "type": "step",
+          "id": "call_BpBJg4ULq9vWaoO2UdFk0XMe",
+          "label": "Case activity log",
+          "status": "done",
+          "kind": "read"
+        }
+      ],
+      "portal_http": [
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/get/111486",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 241,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"caseID\":111486,\"caseNumber\":\"CS-161226-B111486-V1\",\"quotationPreparedBy\":\"MaxAI .\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"accountHandingPersonEmail\":\"maxai@maxhealth.ae\",\"accountHandlingPersonName\":\"MaxAI  .\",\"clientHandlingMobileNumber\":\"050\",\"clientID\":46322,\"clientName\":\"TEST 16-DEC-2026\",\"clientContactPersonEmail\":\"\",\"clientStatusID\":10,\"targetGroupID\":6,\"networkID\":4,\"productID\":28,\"quotationFrom\":\u2026 (+868 chars)"
+        },
+        {
+          "method": "POST",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/activity/gets",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 2350,
+          "request": "{\"caseID\": 111486, \"pageSize\": 15, \"pageNo\": 1, \"timezoneOffset\": -240}",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"items\":[{\"id\":227840,\"activityDate\":\"21-Dec-2026 04:19 PM\",\"userName\":\"MaxAI  .\",\"activity\":\"MaxAI  . regenerated case CS-161226-B111486-V9 from CS-161226-B111486-V1\",\"azureFilePath\":\"\",\"caseNumber\":\"CS-161226-B111486-V1\",\"caseID\":111486,\"planID\":null,\"planName\":\"\",\"scope\":\"case\"},{\"id\":227839,\"activityDate\":\"21-Dec-2026 04:18 PM\",\"userName\":\"MaxAI  .\",\"activity\":\"MaxAI  . regenerated case CS-161226-B111486-V8 from CS-161226-B111486-\u2026 (+4052 chars)"
+        }
+      ],
+      "case_ref": "CS-161226-B111486-V1",
+      "actions": [
+        {
+          "label": "Open case",
+          "to": "/intake/cases/CS-161226-B111486-V1"
+        }
+      ],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "The activity log has been fully displayed, achieving the goal."
+    }
+  ],
+  "end_reason": "goal reached / stopped by simulator: The activity log has been fully displayed, achieving the goal.",
+  "case_ref_final": "CS-161226-B111486-V1",
+  "ledger": [],
+  "finished": "2026-12-21T12:22:39.681507+00:00"
+}

@@ -1,0 +1,389 @@
+{
+  "scenario": "12c_new_version_then_edit",
+  "goal": "Ask for a new version, then make a change without naming a case.",
+  "facts": "After the new version is created, say: 'now set the broker loading to 6%'. Say yes to confirmations.",
+  "user": "admin@maxhealth.ae",
+  "case_ref": "CS-161226-B111486-V16",
+  "started": "2026-12-22T06:15:14.873840+00:00",
+  "turns": [
+    {
+      "n": 1,
+      "broker": "Create a new version of this case",
+      "attached": [],
+      "max": "Ready to clone case version:\n\u2022 Case: CS-161226-B111486-V16\nShall I go ahead?",
+      "outcome": "needs_confirmation",
+      "action_id": "clone_version",
+      "seconds": 3.1,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Clone case version\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_uaaefwHK9g9Mz7V4MXT3lRSL",
+          "label": "Clone case version",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_uaaefwHK9g9Mz7V4MXT3lRSL",
+          "label": "Clone case version",
+          "status": "waiting",
+          "kind": "write",
+          "detail": "Waiting for your OK"
+        }
+      ],
+      "portal_http": [],
+      "case_ref": null,
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": ""
+    },
+    {
+      "n": 2,
+      "broker": "yes",
+      "attached": [],
+      "max": "Created new version CS-161226-B111486-V18 from CS-161226-B111486-V16. CS-161226-B111486-V18 is a Draft, so it can be edited; CS-161226-B111486-V16 is now Emailed and archived. I'll make your next changes on CS-161226-B111486-V18.",
+      "outcome": null,
+      "action_id": "clone_version",
+      "seconds": 38.0,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Clone case version\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_FmMpwwX0fDtiIwGy1GsUfz53",
+          "label": "Clone case version",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_FmMpwwX0fDtiIwGy1GsUfz53",
+          "label": "Clone case version",
+          "status": "done",
+          "kind": "write"
+        }
+      ],
+      "portal_http": [
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/get/111516",
+          "as": "admin@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 305,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"caseID\":111516,\"caseNumber\":\"CS-161226-B111486-V16\",\"quotationPreparedBy\":\"MaxAI .\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"accountHandingPersonEmail\":\"maxai@maxhealth.ae\",\"accountHandlingPersonName\":\"MaxAI  .\",\"clientHandlingMobileNumber\":\"050\",\"clientID\":46322,\"clientName\":\"TEST 16-DEC-2026\",\"clientContactPersonEmail\":\"\",\"clientStatusID\":10,\"targetGroupID\":6,\"networkID\":4,\"productID\":28,\"quotationFrom\"\u2026 (+869 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111516/0/0",
+          "as": "admin@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1337,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111516,\"dealID\":31428,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":111515,\"dealNumber\":\"DL-161226-B111486\",\"caseNumber\":\"CS-161226-B111486-V16\",\"referenceNumber\":\"B111486\",\"caseStatusID\":5,\"caseStatusName\":\"Emailed\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"050\",\"targetGroupCategory\":6,\"targe\u2026 (+223344 chars)"
+        },
+        {
+          "method": "POST",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/clone/111516",
+          "as": "admin@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1591,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"Quotation regenerated successfully\",\"additionalMessage\":\"\",\"data\":111518}"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111516/0/0",
+          "as": "admin@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1173,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111516,\"dealID\":31428,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":111515,\"dealNumber\":\"DL-161226-B111486\",\"caseNumber\":\"CS-161226-B111486-V16\",\"referenceNumber\":\"B111486\",\"caseStatusID\":5,\"caseStatusName\":\"Emailed\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"050\",\"targetGroupCategory\":6,\"targe\u2026 (+223356 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/get/111518",
+          "as": "admin@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 94,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"caseID\":111518,\"caseNumber\":\"CS-161226-B111486-V18\",\"quotationPreparedBy\":\"MaxAI .\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"accountHandingPersonEmail\":\"maxai@maxhealth.ae\",\"accountHandlingPersonName\":\"MaxAI  .\",\"clientHandlingMobileNumber\":\"050\",\"clientID\":46322,\"clientName\":\"TEST 16-DEC-2026\",\"clientContactPersonEmail\":\"\",\"clientStatusID\":10,\"targetGroupID\":6,\"networkID\":4,\"productID\":28,\"quotationFrom\"\u2026 (+869 chars)"
+        },
+        {
+          "method": "POST",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/gets",
+          "as": "admin@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 154,
+          "request": "{\"isAscending\": true, \"orderBy\": \"\", \"keyword\": \"CS-161226-B111486-V18\", \"caseNumber\": \"CS-161226-B111486-V18\", \"brokerCompanyName\": \"\", \"brokerName\": \"\", \"clientName\": \"\", \"clientStateName\": \"\", \"status\": 0, \"clientStatus\": 0, \"censusVolume\": 0, \"networkName\": \"\", \"censusVolumeStart\": 0, \"censusVolumeEnd\": 0, \"premiumStart\": 0, \"premiumEnd\": 0, \"pageSize\": 20, \"pageNo\": 1, \"searchForArchived\": false, \"policyHolderType\": -1, \"productID\": 0, \"isExpired\": false, \"assignedBrokerID\": 0, \"includeAllVersions\": false}",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"items\":[{\"id\":111518,\"brmDealStatus\":null,\"caseNumber\":\"CS-161226-B111486-V18\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerName\":\"MaxAI .\",\"clientName\":\"TEST 16-DEC-2026\",\"clientStateName\":\"Dubai\",\"networkName\":\"Neuron\",\"issuanceDate\":\"0001-01-01T00:00:00\",\"policyStartDate\":\"0001-01-01T00:00:00\",\"status\":0,\"censusVolume\":58,\"totalPremium\":813213,\"userCompanyID\":43904,\"createdByUserID\":0,\"productID\":28,\"planNames\":null,\"clientStatus\":0,\"\u2026 (+383 chars)"
+        }
+      ],
+      "case_ref": "CS-161226-B111486-V18",
+      "actions": [
+        {
+          "label": "Open CS-161226-B111486-V18",
+          "to": "/intake/cases/CS-161226-B111486-V18"
+        }
+      ],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": ""
+    },
+    {
+      "n": 3,
+      "broker": "now set the broker loading to 6%",
+      "attached": [],
+      "max": "Updated loadings to MaxHealth 11.75%, Broker 6.0%, TPA 2.0%, DIC 3.75%.\nVerified on the portal: MaxHealth loading 11.75%; Broker loading 6%; TPA loading 2%; DIC loading 3.75%.\nYou can ask me to undo this (Restore the previous loadings).",
+      "outcome": null,
+      "action_id": "update_loading",
+      "seconds": 26.3,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Update loadings %\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_jdHzCFuAKh4tPF8juxERziPd",
+          "label": "Update loadings %",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_jdHzCFuAKh4tPF8juxERziPd",
+          "label": "Update loadings %",
+          "status": "done",
+          "kind": "write"
+        }
+      ],
+      "portal_http": [
+        {
+          "method": "POST",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/gets",
+          "as": "admin@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 304,
+          "request": "{\"isAscending\": true, \"orderBy\": \"\", \"keyword\": \"CS-161226-B111486-V18\", \"caseNumber\": \"CS-161226-B111486-V18\", \"brokerCompanyName\": \"\", \"brokerName\": \"\", \"clientName\": \"\", \"clientStateName\": \"\", \"status\": 0, \"clientStatus\": 0, \"censusVolume\": 0, \"networkName\": \"\", \"censusVolumeStart\": 0, \"censusVolumeEnd\": 0, \"premiumStart\": 0, \"premiumEnd\": 0, \"pageSize\": 20, \"pageNo\": 1, \"searchForArchived\": false, \"policyHolderType\": -1, \"productID\": 0, \"isExpired\": false, \"assignedBrokerID\": 0, \"includeAllVersions\": false}",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"items\":[{\"id\":111518,\"brmDealStatus\":null,\"caseNumber\":\"CS-161226-B111486-V18\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerName\":\"MaxAI .\",\"clientName\":\"TEST 16-DEC-2026\",\"clientStateName\":\"Dubai\",\"networkName\":\"Neuron\",\"issuanceDate\":\"0001-01-01T00:00:00\",\"policyStartDate\":\"0001-01-01T00:00:00\",\"status\":0,\"censusVolume\":58,\"totalPremium\":813213,\"userCompanyID\":43904,\"createdByUserID\":0,\"productID\":28,\"planNames\":null,\"clientStatus\":0,\"\u2026 (+383 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111518/0/0",
+          "as": "admin@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1417,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111518,\"dealID\":31428,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":111517,\"dealNumber\":\"DL-161226-B111486\",\"caseNumber\":\"CS-161226-B111486-V18\",\"referenceNumber\":\"B111486\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"050\",\"targetGroupCategory\":6,\"targetG\u2026 (+223338 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111518/0/0",
+          "as": "admin@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1684,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111518,\"dealID\":31428,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":111517,\"dealNumber\":\"DL-161226-B111486\",\"caseNumber\":\"CS-161226-B111486-V18\",\"referenceNumber\":\"B111486\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"050\",\"targetGroupCategory\":6,\"targetG\u2026 (+223336 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/get/111518",
+          "as": "admin@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 91,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"caseID\":111518,\"caseNumber\":\"CS-161226-B111486-V18\",\"quotationPreparedBy\":\"MaxAI .\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"accountHandingPersonEmail\":\"maxai@maxhealth.ae\",\"accountHandlingPersonName\":\"MaxAI  .\",\"clientHandlingMobileNumber\":\"050\",\"clientID\":46322,\"clientName\":\"TEST 16-DEC-2026\",\"clientContactPersonEmail\":\"\",\"clientStatusID\":10,\"targetGroupID\":6,\"networkID\":4,\"productID\":28,\"quotationFrom\"\u2026 (+869 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111518/0/0",
+          "as": "admin@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1295,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111518,\"dealID\":31428,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":111517,\"dealNumber\":\"DL-161226-B111486\",\"caseNumber\":\"CS-161226-B111486-V18\",\"referenceNumber\":\"B111486\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"050\",\"targetGroupCategory\":6,\"targetG\u2026 (+223340 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111518/0/0",
+          "as": "admin@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1188,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111518,\"dealID\":31428,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":111517,\"dealNumber\":\"DL-161226-B111486\",\"caseNumber\":\"CS-161226-B111486-V18\",\"referenceNumber\":\"B111486\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"050\",\"targetGroupCategory\":6,\"targetG\u2026 (+223346 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111518/0/0",
+          "as": "admin@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1169,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111518,\"dealID\":31428,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":111517,\"dealNumber\":\"DL-161226-B111486\",\"caseNumber\":\"CS-161226-B111486-V18\",\"referenceNumber\":\"B111486\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"050\",\"targetGroupCategory\":6,\"targetG\u2026 (+223338 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111518/0/0",
+          "as": "admin@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1309,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111518,\"dealID\":31428,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":111517,\"dealNumber\":\"DL-161226-B111486\",\"caseNumber\":\"CS-161226-B111486-V18\",\"referenceNumber\":\"B111486\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"050\",\"targetGroupCategory\":6,\"targetG\u2026 (+223332 chars)"
+        },
+        {
+          "method": "POST",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/update-loading",
+          "as": "admin@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1054,
+          "request": "{\"caseID\": 111518, \"maxMedical\": 11.75, \"broker\": 6.0, \"tpa\": 2.0, \"dic\": 3.75}",
+          "response": "{\"isSuccess\":true,\"message\":\"Update Loading has been done successfully\",\"additionalMessage\":\"\",\"data\":null}"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111518/0/0",
+          "as": "admin@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1218,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111518,\"dealID\":31428,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":111517,\"dealNumber\":\"DL-161226-B111486\",\"caseNumber\":\"CS-161226-B111486-V18\",\"referenceNumber\":\"B111486\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"050\",\"targetGroupCategory\":6,\"targetG\u2026 (+223350 chars)"
+        }
+      ],
+      "case_ref": "CS-161226-B111486-V18",
+      "actions": [
+        {
+          "label": "Open case",
+          "to": "/intake/cases/CS-161226-B111486-V18"
+        },
+        {
+          "label": "Portal actions",
+          "to": "/intake/cases/CS-161226-B111486-V18?tab=runs"
+        }
+      ],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "The goal has been fully achieved as the broker loading was set to 6% and confirmed by Max."
+    }
+  ],
+  "end_reason": "goal reached / stopped by simulator: The goal has been fully achieved as the broker loading was set to 6% and confirmed by Max.",
+  "case_ref_final": "CS-161226-B111486-V18",
+  "ledger": [
+    {
+      "id": 948,
+      "action": "clone_version",
+      "status": "executed",
+      "case": "CS-161226-B111486-V16",
+      "portal_id": "111516",
+      "summary": "Clone case version on CS-161226-B111486-V16",
+      "error": null,
+      "verification": {
+        "text": "Accepted by the portal (no read-back check exists for this change).",
+        "checks": [],
+        "verified": null
+      },
+      "new_version": null,
+      "undo_available": false,
+      "slots": {
+        "case_ref_or_portal_id": "CS-161226-B111486-V16"
+      }
+    },
+    {
+      "id": 949,
+      "action": "update_loading",
+      "status": "executed",
+      "case": "CS-161226-B111486-V18",
+      "portal_id": "111518",
+      "summary": "Update loadings % on CS-161226-B111486-V18",
+      "error": null,
+      "verification": {
+        "text": "Verified on the portal: MaxHealth loading 11.75%; Broker loading 6%; TPA loading 2%; DIC loading 3.75%.",
+        "checks": [
+          {
+            "ok": true,
+            "label": "MaxHealth loading 11.75%"
+          },
+          {
+            "ok": true,
+            "label": "Broker loading 6%"
+          },
+          {
+            "ok": true,
+            "label": "TPA loading 2%"
+          },
+          {
+            "ok": true,
+            "label": "DIC loading 3.75%"
+          }
+        ],
+        "verified": true
+      },
+      "new_version": null,
+      "undo_available": true,
+      "slots": {
+        "loading": {
+          "dic": 3.75,
+          "tpa": 2.0,
+          "broker": 6.0,
+          "maxMedical": 11.75
+        },
+        "case_ref_or_portal_id": "CS-161226-B111486-V18"
+      }
+    }
+  ],
+  "finished": "2026-12-22T06:16:26.251970+00:00"
+}

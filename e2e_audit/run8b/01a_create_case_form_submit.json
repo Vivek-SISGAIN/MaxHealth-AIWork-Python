@@ -1,0 +1,248 @@
+{
+  "scenario": "01a_create_case_form_submit",
+  "submission": {
+    "from": "maxai@maxhealth.ae",
+    "subject": "New quote \u00b7 E2E Khan Family Audit",
+    "body": "Medical quotation for E2E Khan Family Audit. Census attached: census_family.xlsx.",
+    "fields": {
+      "client_name": "E2E Khan Family Audit",
+      "industry": "Banking",
+      "policy_effective_date": "2026-12-29",
+      "current_insurer": "AXA",
+      "target_premium": "15000"
+    },
+    "attachments": [
+      "census_family.xlsx",
+      "tob.pdf"
+    ]
+  },
+  "outcome": "on_hold",
+  "case_ref": "CS-211226-B111510-V1",
+  "intake_case": {
+    "portal_case_id": "CS-211226-B111510-V1",
+    "status": "on_hold",
+    "portal_case_ref": null
+  },
+  "replies": [
+    {
+      "type": "offer_letter",
+      "status": "sent",
+      "to": "maxai@maxhealth.ae",
+      "subject": "RE: New quote \u00b7 E2E Khan Family Audit [CS-211226-B111510-V1]",
+      "body": "<p>Hi DEMO BROKER,</p><p>Thank you for sending over the census for the E2E Khan Family Audit. I'm pleased to let you know that the MaxHealth case is now set up and the quotation offer letter is ready for your review.</p><ul><li>Portal copy: https://broker-uat.maxhealth.ae/offerletter/CS-211226-B111510-V1.pdf</li></ul><p>Please take a look and let me know if there are any changes needed.</p><p>Kind regards,<br/>Max AI<br/><small>Reference: CS-211226-B111510-V1</small></p>"
+    }
+  ],
+  "seconds": 181.8,
+  "portal_http": [
+    {
+      "method": "POST",
+      "host": "ai-uat.maxhealth.ae",
+      "path": "/api/v1/tobs/analyze-tob",
+      "as": "maxai@maxhealth.ae",
+      "query": "total_members=1",
+      "status": 200,
+      "ms": 42936,
+      "request": "{\"tobFiles\": [{\"path\": \"19a0f7bd5f5b5762_tob.pdf\", \"preview\": \"data:application/pdf;base64,JVBERi0xLjUKJabpz8QNCjQgMCBvYmoKPDwKL0xlbmd0aCA1IDAgUgovRmlsdGVyIC9GbGF0ZURlY29kZQo+PgpzdHJlYW0NCnjajVw7kiW7bvRnFW3LOCr+Sf85MmVpAQrpPaNbinv3b4hAZoKsuSGFnJmDriKIPwGQrD9+fVZdX58y59cnlfL1599/PV8jP5+Sv372z1nz1/evttonrTfAl77P+9+//vHrP//p17/++jxl42xP//qM4Tjbs//2VdqntI229s8k8A2gDvuV7S/Xz/bYdPVT5/3TXwDC66fQOQn9sRfL+Iy+p2vrM4dB019fn7yfzU9yZubHAR+7gc3GhkYC9Oxhy5jd0LC/bqgPQP2rPobpAPM8STFic/KMwF2L0SoiNrQJ/Ca5tdrPZK/vB45sQ32c1/IndYPKAtRrINzQHrEna8ZIL59cYuoNmVyTTRIQycWbYgs4JQDMXmZQCIGajAk3E6ILeBO2oVyO3Bqma/tnpwi6v2b63sB+Xg1jr9DsLDZxDzWHqKF0iReQhOrDtgxSD5S1UrM+W218c9jPPoK+bXZQHjTRQQc10Snw9LkeQcIctuW2HLsD1d7jTL19WjIqX\u2026 (+604682 chars)",
+      "response": "{\"results\":{\"data\":[{\"product\":\"maxwell\",\"product_id\":18,\"claim_handler\":\"NEURON\",\"claim_handler_id\":4,\"local_network\":\"COMPREHENSIVE\",\"source\":\"pdf\",\"allowed_networks\":[\"NAS\",\"NEURON\",\"MEDNET\"],\"reason\":\"Individual policy detected (total_members=1). Product set to 'Maxwell'. Claim handler 'NEURON' from TOB. Network 'NEURON' found in PDF and is allowed for product 'maxwell'. Local network 'COMPREHENSIVE' detected. Product and claim handler aligned to Category A.\",\"company_name\":null,\"detected_ty\u2026 (+857 chars)"
+    },
+    {
+      "method": "GET",
+      "host": "broker-uat.maxhealth.ae",
+      "path": "/api/case/case-lookups",
+      "as": "maxai@maxhealth.ae",
+      "query": "",
+      "status": 200,
+      "ms": 398,
+      "request": "",
+      "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"networks\":[{\"sequence\":0,\"value\":\"3\",\"title\":\"NAS\",\"other\":null,\"optional\":null,\"selected\":false,\"variationCategory\":0},{\"sequence\":0,\"value\":\"4\",\"title\":\"Neuron\",\"other\":null,\"optional\":null,\"selected\":false,\"variationCategory\":0},{\"sequence\":0,\"value\":\"1\",\"title\":\"MEDNET\",\"other\":null,\"optional\":null,\"selected\":false,\"variationCategory\":0}],\"products\":[{\"sequence\":0,\"value\":\"8\",\"title\":\"MAXMED\",\"other\":\"1\",\"optional\":null,\"selected\u2026 (+20640 chars)"
+    },
+    {
+      "method": "POST",
+      "host": "broker-uat.maxhealth.ae",
+      "path": "/api/case/upload-census",
+      "as": "maxai@maxhealth.ae",
+      "query": "",
+      "status": 200,
+      "ms": 250,
+      "request": "<multipart upload>",
+      "response": "{\"isSuccess\":false,\"message\":\"This is not a valid census file. Please download the template and use it.\",\"additionalMessage\":\"\",\"data\":null}"
+    },
+    {
+      "method": "POST",
+      "host": "broker-uat.maxhealth.ae",
+      "path": "/api/case/upload-census",
+      "as": "maxai@maxhealth.ae",
+      "query": "",
+      "status": 200,
+      "ms": 257,
+      "request": "<multipart upload>",
+      "response": "{\"isSuccess\":false,\"message\":\"There is no plan available under selected product line. Individual and Micro-group is only available in MedNet.\",\"additionalMessage\":\"\",\"data\":null}"
+    },
+    {
+      "method": "POST",
+      "host": "broker-uat.maxhealth.ae",
+      "path": "/api/case/upload-census",
+      "as": "maxai@maxhealth.ae",
+      "query": "",
+      "status": 200,
+      "ms": 250,
+      "request": "<multipart upload>",
+      "response": "{\"isSuccess\":true,\"message\":\"The census list is uploaded for review\",\"additionalMessage\":\"\",\"data\":{\"members\":[{\"no\":1,\"name\":\"Ahmed Khan\",\"dateOfBirth\":\"1985-04-12T00:00:00\",\"dateOfBirthDisplay\":\"12-Apr-1985\",\"maritalStatus\":1,\"maritalStatusName\":\"Single\",\"gender\":1,\"genderName\":\"Male\",\"relation\":1,\"relationName\":\"Principal\",\"nationality\":\"Pakistani\",\"stateID\":53,\"stateName\":\"Dubai\",\"salary\":\"above AED 4,000\",\"planLevel\":\"A\",\"planLevelCategory\":1,\"netPremium\":0,\"message\":\"\",\"age\":\"42 Years\"},{\"\u2026 (+4659 chars)"
+    },
+    {
+      "method": "POST",
+      "host": "ai-uat.maxhealth.ae",
+      "path": "/api/v1/tobs/extract-benefits",
+      "as": "maxai@maxhealth.ae",
+      "query": "",
+      "status": 500,
+      "ms": 21861,
+      "request": "{\"tobFiles\": {\"current_tob\": [{\"path\": \"19a0f7bd5f5b5762_tob.pdf\", \"preview\": \"data:application/pdf;base64,JVBERi0xLjUKJabpz8QNCjQgMCBvYmoKPDwKL0xlbmd0aCA1IDAgUgovRmlsdGVyIC9GbGF0ZURlY29kZQo+PgpzdHJlYW0NCnjajVw7kiW7bvRnFW3LOCr+Sf85MmVpAQrpPaNbinv3b4hAZoKsuSGFnJmDriKIPwGQrD9+fVZdX58y59cnlfL1599/PV8jP5+Sv372z1nz1/evttonrTfAl77P+9+//vHrP//p17/++jxl42xP//qM4Tjbs//2VdqntI229s8k8A2gDvuV7S/Xz/bYdPVT5/3TXwDC66fQOQn9sRfL+Iy+p2vrM4dB019fn7yfzU9yZubHAR+7gc3GhkYC9Oxhy5jd0LC/bqgPQP2rPobpAPM8STFic/KMwF2L0SoiNrQJ/Ca5tdrPZK/vB45sQ32c1/IndYPKAtRrINzQHrEna8ZIL59cYuoNmVyTTRIQycWbYgs4JQDMXmZQCIGajAk3E6ILeBO2oVyO3Bqma/tnpwi6v2b63sB+Xg1jr9DsLDZxDzWHqKF0iReQhOrDtgxSD5S1UrM+W218c9jPPoK+bXZQHjTRQQc10Snw9LkeQcIctuW2H\u2026 (+604699 chars)",
+      "response": "{\"detail\":\"Failed to extract benefits from current TOB '19a0f7bd5f5b5762_tob.pdf': LLM extraction failed: OpenAI API call failed: Error code: 401 - {'error': {'message': 'Incorrect API key provided: sk-proj-********************************************************************************************************************************************************y2EA. You can find your API key at https://platform.openai.com/account/api-keys.', 'type': 'invalid_request_error', 'code': 'invalid_api_key'\u2026 (+34 chars)"
+    },
+    {
+      "method": "POST",
+      "host": "broker-uat.maxhealth.ae",
+      "path": "/api/variation/get-plan-detail",
+      "as": "maxai@maxhealth.ae",
+      "query": "",
+      "status": 200,
+      "ms": 662,
+      "request": "{\"planID\": 1098, \"policyEffectiveDate\": \"2026-12-29T00:00:00.000Z\", \"members\": [{\"no\": 1, \"name\": \"Ahmed Khan\", \"dateOfBirth\": \"1985-04-12T00:00:00\", \"dateOfBirthDisplay\": \"12-Apr-1985\", \"maritalStatus\": 1, \"maritalStatusName\": \"Single\", \"gender\": 1, \"genderName\": \"Male\", \"relation\": 1, \"relationName\": \"Principal\", \"nationality\": \"Pakistani\", \"stateID\": 53, \"stateName\": \"Dubai\", \"salary\": \"above AED 4,000\", \"planLevel\": \"A\", \"planLevelCategory\": 1, \"netPremium\": 0, \"message\": \"\", \"age\": \"42 Years\"}, {\"no\": 2, \"name\": \"Sara Khan\", \"dateOfBirth\": \"1987-09-03T00:00:00\", \"dateOfBirthDisplay\": \"03-Sep-1987\", \"maritalStatus\": 2, \"maritalStatusName\": \"Married\", \"gender\": 2, \"genderName\": \"Female\", \u2026 (+1042 chars)",
+      "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"planID\":1098,\"basePremium\":64010,\"variations\":[{\"addonID\":1,\"categoryName\":\"Annual Limit\",\"description\":\"USD 10,000,000\"},{\"addonID\":17404,\"categoryName\":\"Pre-existing and Chronic Conditions\",\"description\":\"In full up to Annual Limit\"},{\"addonID\":2836,\"categoryName\":\"Network\",\"description\":\"MedNet Gold \"},{\"addonID\":2835,\"categoryName\":\"Area of Coverage\",\"description\":\"Worldwide excl. USA\"},{\"addonID\":4,\"categoryName\":\"Deductible / E\u2026 (+12244 chars)"
+    },
+    {
+      "method": "POST",
+      "host": "broker-uat.maxhealth.ae",
+      "path": "/api/case/upload-tobs",
+      "as": "maxai@maxhealth.ae",
+      "query": "",
+      "status": 200,
+      "ms": 552,
+      "request": "<multipart upload>",
+      "response": "{\"isSuccess\":true,\"message\":\"The file is uploaded successfully\",\"additionalMessage\":\"\",\"data\":\"tob.pdf\"}"
+    },
+    {
+      "method": "GET",
+      "host": "broker-uat.maxhealth.ae",
+      "path": "/api/case/case-lookups",
+      "as": "maxai@maxhealth.ae",
+      "query": "",
+      "status": 200,
+      "ms": 143,
+      "request": "",
+      "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"networks\":[{\"sequence\":0,\"value\":\"3\",\"title\":\"NAS\",\"other\":null,\"optional\":null,\"selected\":false,\"variationCategory\":0},{\"sequence\":0,\"value\":\"4\",\"title\":\"Neuron\",\"other\":null,\"optional\":null,\"selected\":false,\"variationCategory\":0},{\"sequence\":0,\"value\":\"1\",\"title\":\"MEDNET\",\"other\":null,\"optional\":null,\"selected\":false,\"variationCategory\":0}],\"products\":[{\"sequence\":0,\"value\":\"8\",\"title\":\"MAXMED\",\"other\":\"1\",\"optional\":null,\"selected\u2026 (+20640 chars)"
+    },
+    {
+      "method": "POST",
+      "host": "broker-uat.maxhealth.ae",
+      "path": "/api/case/add",
+      "as": "maxai@maxhealth.ae",
+      "query": "",
+      "status": 200,
+      "ms": 7734,
+      "request": "{\"clientInfo\": {\"networkID\": 1, \"productID\": 18, \"accountHandlingPersonName\": \"DEMO BROKER\", \"brokerSecondaryEmail\": \"maxai@maxhealth.ae\", \"brokerMobile\": \"+9710509999999\", \"clientStatus\": 5, \"quotationFrom\": 1, \"clientName\": \"E2E Khan Family Audit\", \"clientID\": 0, \"clientContactPersonEmail\": \"maxai@maxhealth.ae\", \"policyEffectiveDate\": \"2026-12-29T00:00:00.000Z\", \"currentInsurer\": \"AXA\", \"targetGroupID\": 1, \"actualTargetGroupID\": 1, \"targetPremium\": 15000.0, \"expiringPremium\": 0.0, \"renewalPremium\": 0, \"viewCategory\": 0, \"tobFiles\": [], \"otherTobFiles\": [], \"tobFileNames\": \"tob.pdf\", \"otherTobFileNames\": \"\", \"claimFileName\": \"\", \"isDisabled\": false, \"premiumFrequency\": 1, \"clientStateID\": 5\u2026 (+2600 chars)",
+      "response": "{\"isSuccess\":true,\"message\":\"Case saved successfully.\",\"additionalMessage\":\"\",\"data\":111510}"
+    },
+    {
+      "method": "GET",
+      "host": "broker-uat.maxhealth.ae",
+      "path": "/api/case/get/111510",
+      "as": "maxai@maxhealth.ae",
+      "query": "",
+      "status": 200,
+      "ms": 83,
+      "request": "",
+      "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"caseID\":111510,\"caseNumber\":\"CS-211226-B111510-V1\",\"quotationPreparedBy\":\"MaxAI .\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"accountHandingPersonEmail\":\"maxai@maxhealth.ae\",\"accountHandlingPersonName\":\"DEMO BROKER\",\"clientHandlingMobileNumber\":\"+9710509999999\",\"clientID\":47228,\"clientName\":\"E2E KHAN FAMILY AUDIT\",\"clientContactPersonEmail\":\"maxai@maxhealth.ae\",\"clientStatusID\":5,\"targetGroupID\":1,\"networkI\u2026 (+511 chars)"
+    },
+    {
+      "method": "POST",
+      "host": "broker-uat.maxhealth.ae",
+      "path": "/api/case/upload-tobs",
+      "as": "maxai@maxhealth.ae",
+      "query": "",
+      "status": 200,
+      "ms": 127,
+      "request": "<multipart upload>",
+      "response": "{\"isSuccess\":true,\"message\":\"The file is uploaded successfully\",\"additionalMessage\":\"\",\"data\":\"19a0f7bd5f5b5762_tob.pdf\"}"
+    },
+    {
+      "method": "POST",
+      "host": "ai-uat.maxhealth.ae",
+      "path": "/api/v1/tobs/analyze-tob",
+      "as": "maxai@maxhealth.ae",
+      "query": "total_members=1",
+      "status": 200,
+      "ms": 37138,
+      "request": "{\"tobFiles\": [{\"path\": \"19a0f7bd5f5b5762_tob.pdf\", \"preview\": \"data:application/pdf;base64,JVBERi0xLjUKJabpz8QNCjQgMCBvYmoKPDwKL0xlbmd0aCA1IDAgUgovRmlsdGVyIC9GbGF0ZURlY29kZQo+PgpzdHJlYW0NCnjajVw7kiW7bvRnFW3LOCr+Sf85MmVpAQrpPaNbinv3b4hAZoKsuSGFnJmDriKIPwGQrD9+fVZdX58y59cnlfL1599/PV8jP5+Sv372z1nz1/evttonrTfAl77P+9+//vHrP//p17/++jxl42xP//qM4Tjbs//2VdqntI229s8k8A2gDvuV7S/Xz/bYdPVT5/3TXwDC66fQOQn9sRfL+Iy+p2vrM4dB019fn7yfzU9yZubHAR+7gc3GhkYC9Oxhy5jd0LC/bqgPQP2rPobpAPM8STFic/KMwF2L0SoiNrQJ/Ca5tdrPZK/vB45sQ32c1/IndYPKAtRrINzQHrEna8ZIL59cYuoNmVyTTRIQycWbYgs4JQDMXmZQCIGajAk3E6ILeBO2oVyO3Bqma/tnpwi6v2b63sB+Xg1jr9DsLDZxDzWHqKF0iReQhOrDtgxSD5S1UrM+W218c9jPPoK+bXZQHjTRQQc10Snw9LkeQcIctuW2HLsD1d7jTL19WjIqX\u2026 (+604682 chars)",
+      "response": "{\"results\":{\"data\":[{\"product\":\"maxwell\",\"product_id\":18,\"claim_handler\":\"NEURON\",\"claim_handler_id\":4,\"local_network\":\"COMPREHENSIVE\",\"source\":\"pdf\",\"allowed_networks\":[\"NAS\",\"NEURON\",\"MEDNET\"],\"reason\":\"Individual policy detected (total_members=1). Product set to 'Maxwell'. Claim handler 'NEURON' from TOB. Network 'NEURON' found in PDF and is allowed for product 'maxwell'. Local network 'COMPREHENSIVE' detected. Product and claim handler aligned to Category A.\",\"company_name\":null,\"detected_ty\u2026 (+857 chars)"
+    },
+    {
+      "method": "POST",
+      "host": "ai-uat.maxhealth.ae",
+      "path": "/api/v1/tobs/extract-benefits",
+      "as": "maxai@maxhealth.ae",
+      "query": "",
+      "status": 500,
+      "ms": 21692,
+      "request": "{\"tobFiles\": {\"current_tob\": [{\"path\": \"19a0f7bd5f5b5762_tob.pdf\", \"preview\": \"data:application/pdf;base64,JVBERi0xLjUKJabpz8QNCjQgMCBvYmoKPDwKL0xlbmd0aCA1IDAgUgovRmlsdGVyIC9GbGF0ZURlY29kZQo+PgpzdHJlYW0NCnjajVw7kiW7bvRnFW3LOCr+Sf85MmVpAQrpPaNbinv3b4hAZoKsuSGFnJmDriKIPwGQrD9+fVZdX58y59cnlfL1599/PV8jP5+Sv372z1nz1/evttonrTfAl77P+9+//vHrP//p17/++jxl42xP//qM4Tjbs//2VdqntI229s8k8A2gDvuV7S/Xz/bYdPVT5/3TXwDC66fQOQn9sRfL+Iy+p2vrM4dB019fn7yfzU9yZubHAR+7gc3GhkYC9Oxhy5jd0LC/bqgPQP2rPobpAPM8STFic/KMwF2L0SoiNrQJ/Ca5tdrPZK/vB45sQ32c1/IndYPKAtRrINzQHrEna8ZIL59cYuoNmVyTTRIQycWbYgs4JQDMXmZQCIGajAk3E6ILeBO2oVyO3Bqma/tnpwi6v2b63sB+Xg1jr9DsLDZxDzWHqKF0iReQhOrDtgxSD5S1UrM+W218c9jPPoK+bXZQHjTRQQc10Snw9LkeQcIctuW2H\u2026 (+604699 chars)",
+      "response": "{\"detail\":\"Failed to extract benefits from current TOB '19a0f7bd5f5b5762_tob.pdf': LLM extraction failed: OpenAI API call failed: Error code: 401 - {'error': {'message': 'Incorrect API key provided: sk-proj-********************************************************************************************************************************************************y2EA. You can find your API key at https://platform.openai.com/account/api-keys.', 'type': 'invalid_request_error', 'code': 'invalid_api_key'\u2026 (+34 chars)"
+    },
+    {
+      "method": "POST",
+      "host": "broker-uat.maxhealth.ae",
+      "path": "/api/case/upload-tobs",
+      "as": "maxai@maxhealth.ae",
+      "query": "",
+      "status": 200,
+      "ms": 535,
+      "request": "<multipart upload>",
+      "response": "{\"isSuccess\":true,\"message\":\"The file is uploaded successfully\",\"additionalMessage\":\"\",\"data\":\"19a0f7bd5f5b5762_tob.pdf\"}"
+    },
+    {
+      "method": "GET",
+      "host": "broker-uat.maxhealth.ae",
+      "path": "/api/case/get-offer-letter/111510",
+      "as": "maxai@maxhealth.ae",
+      "query": "",
+      "status": 200,
+      "ms": 24827,
+      "request": "",
+      "response": "{\"isSuccess\":true,\"message\":\"Offer letter is ready to download.\",\"additionalMessage\":null,\"data\":{\"fileName\":\"CS-211226-B111510-V1.pdf\",\"fileUrl\":\"https://broker-uat.maxhealth.ae/api/offerletter/CS-211226-B111510-V1.pdf\",\"filePath\":\"C:\\\\inetpub\\\\wwwroot\\\\broker-uat\\\\wwwroot\\\\offerletter\\\\CS-211226-B111510-V1.pdf\"}}"
+    },
+    {
+      "method": "GET",
+      "host": "broker-uat.maxhealth.ae",
+      "path": "/api/offerletter/CS-211226-B111510-V1.pdf",
+      "as": "maxai@maxhealth.ae",
+      "query": "",
+      "status": 404,
+      "ms": 88,
+      "request": "",
+      "response": "<binary, ? bytes>"
+    },
+    {
+      "method": "GET",
+      "host": "broker-uat.maxhealth.ae",
+      "path": "/api/offerletter/CS-211226-B111510-V1.pdf",
+      "as": "-",
+      "query": "",
+      "status": 404,
+      "ms": 78,
+      "request": "",
+      "response": "<binary, ? bytes>"
+    },
+    {
+      "method": "GET",
+      "host": "broker-uat.maxhealth.ae",
+      "path": "/offerletter/CS-211226-B111510-V1.pdf",
+      "as": "maxai@maxhealth.ae",
+      "query": "",
+      "status": 200,
+      "ms": 3453,
+      "request": "",
+      "response": "<application/pdf, 4629204 bytes>"
+    }
+  ],
+  "ledger": []
+}

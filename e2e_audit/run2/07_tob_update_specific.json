@@ -1,0 +1,348 @@
+{
+  "scenario": "07_tob_update_specific",
+  "goal": "Update the TOB for one specific plan category after the case was created.",
+  "facts": "In Category A only, change the Dental annual limit to AED 3,000. If the case has one category, use it.",
+  "user": "maxai@maxhealth.ae",
+  "case_ref": "CS-161226-B111486-V1",
+  "started": "2026-12-21T11:52:18.275692+00:00",
+  "turns": [
+    {
+      "n": 1,
+      "broker": "Update the TOB of CS-161226-B111486-V1: in category A set dental limit to AED 3,000",
+      "attached": [],
+      "max": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again.",
+      "outcome": "failed",
+      "action_id": "edit_tob_nl",
+      "seconds": 8.4,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Edit TOB (natural language)\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_IGSikkEqHz8zxyCe02IVMKx7",
+          "label": "Edit TOB (natural language)",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_IGSikkEqHz8zxyCe02IVMKx7",
+          "label": "Edit TOB (natural language)",
+          "status": "failed",
+          "kind": "write",
+          "detail": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again."
+        }
+      ],
+      "portal_http": [],
+      "case_ref": null,
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "The session expired, so the broker needs to sign in again to proceed."
+    },
+    {
+      "n": 2,
+      "broker": "I'll sign in again and retry.",
+      "attached": [],
+      "max": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again.",
+      "outcome": "failed",
+      "action_id": "edit_tob_nl",
+      "seconds": 9.3,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Edit TOB (natural language)\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_ixnKWAqWsaOcZulHU9rwfDAG",
+          "label": "Edit TOB (natural language)",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_ixnKWAqWsaOcZulHU9rwfDAG",
+          "label": "Edit TOB (natural language)",
+          "status": "failed",
+          "kind": "write",
+          "detail": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again."
+        }
+      ],
+      "portal_http": [],
+      "case_ref": null,
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "The broker needs to sign in again to proceed with the update."
+    },
+    {
+      "n": 3,
+      "broker": "I'll sign in again and retry.",
+      "attached": [],
+      "max": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again.",
+      "outcome": "failed",
+      "action_id": "edit_tob_nl",
+      "seconds": 11.5,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Edit TOB (natural language)\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_R3HWBrhp2xbds9fIC4pbZjys",
+          "label": "Edit TOB (natural language)",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_R3HWBrhp2xbds9fIC4pbZjys",
+          "label": "Edit TOB (natural language)",
+          "status": "failed",
+          "kind": "write",
+          "detail": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again."
+        }
+      ],
+      "portal_http": [],
+      "case_ref": null,
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "The broker needs to sign in again to proceed with the update."
+    },
+    {
+      "n": 4,
+      "broker": "I'll sign in again and retry.",
+      "attached": [],
+      "max": "Great! Once you're signed in, let me know, and we can proceed with updating the TOB for the dental limit.",
+      "outcome": "answered",
+      "action_id": "chat",
+      "seconds": 5.2,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        }
+      ],
+      "portal_http": [],
+      "case_ref": "CS-161226-B111486-V1",
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": ""
+    },
+    {
+      "n": 5,
+      "broker": "I'm signed in now. Please proceed with updating the TOB for the dental limit.",
+      "attached": [],
+      "max": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again.",
+      "outcome": "failed",
+      "action_id": "edit_tob_nl",
+      "seconds": 9.4,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Edit TOB (natural language)\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_3bygm5hzb3hsuJO1kwYOaH3c",
+          "label": "Edit TOB (natural language)",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_3bygm5hzb3hsuJO1kwYOaH3c",
+          "label": "Edit TOB (natural language)",
+          "status": "failed",
+          "kind": "write",
+          "detail": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again."
+        }
+      ],
+      "portal_http": [],
+      "case_ref": null,
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "The broker needs to sign in again to proceed with the update."
+    },
+    {
+      "n": 6,
+      "broker": "I'll sign in again and retry.",
+      "attached": [],
+      "max": "Great! Once you're signed in, let me know, and we can proceed with updating the TOB for the dental limit.",
+      "outcome": "answered",
+      "action_id": "chat",
+      "seconds": 7.3,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        }
+      ],
+      "portal_http": [],
+      "case_ref": "CS-161226-B111486-V1",
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "The broker needs to inform Max that they are signed in to proceed with the update."
+    },
+    {
+      "n": 7,
+      "broker": "I'm signed in now. Please proceed with updating the TOB for the dental limit.",
+      "attached": [],
+      "max": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again.",
+      "outcome": "failed",
+      "action_id": "edit_tob_nl",
+      "seconds": 8.4,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Edit TOB (natural language)\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_zpCpPyVGxqMUKLrourES1smg",
+          "label": "Edit TOB (natural language)",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_zpCpPyVGxqMUKLrourES1smg",
+          "label": "Edit TOB (natural language)",
+          "status": "failed",
+          "kind": "write",
+          "detail": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again."
+        }
+      ],
+      "portal_http": [],
+      "case_ref": null,
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "The broker needs to sign in again to proceed with the update."
+    },
+    {
+      "n": 8,
+      "broker": "I'll sign in again and retry.",
+      "attached": [],
+      "max": "Great! Once you're signed in, let me know, and we can proceed with updating the TOB for the dental limit.",
+      "outcome": "answered",
+      "action_id": "chat",
+      "seconds": 5.3,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        }
+      ],
+      "portal_http": [],
+      "case_ref": "CS-161226-B111486-V1",
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "The broker is experiencing repeated session expiration issues, but they are attempting to proceed with the update."
+    },
+    {
+      "n": 9,
+      "broker": "I'm signed in now. Please proceed with updating the TOB for the dental limit.",
+      "attached": [],
+      "max": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again.",
+      "outcome": "failed",
+      "action_id": "edit_tob_nl",
+      "seconds": 7.7,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Edit TOB (natural language)\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_XmcvnNaLjKQwFwu1YV5zttNl",
+          "label": "Edit TOB (natural language)",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_XmcvnNaLjKQwFwu1YV5zttNl",
+          "label": "Edit TOB (natural language)",
+          "status": "failed",
+          "kind": "write",
+          "detail": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again."
+        }
+      ],
+      "portal_http": [],
+      "case_ref": null,
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "The broker needs to sign in again to proceed with the update."
+    },
+    {
+      "n": 10,
+      "broker": "I'll sign in again and retry.",
+      "attached": [],
+      "max": "Great! Once you're signed in, let me know, and we can proceed with updating the TOB for the dental limit.",
+      "outcome": "answered",
+      "action_id": "chat",
+      "seconds": 5.6,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        }
+      ],
+      "portal_http": [],
+      "case_ref": "CS-161226-B111486-V1",
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "Repeated sign-in issue; no cards shown to resolve it."
+    }
+  ],
+  "end_reason": "hit 10 turns",
+  "case_ref_final": "CS-161226-B111486-V1",
+  "ledger": [],
+  "finished": "2026-12-21T11:53:50.635495+00:00"
+}

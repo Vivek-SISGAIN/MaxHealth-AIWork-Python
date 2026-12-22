@@ -312,7 +312,13 @@ def _get_plan_min_prices(sql_server_db: Session, plan_ids: List[int]) -> Dict[in
 
 
 def _get_external_plan_api_url() -> str:
-    return getattr(settings, "EXTERNAL_PLAN_API_URL")
+    url = (getattr(settings, "EXTERNAL_PLAN_API_URL", None) or "").strip()
+    if not url:
+        raise HTTPException(
+            status_code=500,
+            detail="EXTERNAL_PLAN_API_URL is not set (configure via environment)",
+        )
+    return url
 
 
 # def _get_external_plan_api_token() -> str:

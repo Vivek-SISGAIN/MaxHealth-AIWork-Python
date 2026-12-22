@@ -1,0 +1,7913 @@
+{
+ "generated_from": {
+  "dotnet": "D:\\Desktop\\broker portal backend .net\\BrokerPortal-Backend-.Net",
+  "frontend": "C:\\Users\\Anurag\\Desktop\\maxhealth broker portal frontend\\BrokerPortal-Frontend\\ClientApp\\src"
+ },
+ "count": 281,
+ "endpoints": [
+  {
+   "id": "brmsalestarget.get_my_targets",
+   "area": "brm sales target",
+   "name": "get my targets",
+   "verb": "GET",
+   "path": "/api/brm-sales-target/my-targets/{year}",
+   "risk": "read",
+   "path_params": {
+    "year": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "pages/dashboard/reports/sales-targets.tsx"
+  },
+  {
+   "id": "brmsalestarget.get_all_targets",
+   "area": "brm sales target",
+   "name": "get all targets",
+   "verb": "GET",
+   "path": "/api/brm-sales-target/all-targets/{year}",
+   "risk": "read",
+   "path_params": {
+    "year": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "pages/dashboard/reports/sales-targets.tsx"
+  },
+  {
+   "id": "brmsalestarget.save_target",
+   "area": "brm sales target",
+   "name": "save target",
+   "verb": "POST",
+   "path": "/api/brm-sales-target/save",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "BrmSalesTarget",
+    "fields": {
+     "brmUserID": {
+      "type": "integer",
+      "required": true
+     },
+     "year": {
+      "type": "integer",
+      "required": true
+     },
+     "month": {
+      "type": "integer",
+      "required": true
+     },
+     "targetPremium": "number",
+     "targetCaseCount": "integer",
+     "achievedPremium": "number",
+     "achievedCaseCount": "integer",
+     "notes": "string",
+     "id": {
+      "type": "integer",
+      "required": true
+     },
+     "createDate": {
+      "type": "string (date, yyyy-mm-dd)",
+      "required": true
+     },
+     "lastUpdateDate": {
+      "type": "string (date, yyyy-mm-dd)",
+      "required": true
+     },
+     "isArchived": {
+      "type": "boolean",
+      "required": true
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "pages/dashboard/reports/sales-targets.tsx"
+  },
+  {
+   "id": "broker.gets",
+   "area": "broker",
+   "name": "gets",
+   "verb": "POST",
+   "path": "/api/broker/gets",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "BrokerSearchParam",
+    "fields": {
+     "brokerUserName": "string",
+     "brokerUserEmail": "string",
+     "companyCategory": "string",
+     "name": "string",
+     "startDate": "string (date, yyyy-mm-dd)",
+     "endDate": "string (date, yyyy-mm-dd)",
+     "pageNo": "integer",
+     "pageSize": "integer",
+     "isAscending": "boolean",
+     "orderBy": "string",
+     "keyword": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/broker.ts"
+  },
+  {
+   "id": "broker.get_parent_brokers_for_drop_down_list",
+   "area": "broker",
+   "name": "get parent brokers for drop down list",
+   "verb": "POST",
+   "path": "/api/broker/get-parent-brokers-for-dropdownlist",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "BrokerSearchParam",
+    "fields": {
+     "brokerUserName": "string",
+     "brokerUserEmail": "string",
+     "companyCategory": "string",
+     "name": "string",
+     "startDate": "string (date, yyyy-mm-dd)",
+     "endDate": "string (date, yyyy-mm-dd)",
+     "pageNo": "integer",
+     "pageSize": "integer",
+     "isAscending": "boolean",
+     "orderBy": "string",
+     "keyword": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "sections/@dashboard/broker/AddBrokerDialog.tsx"
+  },
+  {
+   "id": "broker.assign_plan_to_brokers",
+   "area": "broker",
+   "name": "assign plan to brokers",
+   "verb": "POST",
+   "path": "/api/broker/assign-plan-to-brokers",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "AssignPlanToBrokerReq",
+    "fields": {
+     "planID": "integer",
+     "brokerIDs": {
+      "list_of": "integer"
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/plan.ts"
+  },
+  {
+   "id": "broker.get_recent_brokers",
+   "area": "broker",
+   "name": "get recent brokers",
+   "verb": "POST",
+   "path": "/api/broker/get-recent-brokers",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "PaginationParam",
+    "fields": {
+     "pageNo": "integer",
+     "pageSize": "integer",
+     "isAscending": "boolean",
+     "orderBy": "string",
+     "keyword": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/dashboard.ts"
+  },
+  {
+   "id": "broker.get_top_brokers",
+   "area": "broker",
+   "name": "get top brokers",
+   "verb": "GET",
+   "path": "/api/broker/get-top-brokers",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/dashboard.ts"
+  },
+  {
+   "id": "broker.get_overview_lookups",
+   "area": "broker",
+   "name": "get overview lookups",
+   "verb": "GET",
+   "path": "/api/broker/get-overview-lookups/{companyID}",
+   "risk": "read",
+   "path_params": {
+    "companyID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/broker.ts"
+  },
+  {
+   "id": "broker.get_company_overview",
+   "area": "broker",
+   "name": "get company overview",
+   "verb": "GET",
+   "path": "/api/broker/get-company-overview/{companyID}",
+   "risk": "read",
+   "path_params": {
+    "companyID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/broker.ts"
+  },
+  {
+   "id": "broker.get_company_brokers",
+   "area": "broker",
+   "name": "get company brokers",
+   "verb": "GET",
+   "path": "/api/broker/get-company-users/{companyID}",
+   "risk": "read",
+   "path_params": {
+    "companyID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/broker.ts"
+  },
+  {
+   "id": "broker.get_company_cases",
+   "area": "broker",
+   "name": "get company cases",
+   "verb": "GET",
+   "path": "/api/broker/get-company-cases/{companyID}",
+   "risk": "read",
+   "path_params": {
+    "companyID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/broker.ts"
+  },
+  {
+   "id": "broker.update_company",
+   "area": "broker",
+   "name": "update company",
+   "verb": "POST",
+   "path": "/api/broker/update-company",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "EditCompanyReq",
+    "fields": {
+     "id": "integer",
+     "category": {
+      "enum": [
+       "UnDefined = 0",
+       "StandardBroker = 1",
+       "PremiumBroker = 2",
+       "QuotationClient = 3",
+       "QuotationIndividual = 4",
+       "ClientGroup = 5",
+       "ClientIndividual = 6",
+       "PolicyGroup = 7",
+       "InsuranceCompany = 8",
+       "ProspectiveClient = 9"
+      ]
+     },
+     "companyName": "string",
+     "companyEmailAddress": "string",
+     "officePhoneCountryCode": "string",
+     "officePhone": "string",
+     "officePhoneExtension": "string",
+     "cityName": "string",
+     "stateID": "integer",
+     "address": "string",
+     "webSiteUrl": "string",
+     "commercialLicenseNo": "string",
+     "parentBrokerID": "integer",
+     "thirdPartyCompanyID": "integer",
+     "isVisibleToCRM": "boolean"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/broker.ts"
+  },
+  {
+   "id": "broker.add_broker",
+   "area": "broker",
+   "name": "add broker",
+   "verb": "POST",
+   "path": "/api/broker/add-broker",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "BrokerSignupDto",
+    "fields": {
+     "parentBrokerID": "integer",
+     "salutionID": "integer",
+     "firstName": "string",
+     "middleName": "string",
+     "lastName": "string",
+     "email": "string",
+     "mobileNumberAreaCode": "string",
+     "mobileNumber": "string",
+     "companyID": "integer",
+     "companyName": "string",
+     "departmentID": "integer",
+     "departmentName": "string",
+     "positionID": "integer",
+     "positionName": "string",
+     "insuranceAuthRegNumber": "string",
+     "thirdPartyCompanyID": "integer",
+     "isVisibleToCRM": "boolean"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/broker.ts"
+  },
+  {
+   "id": "broker.migrate_to_new_system",
+   "area": "broker",
+   "name": "migrate to new system",
+   "verb": "POST",
+   "path": "/api/broker/migrate-to-new-system/{companyID}",
+   "risk": "write",
+   "path_params": {
+    "companyID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/broker.ts"
+  },
+  {
+   "id": "broker.add_broker_user",
+   "area": "broker",
+   "name": "add broker user",
+   "verb": "POST",
+   "path": "/api/broker/add-broker-user",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "AddBrokerUserReq",
+    "fields": {
+     "brokerCompanyID": "integer",
+     "salutionID": "integer",
+     "firstName": "string",
+     "middleName": "string",
+     "lastName": "string",
+     "primaryEmailAddress": "string",
+     "secondaryEmailAddress": "string",
+     "primaryPhoneNumberAreaCode": "string",
+     "primaryPhoneNumberType": "string",
+     "primaryPhoneNumber": "string",
+     "secondaryPhoneNumberAreaCode": "string",
+     "secondaryPhoneNumberType": "string",
+     "secondaryPhoneNumber": "string",
+     "departmentID": "integer",
+     "departmentName": "string",
+     "positionID": "integer",
+     "positionName": "string",
+     "certificateNo": "string",
+     "isVisibleToCRM": "boolean"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/broker.ts"
+  },
+  {
+   "id": "broker.update_broker",
+   "area": "broker",
+   "name": "update broker",
+   "verb": "POST",
+   "path": "/api/broker/update-user",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "EditBrokerUserReq",
+    "fields": {
+     "brokerID": "integer",
+     "brokerCompanyID": "integer",
+     "salutionID": "integer",
+     "firstName": "string",
+     "middleName": "string",
+     "lastName": "string",
+     "primaryEmailAddress": "string",
+     "secondaryEmailAddress": "string",
+     "primaryPhoneNumberAreaCode": "string",
+     "primaryPhoneNumberType": "string",
+     "primaryPhoneNumber": "string",
+     "secondaryPhoneNumberAreaCode": "string",
+     "secondaryPhoneNumberType": "string",
+     "secondaryPhoneNumber": "string",
+     "departmentID": "integer",
+     "departmentName": "string",
+     "positionID": "integer",
+     "positionName": "string",
+     "certificateNo": "string",
+     "isVisibleToCRM": "boolean"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/broker.ts"
+  },
+  {
+   "id": "broker.delete_brokers",
+   "area": "broker",
+   "name": "delete brokers",
+   "verb": "POST",
+   "path": "/api/broker/delete-brokers",
+   "risk": "destructive",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "DeleteBrokerReq",
+    "fields": {
+     "brokerIDs": {
+      "list_of": "integer"
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/broker.ts"
+  },
+  {
+   "id": "broker.delete_broker_users",
+   "area": "broker",
+   "name": "delete broker users",
+   "verb": "POST",
+   "path": "/api/broker/delete-broker-users",
+   "risk": "destructive",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "DeleteBrokerUserReq",
+    "fields": {
+     "userIDs": {
+      "list_of": "integer"
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/broker.ts"
+  },
+  {
+   "id": "broker.change_broker_category",
+   "area": "broker",
+   "name": "change broker category",
+   "verb": "POST",
+   "path": "/api/broker/change-brokers-category",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "ChangeBrokerCategoryReq",
+    "fields": {
+     "categoryID": {
+      "enum": [
+       "UnDefined = 0",
+       "StandardBroker = 1",
+       "PremiumBroker = 2",
+       "QuotationClient = 3",
+       "QuotationIndividual = 4",
+       "ClientGroup = 5",
+       "ClientIndividual = 6",
+       "PolicyGroup = 7",
+       "InsuranceCompany = 8",
+       "ProspectiveClient = 9"
+      ]
+     },
+     "brokerIDs": {
+      "list_of": "integer"
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/broker.ts"
+  },
+  {
+   "id": "broker.merge_broker",
+   "area": "broker",
+   "name": "merge broker",
+   "verb": "POST",
+   "path": "/api/broker/merge-broker",
+   "risk": "destructive",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "MergeBrokerReq",
+    "fields": {
+     "name": "string",
+     "email": "string",
+     "officePhone": "string",
+     "address": "string",
+     "cityName": "string",
+     "stateID": "integer",
+     "brokerIDs": {
+      "list_of": "integer"
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/broker.ts"
+  },
+  {
+   "id": "broker.download_brokers",
+   "area": "broker",
+   "name": "download brokers",
+   "verb": "POST",
+   "path": "/api/broker/download-brokers",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "BrokerSearchParam",
+    "fields": {
+     "brokerUserName": "string",
+     "brokerUserEmail": "string",
+     "companyCategory": "string",
+     "name": "string",
+     "startDate": "string (date, yyyy-mm-dd)",
+     "endDate": "string (date, yyyy-mm-dd)",
+     "pageNo": "integer",
+     "pageSize": "integer",
+     "isAscending": "boolean",
+     "orderBy": "string",
+     "keyword": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/broker.ts"
+  },
+  {
+   "id": "case.gets",
+   "area": "case",
+   "name": "gets",
+   "verb": "POST",
+   "path": "/api/case/gets",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "CaseSearchParam",
+    "fields": {
+     "caseNumber": "string",
+     "brokerCompanyName": "string",
+     "brokerName": "string",
+     "clientName": "string",
+     "clientStateName": "string",
+     "status": {
+      "enum": [
+       "UnDefined = 0",
+       "Draft = 1",
+       "Offered = 2",
+       "Confirmed = 3",
+       "Lost = 4",
+       "Emailed = 5"
+      ]
+     },
+     "clientStatus": {
+      "enum": [
+       "UnDefined = 0",
+       "Individual = 5",
+       "NewClient = 10",
+       "NewClientVirginGroup = 15",
+       "ExistingClient = 20",
+       "Renewal = 30"
+      ]
+     },
+     "policyHolderType": {
+      "enum": [
+       "UnDefined = -1",
+       "LargeGroup = 0",
+       "Individual = 1",
+       "Both = 2",
+       "SmallGroup = 3",
+       "MicroGroup = 4",
+       "Corporate = 5",
+       "LargeGroupMGN = 6",
+       "MicroGroupMGN = 7"
+      ]
+     },
+     "censusVolume": "integer",
+     "networkName": "string",
+     "dateType": "integer",
+     "censusVolumeStart": "integer",
+     "censusVolumeEnd": "integer",
+     "premiumStart": "number",
+     "premiumEnd": "number",
+     "sortBy": "string",
+     "sortOrder": "string",
+     "searchForArchived": "boolean",
+     "productID": "integer",
+     "issuanceStartDate": "string (date, yyyy-mm-dd)",
+     "issuanceEndDate": "string (date, yyyy-mm-dd)",
+     "policyStartDate": "string (date, yyyy-mm-dd)",
+     "policyEndDate": "string (date, yyyy-mm-dd)",
+     "policyExpiryStartDate": "string (date, yyyy-mm-dd)",
+     "policyExpiryEndDate": "string (date, yyyy-mm-dd)",
+     "enabledBOR": "boolean",
+     "isExpired": "boolean",
+     "includeAllVersions": "boolean",
+     "name": "string",
+     "startDate": "string (date, yyyy-mm-dd)",
+     "endDate": "string (date, yyyy-mm-dd)",
+     "pageNo": "integer",
+     "pageSize": "integer",
+     "isAscending": "boolean",
+     "orderBy": "string",
+     "keyword": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.get_summary",
+   "area": "case",
+   "name": "get summary",
+   "verb": "GET",
+   "path": "/api/case/get-summary/{caseID}",
+   "risk": "read",
+   "path_params": {
+    "caseID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.update_loading",
+   "area": "case",
+   "name": "update loading",
+   "verb": "POST",
+   "path": "/api/case/update-loading",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "UpdateLoadingDto",
+    "fields": {
+     "caseID": "integer",
+     "maxMedical": "number",
+     "broker": "number",
+     "tpa": "number",
+     "dic": "number"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.compare_case",
+   "area": "case",
+   "name": "compare case",
+   "verb": "POST",
+   "path": "/api/case/case-compare",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "CaseCompareRequest",
+    "fields": {
+     "caseIDs": {
+      "list_of": "integer"
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.overview",
+   "area": "case",
+   "name": "overview",
+   "verb": "GET",
+   "path": "/api/case/overview/{caseID}/{categoryID}/{viewType}",
+   "risk": "read",
+   "path_params": {
+    "caseID": "integer",
+    "categoryID": {
+     "enum": [
+      "UnDefined = 0",
+      "A = 1",
+      "B = 2",
+      "C = 3",
+      "D = 4",
+      "E = 5",
+      "F = 6",
+      "G = 7",
+      "H = 8",
+      "I = 9",
+      "J = 10",
+      "K = 11",
+      "L = 12"
+     ]
+    },
+    "viewType": {
+     "enum": [
+      "UnDefined = 0",
+      "ListView = 1",
+      "RateSheetView = 2"
+     ]
+    }
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.get_case_versions",
+   "area": "case",
+   "name": "get case versions",
+   "verb": "GET",
+   "path": "/api/case/get-case-versions/{caseID}",
+   "risk": "read",
+   "path_params": {
+    "caseID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.update_case_status",
+   "area": "case",
+   "name": "update case status",
+   "verb": "POST",
+   "path": "/api/case/status/{caseId}",
+   "risk": "write",
+   "path_params": {
+    "caseId": "integer"
+   },
+   "query_params": {},
+   "body": {
+    "type": "CaseStatusUpdateRequest",
+    "fields": {
+     "status": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "sections/@dashboard/case/DealStatusDialog.tsx"
+  },
+  {
+   "id": "case.get_details_view_by_category",
+   "area": "case",
+   "name": "get details view by category",
+   "verb": "GET",
+   "path": "/api/case/get-members-detailview-by-category/{caseID}/{categoryID}",
+   "risk": "read",
+   "path_params": {
+    "caseID": "integer",
+    "categoryID": {
+     "enum": [
+      "UnDefined = 0",
+      "A = 1",
+      "B = 2",
+      "C = 3",
+      "D = 4",
+      "E = 5",
+      "F = 6",
+      "G = 7",
+      "H = 8",
+      "I = 9",
+      "J = 10",
+      "K = 11",
+      "L = 12"
+     ]
+    }
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "sections/@dashboard/case/CaseOverview/CaseOverviewTableView.tsx"
+  },
+  {
+   "id": "case.get_rate_sheet_view_by_category",
+   "area": "case",
+   "name": "get rate sheet view by category",
+   "verb": "GET",
+   "path": "/api/case/get-members-ratesheetview-by-category/{caseID}/{categoryID}",
+   "risk": "read",
+   "path_params": {
+    "caseID": "integer",
+    "categoryID": {
+     "enum": [
+      "UnDefined = 0",
+      "A = 1",
+      "B = 2",
+      "C = 3",
+      "D = 4",
+      "E = 5",
+      "F = 6",
+      "G = 7",
+      "H = 8",
+      "I = 9",
+      "J = 10",
+      "K = 11",
+      "L = 12"
+     ]
+    }
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.get_offer_letter",
+   "area": "case",
+   "name": "get offer letter",
+   "verb": "GET",
+   "path": "/api/case/get-offer-letter/{caseID}",
+   "risk": "read",
+   "path_params": {
+    "caseId": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.get_census_list",
+   "area": "case",
+   "name": "get census list",
+   "verb": "GET",
+   "path": "/api/case/get-census/{caseID}",
+   "risk": "read",
+   "path_params": {
+    "caseId": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.get_rate_sheet",
+   "area": "case",
+   "name": "get rate sheet",
+   "verb": "GET",
+   "path": "/api/case/get-rate-sheet/{caseID}",
+   "risk": "read",
+   "path_params": {
+    "caseId": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.get_detail_rate_sheet",
+   "area": "case",
+   "name": "get detail rate sheet",
+   "verb": "GET",
+   "path": "/api/case/get-detail-rate-sheet/{caseID}",
+   "risk": "read",
+   "path_params": {
+    "caseID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.get_renewal_offer_letter",
+   "area": "case",
+   "name": "get renewal offer letter",
+   "verb": "GET",
+   "path": "/api/case/get-renewal-offer/{caseID}",
+   "risk": "read",
+   "path_params": {
+    "caseId": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.get_lookups_for_new_case",
+   "area": "case",
+   "name": "get lookups for new case",
+   "verb": "GET",
+   "path": "/api/case/case-lookups",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.upload_census_list_and_get_plans",
+   "area": "case",
+   "name": "upload census list and get plans",
+   "verb": "POST",
+   "path": "/api/case/upload-census",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "PlanToAddCaseReq",
+    "fields": {
+     "networkID": "integer",
+     "productID": "integer",
+     "planCategoryID": {
+      "enum": [
+       "DHA = 1",
+       "DOH = 2"
+      ]
+     },
+     "planAccessCategoryID": {
+      "enum": [
+       "Public = 0",
+       "Private = 1",
+       "PremiumBroker = 2"
+      ]
+     },
+     "targetGroupCategoryID": {
+      "enum": [
+       "UnDefined = -1",
+       "LargeGroup = 0",
+       "Individual = 1",
+       "Both = 2",
+       "SmallGroup = 3",
+       "MicroGroup = 4",
+       "Corporate = 5",
+       "LargeGroupMGN = 6",
+       "MicroGroupMGN = 7"
+      ]
+     },
+     "policyStartDate": "string (date, yyyy-mm-dd)"
+    },
+    "as_form": true
+   },
+   "uploads_files": true,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.upload_tobs",
+   "area": "case",
+   "name": "upload tobs",
+   "verb": "POST",
+   "path": "/api/case/upload-tobs",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": null,
+   "uploads_files": true,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.upload_other_tobs",
+   "area": "case",
+   "name": "upload other tobs",
+   "verb": "POST",
+   "path": "/api/case/upload-other-tobs",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": null,
+   "uploads_files": true,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.upload_claim_report",
+   "area": "case",
+   "name": "upload claim report",
+   "verb": "POST",
+   "path": "/api/case/upload-claim-report",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": null,
+   "uploads_files": true,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.add_case_with_plan_and_variations",
+   "area": "case",
+   "name": "add case with plan and variations",
+   "verb": "POST",
+   "path": "/api/case/add",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "AddSmartCaseReq",
+    "fields": {
+     "clientInfo": {
+      "object": "SmartCaseClientInfo",
+      "fields": {
+       "networkID": "integer",
+       "productID": "integer",
+       "quotationFrom": {
+        "enum": [
+         "Direct = 0",
+         "Broker = 1",
+         "Renewal = 2"
+        ]
+       },
+       "accountHandlingPersonName": "string",
+       "brokerSecondaryEmail": "string",
+       "brokerMobile": "string",
+       "clientStatus": {
+        "enum": [
+         "UnDefined = 0",
+         "Individual = 5",
+         "NewClient = 10",
+         "NewClientVirginGroup = 15",
+         "ExistingClient = 20",
+         "Renewal = 30"
+        ]
+       },
+       "clientID": "integer",
+       "clientName": "string",
+       "clientContactPersonEmail": "string",
+       "policyEffectiveDate": "string (date, yyyy-mm-dd)",
+       "currentInsurer": "string",
+       "targetGroupID": {
+        "enum": [
+         "UnDefined = -1",
+         "LargeGroup = 0",
+         "Individual = 1",
+         "Both = 2",
+         "SmallGroup = 3",
+         "MicroGroup = 4",
+         "Corporate = 5",
+         "LargeGroupMGN = 6",
+         "MicroGroupMGN = 7"
+        ]
+       },
+       "targetPremium": "number",
+       "expiringPremium": "number",
+       "renewalPremium": "number",
+       "tobFileNames": "string",
+       "otherTobFileNames": "string",
+       "claimFileName": "string",
+       "censusFilePath": "string",
+       "clientContactPerson": "string",
+       "address": "string",
+       "issuanceDate": "string (date, yyyy-mm-dd)",
+       "viewCategory": {
+        "enum": [
+         "Detail = 0",
+         "Summary = 1"
+        ]
+       },
+       "wishListType": "boolean",
+       "brokerCommissionPercentage": "number",
+       "clientCountryID": "integer",
+       "clientStateID": "integer",
+       "createdByUserID": "integer",
+       "currencyID": "integer",
+       "aiRecommendations": {
+        "list_of": {
+         "object": "AiRecommendationDto",
+         "fields": {
+          "planId": "string",
+          "category": "string",
+          "variationIds": {
+           "list_of": "integer"
+          }
+         }
+        }
+       },
+       "premiumFrequency": {
+        "enum": [
+         "Annually = 0",
+         "Semiannually = 1",
+         "Quarterly = 2",
+         "Monthly = 3",
+         "ToBeAdvised = 10"
+        ]
+       },
+       "insurer": "string",
+       "brokerCompanyName": "string",
+       "quotationPreparedBy": "string",
+       "brokerEmail": "string",
+       "insurerID": "integer",
+       "industryID": "integer",
+       "extensionData": "IDictionary<string, JToken>",
+       "extensionDataSystem": "IDictionary<string, JsonElement>"
+      }
+     },
+     "claimInfo": {
+      "object": "CaseClaimInfo",
+      "fields": {
+       "caseID": "integer",
+       "claimsTillDate": "string (date, yyyy-mm-dd)",
+       "inceptionCensusVolume": "integer",
+       "closingCensusVolume": "integer",
+       "paidClaimsAmount": "number",
+       "outstandingClaimsAmount": "number",
+       "ibnrAmount": "number",
+       "inflationPercentage": "number",
+       "tlrPercentage": "number",
+       "maxMedicalPercentage": "number",
+       "brokerPercentage": "number",
+       "tpaPercentage": "number",
+       "dicPercentage": "number",
+       "fileNames": "string"
+      }
+     },
+     "plans": {
+      "list_of": {
+       "object": "AddSmartCasePlanItem",
+       "fields": {
+        "planID": "integer",
+        "planLevel": "string",
+        "planCategory": "integer",
+        "variations": {
+         "list_of": {
+          "object": "AddSmartVariationItem",
+          "fields": {
+           "variationID": "integer",
+           "description": "string"
+          }
+         }
+        },
+        "members": {
+         "list_of": {
+          "object": "SmartCaseMemberListItem",
+          "fields": {
+           "no": "integer",
+           "name": "string",
+           "dateOfBirth": "string (date, yyyy-mm-dd)",
+           "dateOfBirthDisplay": "string",
+           "maritalStatus": {
+            "enum": [
+             "UnDefined = 0",
+             "Single = 1",
+             "Married = 2",
+             "Widow = 3",
+             "Divorced = 4"
+            ]
+           },
+           "maritalStatusName": "string",
+           "gender": {
+            "enum": [
+             "UnDefined = 0",
+             "Male = 1",
+             "Female = 2"
+            ]
+           },
+           "genderName": "string",
+           "relation": {
+            "enum": [
+             "UnDefined = 0",
+             "Principal = 1",
+             "Spouse = 2",
+             "Child = 3",
+             "Parents = 4",
+             "Others = 5",
+             "SpouseWithoutPrincipal = 6"
+            ]
+           },
+           "relationName": "string",
+           "nationality": "string",
+           "stateID": "integer",
+           "stateName": "string",
+           "salary": "string",
+           "planLevel": "string",
+           "planLevelCategory": {
+            "enum": [
+             "UnDefined = 0",
+             "A = 1",
+             "B = 2",
+             "C = 3",
+             "D = 4",
+             "E = 5",
+             "F = 6",
+             "G = 7",
+             "H = 8",
+             "I = 9",
+             "J = 10",
+             "K = 11",
+             "L = 12"
+            ]
+           },
+           "netPremium": "number",
+           "message": "string",
+           "age": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.get_case_to_edit",
+   "area": "case",
+   "name": "get case to edit",
+   "verb": "GET",
+   "path": "/api/case/get/{caseID}",
+   "risk": "read",
+   "path_params": {
+    "caseID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.update_case",
+   "area": "case",
+   "name": "update case",
+   "verb": "POST",
+   "path": "/api/case/update",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "Case2UpdateReq",
+    "fields": {
+     "caseID": "integer",
+     "quotationPreparedBy": "string",
+     "brokerCompanyName": "string",
+     "brokerEmail": "string",
+     "accountHandingPersonEmail": "string",
+     "accountHandlingPersonName": "string",
+     "clientHandlingMobileNumber": "string",
+     "clientID": "integer",
+     "clientName": "string",
+     "clientContactPersonEmail": "string",
+     "clientStatusID": {
+      "enum": [
+       "UnDefined = 0",
+       "Individual = 5",
+       "NewClient = 10",
+       "NewClientVirginGroup = 15",
+       "ExistingClient = 20",
+       "Renewal = 30"
+      ]
+     },
+     "targetGroupID": {
+      "enum": [
+       "UnDefined = -1",
+       "LargeGroup = 0",
+       "Individual = 1",
+       "Both = 2",
+       "SmallGroup = 3",
+       "MicroGroup = 4",
+       "Corporate = 5",
+       "LargeGroupMGN = 6",
+       "MicroGroupMGN = 7"
+      ]
+     },
+     "networkID": "integer",
+     "productID": "integer",
+     "quotationFrom": {
+      "enum": [
+       "Direct = 0",
+       "Broker = 1",
+       "Renewal = 2"
+      ]
+     },
+     "policyEffectiveDate": "string (date, yyyy-mm-dd)",
+     "currentInsurer": "string",
+     "targetPremium": "number",
+     "processingFeePercentage": "number",
+     "expiringPremium": "number",
+     "renewalPremium": "number",
+     "tobFileNames": "string",
+     "otherTobFileNames": "string",
+     "claimFileName": "string",
+     "premiumFrequency": {
+      "enum": [
+       "Annually = 0",
+       "Semiannually = 1",
+       "Quarterly = 2",
+       "Monthly = 3",
+       "ToBeAdvised = 10"
+      ]
+     },
+     "insurerID": "integer",
+     "industryID": "integer"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.update_case_product",
+   "area": "case",
+   "name": "update case product",
+   "verb": "POST",
+   "path": "/api/case/update-product",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "CaseProductUpdateReq",
+    "fields": {
+     "caseID": "integer",
+     "productID": "integer"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.get_product_change_plans",
+   "area": "case",
+   "name": "get product change plans",
+   "verb": "GET",
+   "path": "/api/case/product-change-plans/{caseID}/{productID}",
+   "risk": "read",
+   "path_params": {
+    "caseID": "integer",
+    "productID": "integer"
+   },
+   "query_params": {
+    "networkID": "integer",
+    "policyStartDate": "string (date, yyyy-mm-dd)",
+    "targetGroupID": "integer"
+   },
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.complete_product_change",
+   "area": "case",
+   "name": "complete product change",
+   "verb": "POST",
+   "path": "/api/case/complete-product-change",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "CompleteProductChangeReq",
+    "fields": {
+     "caseID": "integer",
+     "productID": "integer",
+     "skipProductUpdate": "boolean",
+     "planAssignments": {
+      "list_of": {
+       "object": "ProductChangePlanItem",
+       "fields": {
+        "categoryID": {
+         "enum": [
+          "UnDefined = 0",
+          "A = 1",
+          "B = 2",
+          "C = 3",
+          "D = 4",
+          "E = 5",
+          "F = 6",
+          "G = 7",
+          "H = 8",
+          "I = 9",
+          "J = 10",
+          "K = 11",
+          "L = 12"
+         ]
+        },
+        "planID": "integer"
+       }
+      }
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.clone",
+   "area": "case",
+   "name": "clone",
+   "verb": "POST",
+   "path": "/api/case/clone/{caseID}",
+   "risk": "write",
+   "path_params": {
+    "caseID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.upload_census_list_and_members",
+   "area": "case",
+   "name": "upload census list and members",
+   "verb": "POST",
+   "path": "/api/case/reupload-census",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "ReuploadCensusFileReq",
+    "fields": {
+     "caseID": "integer",
+     "isFromRenewal": "boolean",
+     "policyStartDate": "string (date, yyyy-mm-dd)"
+    },
+    "as_form": true
+   },
+   "uploads_files": true,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.update_census",
+   "area": "case",
+   "name": "update census",
+   "verb": "POST",
+   "path": "/api/case/update-census",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "UpdateMemberByCensusFileReq",
+    "fields": {
+     "caseID": "integer",
+     "members": {
+      "list_of": {
+       "object": "SmartCaseMemberListItem",
+       "fields": {
+        "no": "integer",
+        "name": "string",
+        "dateOfBirth": "string (date, yyyy-mm-dd)",
+        "dateOfBirthDisplay": "string",
+        "maritalStatus": {
+         "enum": [
+          "UnDefined = 0",
+          "Single = 1",
+          "Married = 2",
+          "Widow = 3",
+          "Divorced = 4"
+         ]
+        },
+        "maritalStatusName": "string",
+        "gender": {
+         "enum": [
+          "UnDefined = 0",
+          "Male = 1",
+          "Female = 2"
+         ]
+        },
+        "genderName": "string",
+        "relation": {
+         "enum": [
+          "UnDefined = 0",
+          "Principal = 1",
+          "Spouse = 2",
+          "Child = 3",
+          "Parents = 4",
+          "Others = 5",
+          "SpouseWithoutPrincipal = 6"
+         ]
+        },
+        "relationName": "string",
+        "nationality": "string",
+        "stateID": "integer",
+        "stateName": "string",
+        "salary": "string",
+        "planLevel": "string",
+        "planLevelCategory": {
+         "enum": [
+          "UnDefined = 0",
+          "A = 1",
+          "B = 2",
+          "C = 3",
+          "D = 4",
+          "E = 5",
+          "F = 6",
+          "G = 7",
+          "H = 8",
+          "I = 9",
+          "J = 10",
+          "K = 11",
+          "L = 12"
+         ]
+        },
+        "netPremium": "number",
+        "message": "string",
+        "age": "string"
+       }
+      }
+     },
+     "filePath": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.send_quotation_email_ajax",
+   "area": "case",
+   "name": "send quotation email ajax",
+   "verb": "GET",
+   "path": "/api/case/send-quotation/{caseID}",
+   "risk": "write",
+   "path_params": {
+    "caseID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.assign_variations",
+   "area": "case",
+   "name": "assign variations",
+   "verb": "POST",
+   "path": "/api/case/assign-variations",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "AssignVariationReq",
+    "fields": {
+     "caseID": "integer",
+     "emailForWishVariation": "boolean",
+     "memberIDs": {
+      "list_of": "integer"
+     },
+     "categoryID": {
+      "enum": [
+       "UnDefined = 0",
+       "A = 1",
+       "B = 2",
+       "C = 3",
+       "D = 4",
+       "E = 5",
+       "F = 6",
+       "G = 7",
+       "H = 8",
+       "I = 9",
+       "J = 10",
+       "K = 11",
+       "L = 12"
+      ]
+     },
+     "variations": {
+      "list_of": {
+       "object": "AddVariation2MemberItem",
+       "fields": {
+        "variationID": "integer",
+        "description": "string"
+       }
+      }
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.remove_variations",
+   "area": "case",
+   "name": "remove variations",
+   "verb": "POST",
+   "path": "/api/case/remove-variations",
+   "risk": "destructive",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "UpdateVariationReq",
+    "fields": {
+     "caseID": "integer",
+     "memberIDs": {
+      "list_of": "integer"
+     },
+     "categoryID": {
+      "enum": [
+       "UnDefined = 0",
+       "A = 1",
+       "B = 2",
+       "C = 3",
+       "D = 4",
+       "E = 5",
+       "F = 6",
+       "G = 7",
+       "H = 8",
+       "I = 9",
+       "J = 10",
+       "K = 11",
+       "L = 12"
+      ]
+     },
+     "variationIDs": {
+      "list_of": "integer"
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.add_custom_variation",
+   "area": "case",
+   "name": "add custom variation",
+   "verb": "POST",
+   "path": "/api/case/add-custom-variation",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "AddCustomVariationRequestDto",
+    "fields": {
+     "categoryID": "integer",
+     "name": "string",
+     "coverage": "string",
+     "planLevelCategoryID": {
+      "enum": [
+       "UnDefined = 0",
+       "A = 1",
+       "B = 2",
+       "C = 3",
+       "D = 4",
+       "E = 5",
+       "F = 6",
+       "G = 7",
+       "H = 8",
+       "I = 9",
+       "J = 10",
+       "K = 11",
+       "L = 12"
+      ]
+     },
+     "additionalPremium": "number",
+     "isPercentage": "boolean",
+     "isReduction": "boolean",
+     "memberIDs": {
+      "list_of": "integer"
+     },
+     "caseID": "integer",
+     "benefitName": "string",
+     "benefitNote": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.change_currency_ajax",
+   "area": "case",
+   "name": "change currency ajax",
+   "verb": "POST",
+   "path": "/api/case/change-currency/{caseID}/{toCurrencyID}",
+   "risk": "write",
+   "path_params": {
+    "caseID": "integer",
+    "toCurrencyID": {
+     "enum": [
+      "UnDefined = 0",
+      "AED = 2",
+      "USD = 1"
+     ]
+    }
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.change_bor",
+   "area": "case",
+   "name": "change bor",
+   "verb": "POST",
+   "path": "/api/case/change-bor/{caseID}/{status}",
+   "risk": "write",
+   "path_params": {
+    "caseID": "integer",
+    "status": "boolean"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.get_case_summary",
+   "area": "case",
+   "name": "get case summary",
+   "verb": "GET",
+   "path": "/api/case/case-summary",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/dashboard.ts"
+  },
+  {
+   "id": "case.get_case_line_chart_info",
+   "area": "case",
+   "name": "get case line chart info",
+   "verb": "GET",
+   "path": "/api/case/case-line-chart/{year}",
+   "risk": "read",
+   "path_params": {
+    "year": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/dashboard.ts"
+  },
+  {
+   "id": "case.get_recent_cases",
+   "area": "case",
+   "name": "get recent cases",
+   "verb": "POST",
+   "path": "/api/case/get-recent-cases",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "PaginationParam",
+    "fields": {
+     "pageNo": "integer",
+     "pageSize": "integer",
+     "isAscending": "boolean",
+     "orderBy": "string",
+     "keyword": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/dashboard.ts"
+  },
+  {
+   "id": "case.get_quotation_summary",
+   "area": "case",
+   "name": "get quotation summary",
+   "verb": "GET",
+   "path": "/api/case/get-quotation-summary/{caseID}",
+   "risk": "read",
+   "path_params": {
+    "caseID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.generate_offer_letter",
+   "area": "case",
+   "name": "generate offer letter",
+   "verb": "POST",
+   "path": "/api/case/get-offer-letter",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "GenerateOfferLetterInfo",
+    "fields": {
+     "caseID": "integer",
+     "isSendToBroker": "boolean",
+     "isRateSheetView": "boolean",
+     "isPremiumBreakdown": "boolean",
+     "isVariationBreakdown": "boolean",
+     "isShowVariation": "boolean",
+     "isDownloadOnly": "boolean",
+     "isFromWizard": "boolean",
+     "isFromEditedHTML": "boolean",
+     "isRenewal": "boolean"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/offerLetter.ts"
+  },
+  {
+   "id": "case.send_offer_letter",
+   "area": "case",
+   "name": "send offer letter",
+   "verb": "POST",
+   "path": "/api/case/send-offer-letter",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "GenerateOfferLetterInfo",
+    "fields": {
+     "caseID": "integer",
+     "isSendToBroker": "boolean",
+     "isRateSheetView": "boolean",
+     "isPremiumBreakdown": "boolean",
+     "isVariationBreakdown": "boolean",
+     "isShowVariation": "boolean",
+     "isDownloadOnly": "boolean",
+     "isFromWizard": "boolean",
+     "isFromEditedHTML": "boolean",
+     "isRenewal": "boolean"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.bulk_delete",
+   "area": "case",
+   "name": "bulk delete",
+   "verb": "POST",
+   "path": "/api/case/delete",
+   "risk": "destructive",
+   "path_params": {},
+   "query_params": {
+    "ids": "string"
+   },
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.send_email2_review_wish_variation",
+   "area": "case",
+   "name": "send email2 review wish variation",
+   "verb": "POST",
+   "path": "/api/case/send-email-2-review/{caseID}",
+   "risk": "write",
+   "path_params": {
+    "caseID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.move_to_active",
+   "area": "case",
+   "name": "move to active",
+   "verb": "POST",
+   "path": "/api/case/move-2-active/{caseID}",
+   "risk": "write",
+   "path_params": {
+    "caseID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.apply_renewal",
+   "area": "case",
+   "name": "apply renewal",
+   "verb": "POST",
+   "path": "/api/case/renewal",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "RenewalReq",
+    "fields": {
+     "caseID": "integer",
+     "percentage": "number",
+     "policyEffectiveDate": "string (date, yyyy-mm-dd)",
+     "issuanceDate": "string (date, yyyy-mm-dd)",
+     "censusFileName": "string",
+     "accountHandlingPersonName": "string",
+     "brokerSecondaryEmail": "string",
+     "brokerMobile": "string",
+     "brokerCompanyName": "string",
+     "members": {
+      "list_of": {
+       "object": "SmartCaseMemberListItem",
+       "fields": {
+        "no": "integer",
+        "name": "string",
+        "dateOfBirth": "string (date, yyyy-mm-dd)",
+        "dateOfBirthDisplay": "string",
+        "maritalStatus": {
+         "enum": [
+          "UnDefined = 0",
+          "Single = 1",
+          "Married = 2",
+          "Widow = 3",
+          "Divorced = 4"
+         ]
+        },
+        "maritalStatusName": "string",
+        "gender": {
+         "enum": [
+          "UnDefined = 0",
+          "Male = 1",
+          "Female = 2"
+         ]
+        },
+        "genderName": "string",
+        "relation": {
+         "enum": [
+          "UnDefined = 0",
+          "Principal = 1",
+          "Spouse = 2",
+          "Child = 3",
+          "Parents = 4",
+          "Others = 5",
+          "SpouseWithoutPrincipal = 6"
+         ]
+        },
+        "relationName": "string",
+        "nationality": "string",
+        "stateID": "integer",
+        "stateName": "string",
+        "salary": "string",
+        "planLevel": "string",
+        "planLevelCategory": {
+         "enum": [
+          "UnDefined = 0",
+          "A = 1",
+          "B = 2",
+          "C = 3",
+          "D = 4",
+          "E = 5",
+          "F = 6",
+          "G = 7",
+          "H = 8",
+          "I = 9",
+          "J = 10",
+          "K = 11",
+          "L = 12"
+         ]
+        },
+        "netPremium": "number",
+        "message": "string",
+        "age": "string"
+       }
+      }
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.renew_quotation",
+   "area": "case",
+   "name": "renew quotation",
+   "verb": "POST",
+   "path": "/api/case/renewquotation",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "RenewalReq",
+    "fields": {
+     "caseID": "integer",
+     "percentage": "number",
+     "policyEffectiveDate": "string (date, yyyy-mm-dd)",
+     "issuanceDate": "string (date, yyyy-mm-dd)",
+     "censusFileName": "string",
+     "accountHandlingPersonName": "string",
+     "brokerSecondaryEmail": "string",
+     "brokerMobile": "string",
+     "brokerCompanyName": "string",
+     "members": {
+      "list_of": {
+       "object": "SmartCaseMemberListItem",
+       "fields": {
+        "no": "integer",
+        "name": "string",
+        "dateOfBirth": "string (date, yyyy-mm-dd)",
+        "dateOfBirthDisplay": "string",
+        "maritalStatus": {
+         "enum": [
+          "UnDefined = 0",
+          "Single = 1",
+          "Married = 2",
+          "Widow = 3",
+          "Divorced = 4"
+         ]
+        },
+        "maritalStatusName": "string",
+        "gender": {
+         "enum": [
+          "UnDefined = 0",
+          "Male = 1",
+          "Female = 2"
+         ]
+        },
+        "genderName": "string",
+        "relation": {
+         "enum": [
+          "UnDefined = 0",
+          "Principal = 1",
+          "Spouse = 2",
+          "Child = 3",
+          "Parents = 4",
+          "Others = 5",
+          "SpouseWithoutPrincipal = 6"
+         ]
+        },
+        "relationName": "string",
+        "nationality": "string",
+        "stateID": "integer",
+        "stateName": "string",
+        "salary": "string",
+        "planLevel": "string",
+        "planLevelCategory": {
+         "enum": [
+          "UnDefined = 0",
+          "A = 1",
+          "B = 2",
+          "C = 3",
+          "D = 4",
+          "E = 5",
+          "F = 6",
+          "G = 7",
+          "H = 8",
+          "I = 9",
+          "J = 10",
+          "K = 11",
+          "L = 12"
+         ]
+        },
+        "netPremium": "number",
+        "message": "string",
+        "age": "string"
+       }
+      }
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.reset_premium",
+   "area": "case",
+   "name": "reset premium",
+   "verb": "GET",
+   "path": "/api/case/resetpremium/{caseID}",
+   "risk": "write",
+   "path_params": {
+    "caseID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.has_pending_case",
+   "area": "case",
+   "name": "has pending case",
+   "verb": "GET",
+   "path": "/api/case/has-pending-case",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.upload_claim_run_off",
+   "area": "case",
+   "name": "upload claim run off",
+   "verb": "POST",
+   "path": "/api/case/upload-claim-run-off",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": null,
+   "uploads_files": true,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.get_claim_info",
+   "area": "case",
+   "name": "get claim info",
+   "verb": "GET",
+   "path": "/api/case/claim-info/{caseID}",
+   "risk": "read",
+   "path_params": {
+    "caseID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.update_claim_info",
+   "area": "case",
+   "name": "update claim info",
+   "verb": "POST",
+   "path": "/api/case/update-claim-info",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "CaseClaimInfo",
+    "fields": {
+     "caseID": "integer",
+     "claimsTillDate": "string (date, yyyy-mm-dd)",
+     "inceptionCensusVolume": "integer",
+     "closingCensusVolume": "integer",
+     "paidClaimsAmount": "number",
+     "outstandingClaimsAmount": "number",
+     "ibnrAmount": "number",
+     "inflationPercentage": "number",
+     "tlrPercentage": "number",
+     "maxMedicalPercentage": "number",
+     "brokerPercentage": "number",
+     "tpaPercentage": "number",
+     "dicPercentage": "number",
+     "fileNames": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.get_matching_premium",
+   "area": "case",
+   "name": "get matching premium",
+   "verb": "GET",
+   "path": "/api/case/matching-premium/{caseID}",
+   "risk": "read",
+   "path_params": {
+    "caseID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.calculate_mathching_premium",
+   "area": "case",
+   "name": "calculate mathching premium",
+   "verb": "POST",
+   "path": "/api/case/calculate-matching-premium",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "MatchingPremiumReq",
+    "fields": {
+     "caseID": "integer",
+     "maxHealthPercentage": "number",
+     "brokerPercentage": "number",
+     "tpaPercentage": "number",
+     "dicPercentage": "number",
+     "plans": {
+      "list_of": {
+       "object": "ApplyDiscountReq",
+       "fields": {
+        "caseID": "integer",
+        "categoryID": {
+         "enum": [
+          "UnDefined = 0",
+          "A = 1",
+          "B = 2",
+          "C = 3",
+          "D = 4",
+          "E = 5",
+          "F = 6",
+          "G = 7",
+          "H = 8",
+          "I = 9",
+          "J = 10",
+          "K = 11",
+          "L = 12"
+         ]
+        },
+        "percentage": "number",
+        "useStraightLine": "boolean"
+       }
+      }
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.apply_mathching_premium",
+   "area": "case",
+   "name": "apply mathching premium",
+   "verb": "POST",
+   "path": "/api/case/apply-matching-premium",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "MatchingPremiumReq",
+    "fields": {
+     "caseID": "integer",
+     "maxHealthPercentage": "number",
+     "brokerPercentage": "number",
+     "tpaPercentage": "number",
+     "dicPercentage": "number",
+     "plans": {
+      "list_of": {
+       "object": "ApplyDiscountReq",
+       "fields": {
+        "caseID": "integer",
+        "categoryID": {
+         "enum": [
+          "UnDefined = 0",
+          "A = 1",
+          "B = 2",
+          "C = 3",
+          "D = 4",
+          "E = 5",
+          "F = 6",
+          "G = 7",
+          "H = 8",
+          "I = 9",
+          "J = 10",
+          "K = 11",
+          "L = 12"
+         ]
+        },
+        "percentage": "number",
+        "useStraightLine": "boolean"
+       }
+      }
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.get_brokers",
+   "area": "case",
+   "name": "get brokers",
+   "verb": "GET",
+   "path": "/api/case/get-brokers",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.get_agents",
+   "area": "case",
+   "name": "get agents",
+   "verb": "GET",
+   "path": "/api/case/get-agents/{companyID}",
+   "risk": "read",
+   "path_params": {
+    "companyID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.assign_broker_and_agent",
+   "area": "case",
+   "name": "assign broker and agent",
+   "verb": "POST",
+   "path": "/api/case/assign-broker-agent",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "AssignBrokerAndAgentReq",
+    "fields": {
+     "caseID": "integer",
+     "brokerID": "integer",
+     "agentID": "integer",
+     "brokerName": "string",
+     "agentName": "string",
+     "email": "string",
+     "mobile": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "case.compare_tob",
+   "area": "case",
+   "name": "compare tob",
+   "verb": "POST",
+   "path": "/api/case/compare-tob",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "CompareTobRequest",
+    "fields": {
+     "caseID": "integer",
+     "currentlyUsedTOBFilePath": "string",
+     "otherTobFileNames": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "casemember.get",
+   "area": "case member",
+   "name": "get",
+   "verb": "GET",
+   "path": "/api/case-member/get/{memberID}",
+   "risk": "read",
+   "path_params": {
+    "memberID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "casemember.get_plan_benefits",
+   "area": "case member",
+   "name": "get plan benefits",
+   "verb": "GET",
+   "path": "/api/case-member/plan-benefits",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {
+    "caseID": "integer",
+    "planID": "integer",
+    "dateOfBirth": "string (date, yyyy-mm-dd)",
+    "genderID": {
+     "enum": [
+      "UnDefined = 0",
+      "Male = 1",
+      "Female = 2"
+     ]
+    },
+    "planLevel": {
+     "type": {
+      "enum": [
+       "UnDefined = 0",
+       "A = 1",
+       "B = 2",
+       "C = 3",
+       "D = 4",
+       "E = 5",
+       "F = 6",
+       "G = 7",
+       "H = 8",
+       "I = 9",
+       "J = 10",
+       "K = 11",
+       "L = 12"
+      ]
+     },
+     "optional": true
+    }
+   },
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "casemember.add",
+   "area": "case member",
+   "name": "add",
+   "verb": "POST",
+   "path": "/api/case-member/add",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "CaseMemberToAddDto",
+    "fields": {
+     "caseID": "integer",
+     "name": "string",
+     "maritalStatusID": {
+      "enum": [
+       "UnDefined = 0",
+       "Single = 1",
+       "Married = 2",
+       "Widow = 3",
+       "Divorced = 4"
+      ]
+     },
+     "genderID": {
+      "enum": [
+       "UnDefined = 0",
+       "Male = 1",
+       "Female = 2"
+      ]
+     },
+     "relationID": {
+      "enum": [
+       "UnDefined = 0",
+       "Principal = 1",
+       "Spouse = 2",
+       "Child = 3",
+       "Parents = 4",
+       "Others = 5",
+       "SpouseWithoutPrincipal = 6"
+      ]
+     },
+     "planLevel": {
+      "enum": [
+       "UnDefined = 0",
+       "A = 1",
+       "B = 2",
+       "C = 3",
+       "D = 4",
+       "E = 5",
+       "F = 6",
+       "G = 7",
+       "H = 8",
+       "I = 9",
+       "J = 10",
+       "K = 11",
+       "L = 12"
+      ]
+     },
+     "stateID": "integer",
+     "primaryPolicyHolderID": "integer",
+     "salary": "string",
+     "planID": "integer",
+     "dateofBirth": "string (date, yyyy-mm-dd)",
+     "nationality": "string",
+     "addOnsIDs": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "casemember.update",
+   "area": "case member",
+   "name": "update",
+   "verb": "POST",
+   "path": "/api/case-member/update",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "CaseMemberToEditDto",
+    "fields": {
+     "memberID": "integer",
+     "caseID": "integer",
+     "name": "string",
+     "maritalStatusID": {
+      "enum": [
+       "UnDefined = 0",
+       "Single = 1",
+       "Married = 2",
+       "Widow = 3",
+       "Divorced = 4"
+      ]
+     },
+     "genderID": {
+      "enum": [
+       "UnDefined = 0",
+       "Male = 1",
+       "Female = 2"
+      ]
+     },
+     "relationID": {
+      "enum": [
+       "UnDefined = 0",
+       "Principal = 1",
+       "Spouse = 2",
+       "Child = 3",
+       "Parents = 4",
+       "Others = 5",
+       "SpouseWithoutPrincipal = 6"
+      ]
+     },
+     "planLevel": {
+      "enum": [
+       "UnDefined = 0",
+       "A = 1",
+       "B = 2",
+       "C = 3",
+       "D = 4",
+       "E = 5",
+       "F = 6",
+       "G = 7",
+       "H = 8",
+       "I = 9",
+       "J = 10",
+       "K = 11",
+       "L = 12"
+      ]
+     },
+     "stateID": "integer",
+     "primaryPolicyHolderID": "integer",
+     "salary": "string",
+     "planID": "integer",
+     "dateofBirth": "string (date, yyyy-mm-dd)",
+     "nationality": "string",
+     "addOnsIDs": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "casemember.delete",
+   "area": "case member",
+   "name": "delete",
+   "verb": "POST",
+   "path": "/api/case-member/delete",
+   "risk": "destructive",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "DeleteMemberReq",
+    "fields": {
+     "memberIDs": {
+      "list_of": "integer"
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "casemember.apply_discount",
+   "area": "case member",
+   "name": "apply discount",
+   "verb": "POST",
+   "path": "/api/case-member/apply-discount",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "ApplyDiscountReq",
+    "fields": {
+     "caseID": "integer",
+     "categoryID": {
+      "enum": [
+       "UnDefined = 0",
+       "A = 1",
+       "B = 2",
+       "C = 3",
+       "D = 4",
+       "E = 5",
+       "F = 6",
+       "G = 7",
+       "H = 8",
+       "I = 9",
+       "J = 10",
+       "K = 11",
+       "L = 12"
+      ]
+     },
+     "percentage": "number",
+     "useStraightLine": "boolean"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "casemember.apply_raise",
+   "area": "case member",
+   "name": "apply raise",
+   "verb": "POST",
+   "path": "/api/case-member/apply-raise",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "ApplyRaiseReq",
+    "fields": {
+     "caseID": "integer",
+     "categoryID": {
+      "enum": [
+       "UnDefined = 0",
+       "A = 1",
+       "B = 2",
+       "C = 3",
+       "D = 4",
+       "E = 5",
+       "F = 6",
+       "G = 7",
+       "H = 8",
+       "I = 9",
+       "J = 10",
+       "K = 11",
+       "L = 12"
+      ]
+     },
+     "percentage": "number",
+     "useStraightLine": "boolean"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "casemember.change_category",
+   "area": "case member",
+   "name": "change category",
+   "verb": "POST",
+   "path": "/api/case-member/change-category",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "ChangeMemberCategoryReq",
+    "fields": {
+     "categoryID": {
+      "enum": [
+       "UnDefined = 0",
+       "A = 1",
+       "B = 2",
+       "C = 3",
+       "D = 4",
+       "E = 5",
+       "F = 6",
+       "G = 7",
+       "H = 8",
+       "I = 9",
+       "J = 10",
+       "K = 11",
+       "L = 12"
+      ]
+     },
+     "memberIDs": {
+      "list_of": "integer"
+     },
+     "stateID": "integer"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "casenote.add",
+   "area": "case note",
+   "name": "add",
+   "verb": "POST",
+   "path": "/api/case-note/add",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "AddCaseNoteDto",
+    "fields": {
+     "caseID": "integer",
+     "caseNumber": "string",
+     "note": "string",
+     "filePath": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "casenote.get",
+   "area": "case note",
+   "name": "get",
+   "verb": "GET",
+   "path": "/api/case-note/get/{caseId}",
+   "risk": "read",
+   "path_params": {
+    "caseId": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "casenote.delete",
+   "area": "case note",
+   "name": "delete",
+   "verb": "GET",
+   "path": "/api/case-note/delete/{noteId}",
+   "risk": "destructive",
+   "path_params": {
+    "noteId": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "casenote.upload_attachment",
+   "area": "case note",
+   "name": "upload attachment",
+   "verb": "POST",
+   "path": "/api/case-note/upload-attachment",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": null,
+   "uploads_files": true,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "casetobbenefitscache.get_cache",
+   "area": "case tob benefits cache",
+   "name": "get cache",
+   "verb": "GET",
+   "path": "/api/case/tob-benefits-cache/{caseId}/{category}",
+   "risk": "read",
+   "path_params": {
+    "caseId": "integer",
+    "category": "string"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "api/tobBenefitsCacheHelper.ts"
+  },
+  {
+   "id": "casetobbenefitscache.save_cache",
+   "area": "case tob benefits cache",
+   "name": "save cache",
+   "verb": "POST",
+   "path": "/api/case/tob-benefits-cache/save",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "SaveTobBenefitsCacheRequest",
+    "fields": {
+     "caseID": "integer",
+     "category": "string",
+     "benefitsJson": "string",
+     "currentTobFilePath": "string",
+     "otherTobFilePath": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "api/tobBenefitsCacheHelper.ts"
+  },
+  {
+   "id": "casetobbenefitscache.clear_cache",
+   "area": "case tob benefits cache",
+   "name": "clear cache",
+   "verb": "DELETE",
+   "path": "/api/case/tob-benefits-cache/{caseId}",
+   "risk": "write",
+   "path_params": {
+    "caseId": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "api/tobBenefitsCacheHelper.ts"
+  },
+  {
+   "id": "accountmanagement.get_list_async",
+   "area": "account management",
+   "name": "get list async",
+   "verb": "POST",
+   "path": "/api/crm/account/gets",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "AccountSearchParamDto",
+    "fields": {
+     "listType": {
+      "enum": [
+       "UnDefined = 0",
+       "AllAccounts = 10",
+       "MyAccounts = 20",
+       "RecentlyAddedAccounts = 30",
+       "AllBrokerAccounts = 40",
+       "AllClientAccounts = 50"
+      ]
+     },
+     "accountName": "string",
+     "accountLocation": "string",
+     "accountOwner": "string",
+     "accountContactName": "string",
+     "accountContactEmail": "string",
+     "accountContactNumber": "string",
+     "companyType": {
+      "enum": [
+       "UnDefined = 0",
+       "StandardBroker = 1",
+       "PremiumBroker = 2",
+       "QuotationClient = 3",
+       "QuotationIndividual = 4",
+       "ClientGroup = 5",
+       "ClientIndividual = 6",
+       "PolicyGroup = 7",
+       "InsuranceCompany = 8",
+       "ProspectiveClient = 9"
+      ]
+     },
+     "name": "string",
+     "startDate": "string (date, yyyy-mm-dd)",
+     "endDate": "string (date, yyyy-mm-dd)",
+     "pageNo": "integer",
+     "pageSize": "integer",
+     "isAscending": "boolean",
+     "orderBy": "string",
+     "keyword": "string"
+    },
+    "defaults": {
+     "isAscending": true,
+     "orderBy": "name",
+     "keyword": "",
+     "startDate": null,
+     "endDate": null,
+     "pageNo": 1,
+     "pageSize": 50,
+     "listType": 0,
+     "accountName": "",
+     "accountOwner": "",
+     "accountLocation": "",
+     "contactName": "",
+     "contactEmail": "",
+     "contactNumber": "",
+     "companyType": 0,
+     "timeZoneOffset": 0,
+     "isReset": false
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/crm/accountManagement.ts"
+  },
+  {
+   "id": "accountmanagement.get_overview_async",
+   "area": "account management",
+   "name": "get overview async",
+   "verb": "GET",
+   "path": "/api/crm/account/get-overview/{companyID}",
+   "risk": "read",
+   "path_params": {
+    "companyID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/crm/accountManagement.ts"
+  },
+  {
+   "id": "accountmanagement.get_to_edit_async",
+   "area": "account management",
+   "name": "get to edit async",
+   "verb": "GET",
+   "path": "/api/crm/account/get-to-edit/{companyID}",
+   "risk": "read",
+   "path_params": {
+    "companyID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/crm/accountManagement.ts"
+  },
+  {
+   "id": "accountmanagement.add_or_update_async",
+   "area": "account management",
+   "name": "add or update async",
+   "verb": "POST",
+   "path": "/api/crm/account/add-or-update",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "AccountEditorDto",
+    "fields": {
+     "accountID": "integer",
+     "accountName": "string",
+     "parentAccountID": "integer",
+     "parentCompanyName": "string",
+     "accountCategoryID": {
+      "enum": [
+       "UnDefined = 0",
+       "StandardBroker = 1",
+       "PremiumBroker = 2",
+       "QuotationClient = 3",
+       "QuotationIndividual = 4",
+       "ClientGroup = 5",
+       "ClientIndividual = 6",
+       "PolicyGroup = 7",
+       "InsuranceCompany = 8",
+       "ProspectiveClient = 9"
+      ]
+     },
+     "officePhoneCountryCode": "string",
+     "officePhone": "string",
+     "industryCategoryID": "integer",
+     "email": "string",
+     "noOfEmployees": "integer",
+     "about": "string",
+     "webSiteUrl": "string",
+     "address": "string",
+     "postalCode": "string",
+     "cityName": "string",
+     "stateID": "integer",
+     "stateName": "string",
+     "countryID": "integer",
+     "ownerID": "integer",
+     "ownerName": "string",
+     "createdByName": "string",
+     "lastModifiedByName": "string",
+     "sharepointFolderPath": "string",
+     "thirdPartyCompanyID": "integer"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/crm/accountManagement.ts"
+  },
+  {
+   "id": "accountmanagement.delete_async",
+   "area": "account management",
+   "name": "delete async",
+   "verb": "POST",
+   "path": "/api/crm/account/delete",
+   "risk": "destructive",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "AccountDeleteRequestDto",
+    "fields": {
+     "accountIDs": {
+      "list_of": "integer"
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/crm/accountManagement.ts"
+  },
+  {
+   "id": "analytic.get_business_volume",
+   "area": "analytic",
+   "name": "get business volume",
+   "verb": "POST",
+   "path": "/api/crm/analytics/get-business-volumn-data",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "ChartRequestDto",
+    "fields": {
+     "filterValue": "integer",
+     "brokerCompanyID": "integer"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/crm/analytics.ts"
+  },
+  {
+   "id": "analytic.get_business_count",
+   "area": "analytic",
+   "name": "get business count",
+   "verb": "POST",
+   "path": "/api/crm/analytics/get-business-count-data",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "ChartRequestDto",
+    "fields": {
+     "filterValue": "integer",
+     "brokerCompanyID": "integer"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/crm/analytics.ts"
+  },
+  {
+   "id": "analytic.get_business_volume_pie_chart_data",
+   "area": "analytic",
+   "name": "get business volume pie chart data",
+   "verb": "POST",
+   "path": "/api/crm/analytics/get-business-volumn-pie-data",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "PieChartRequestDto",
+    "fields": {
+     "filterValue": {
+      "enum": [
+       "ByYear = 1",
+       "ByTargetGroup = 2",
+       "ByOrigin = 3"
+      ]
+     },
+     "brokerCompanyID": "integer"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/crm/analytics.ts"
+  },
+  {
+   "id": "brokermanagement.gets",
+   "area": "broker management",
+   "name": "gets",
+   "verb": "POST",
+   "path": "/api/crm/broker/gets",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "BrokerSearchParamDto",
+    "fields": {
+     "brokerName": "string",
+     "brokerUserName": "string",
+     "brokerUserEmail": "string",
+     "companyCategory": "string",
+     "name": "string",
+     "startDate": "string (date, yyyy-mm-dd)",
+     "endDate": "string (date, yyyy-mm-dd)",
+     "pageNo": "integer",
+     "pageSize": "integer",
+     "isAscending": "boolean",
+     "orderBy": "string",
+     "keyword": "string"
+    },
+    "defaults": {
+     "isAscending": true,
+     "orderBy": "",
+     "keyword": "",
+     "startDate": null,
+     "endDate": null,
+     "pageNo": 1,
+     "pageSize": 50,
+     "name": "",
+     "brokerUserName": "",
+     "brokerUserEmail": "",
+     "companyCategory": "",
+     "timeZoneOffset": 0
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/crm/brokerManagement.ts"
+  },
+  {
+   "id": "brokermanagement.get_company_overview",
+   "area": "broker management",
+   "name": "get company overview",
+   "verb": "GET",
+   "path": "/api/crm/broker/get-overview/{companyID}",
+   "risk": "read",
+   "path_params": {
+    "companyID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/crm/brokerManagement.ts"
+  },
+  {
+   "id": "brokermanagement.get_broker_agents",
+   "area": "broker management",
+   "name": "get broker agents",
+   "verb": "GET",
+   "path": "/api/crm/broker/get-agents/{companyID}",
+   "risk": "read",
+   "path_params": {
+    "companyID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/crm/brokerAgentManagement.ts"
+  },
+  {
+   "id": "brokermanagement.get_top_brokers",
+   "area": "broker management",
+   "name": "get top brokers",
+   "verb": "GET",
+   "path": "/api/crm/broker/top-brokers",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {
+    "type": {
+     "type": "integer",
+     "optional": true
+    }
+   },
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/crm/salesDashboard.ts"
+  },
+  {
+   "id": "clientmanagement.gets",
+   "area": "client management",
+   "name": "gets",
+   "verb": "POST",
+   "path": "/api/crm/client/gets",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "ClientSearchParamDto",
+    "fields": {
+     "brokerCompanyID": "integer",
+     "clientEmail": "string",
+     "value": "integer",
+     "clientType": "integer",
+     "renewalType": "integer",
+     "groupType": "integer",
+     "name": "string",
+     "startDate": "string (date, yyyy-mm-dd)",
+     "endDate": "string (date, yyyy-mm-dd)",
+     "pageNo": "integer",
+     "pageSize": "integer",
+     "isAscending": "boolean",
+     "orderBy": "string",
+     "keyword": "string"
+    },
+    "defaults": {
+     "isAscending": true,
+     "orderBy": "name",
+     "keyword": "",
+     "pageNo": 1,
+     "pageSize": 50,
+     "clientName": "",
+     "clientEmail": "",
+     "brokerCompanyID": 0,
+     "clientType": 0,
+     "renewalType": 0,
+     "groupType": 0,
+     "timeZoneOffset": 0
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/crm/clientManagement.ts"
+  },
+  {
+   "id": "clientmanagement.download_clients",
+   "area": "client management",
+   "name": "download clients",
+   "verb": "GET",
+   "path": "/api/crm/client/download-clients",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {
+    "brokerCompanyID": {
+     "type": "integer",
+     "optional": true
+    },
+    "clientEmail": {
+     "type": "string",
+     "optional": true
+    },
+    "value": {
+     "type": "integer",
+     "optional": true
+    },
+    "clientType": {
+     "type": "integer",
+     "optional": true
+    },
+    "renewalType": {
+     "type": "integer",
+     "optional": true
+    },
+    "groupType": {
+     "type": "integer",
+     "optional": true
+    },
+    "name": {
+     "type": "string",
+     "optional": true
+    },
+    "startDate": {
+     "type": "string (date, yyyy-mm-dd)",
+     "optional": true
+    },
+    "endDate": {
+     "type": "string (date, yyyy-mm-dd)",
+     "optional": true
+    },
+    "pageNo": {
+     "type": "integer",
+     "optional": true
+    },
+    "pageSize": {
+     "type": "integer",
+     "optional": true
+    },
+    "isAscending": {
+     "type": "boolean",
+     "optional": true
+    },
+    "orderBy": {
+     "type": "string",
+     "optional": true
+    },
+    "keyword": {
+     "type": "string",
+     "optional": true
+    }
+   },
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/crm/clientManagement.ts"
+  },
+  {
+   "id": "contactmanagement.gets",
+   "area": "contact management",
+   "name": "gets",
+   "verb": "POST",
+   "path": "/api/crm/contact/gets",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "ContactSearchParamDto",
+    "fields": {
+     "accountID": "integer",
+     "listType": {
+      "enum": [
+       "UnDefined = 0",
+       "AllContacts = 10",
+       "MyContacts = 20",
+       "RecentlyAddedAccounts = 30",
+       "AllBrokerContacts = 40",
+       "AllClientContacts = 50"
+      ]
+     },
+     "contactName": "string",
+     "accountName": "string",
+     "contactOwner": "string",
+     "contactEmail": "string",
+     "contactNumber": "string",
+     "title": "string",
+     "companyType": {
+      "enum": [
+       "UnDefined = 0",
+       "StandardBroker = 1",
+       "PremiumBroker = 2",
+       "QuotationClient = 3",
+       "QuotationIndividual = 4",
+       "ClientGroup = 5",
+       "ClientIndividual = 6",
+       "PolicyGroup = 7",
+       "InsuranceCompany = 8",
+       "ProspectiveClient = 9"
+      ]
+     },
+     "name": "string",
+     "startDate": "string (date, yyyy-mm-dd)",
+     "endDate": "string (date, yyyy-mm-dd)",
+     "pageNo": "integer",
+     "pageSize": "integer",
+     "isAscending": "boolean",
+     "orderBy": "string",
+     "keyword": "string"
+    },
+    "defaults": {
+     "accountID": 0,
+     "isAscending": true,
+     "orderBy": "name",
+     "keyword": "",
+     "startDate": null,
+     "endDate": null,
+     "pageNo": 1,
+     "pageSize": 50,
+     "listType": 0,
+     "accountName": "",
+     "accountOwner": "",
+     "contactName": "",
+     "contactEmail": "",
+     "contactNumber": "",
+     "companyType": 0,
+     "timeZoneOffset": 0
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/crm/contactManagement.ts"
+  },
+  {
+   "id": "contactmanagement.get_to_edit",
+   "area": "contact management",
+   "name": "get to edit",
+   "verb": "GET",
+   "path": "/api/crm/contact/get-to-edit/{contactID}/{accountID}",
+   "risk": "read",
+   "path_params": {
+    "contactID": "integer",
+    "accountID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/crm/contactManagement.ts"
+  },
+  {
+   "id": "contactmanagement.add_or_update",
+   "area": "contact management",
+   "name": "add or update",
+   "verb": "POST",
+   "path": "/api/crm/contact/add-or-update",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "ContactEditorDto",
+    "fields": {
+     "accountID": "integer",
+     "accountName": "string",
+     "contactID": "integer",
+     "salutionID": {
+      "enum": [
+       "UnDefined = 0",
+       "Mr = 1",
+       "Ms = 2",
+       "Mrs = 3",
+       "Dr = 4",
+       "Prof = 5",
+       "Mx = 6"
+      ]
+     },
+     "firstName": "string",
+     "middleName": "string",
+     "lastName": "string",
+     "primaryEmail": "string",
+     "primaryContact": "string",
+     "contactNumbers": {
+      "list_of": {
+       "object": "ContactNumberDto",
+       "fields": {
+        "type": "string",
+        "code": "string",
+        "number": "string",
+        "extension": "string"
+       }
+      }
+     },
+     "departmentID": "integer",
+     "departmentName": "string",
+     "prevDepartmentName": "string",
+     "positionID": "integer",
+     "positionName": "string",
+     "prevPositionName": "string",
+     "secondaryEmail": "string",
+     "secondaryContact": "string",
+     "fax": "string",
+     "reportToID": "integer",
+     "reportToName": "string",
+     "address": "string",
+     "postalCode": "string",
+     "cityName": "string",
+     "stateID": "integer",
+     "stateName": "string",
+     "countryID": "integer",
+     "ownerID": "integer",
+     "ownerName": "string",
+     "createdByName": "string",
+     "lastModifiedByName": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/crm/contactManagement.ts"
+  },
+  {
+   "id": "contactmanagement.delete_async",
+   "area": "contact management",
+   "name": "delete async",
+   "verb": "POST",
+   "path": "/api/crm/contact/delete",
+   "risk": "destructive",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "ContactDeleteRequestDto",
+    "fields": {
+     "contactIDs": {
+      "list_of": "integer"
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/crm/contactManagement.ts"
+  },
+  {
+   "id": "deal.gets",
+   "area": "deal",
+   "name": "gets",
+   "verb": "POST",
+   "path": "/api/crm/deal/gets",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "DealSearchParamDto",
+    "fields": {
+     "accountID": "integer",
+     "clientCompanyID": "integer",
+     "brokerCompanyID": "integer",
+     "clientName": "string",
+     "brokerCompanyName": "string",
+     "brokerAgentName": "string",
+     "overallStatus": {
+      "enum": [
+       "UnDefined = 0",
+       "InProgress = 1",
+       "Confirmed = 2",
+       "Lost = 3",
+       "Booking = 4",
+       "Completed = 5"
+      ]
+     },
+     "businessType": {
+      "enum": [
+       "UnDefined = 0",
+       "NewBusiness = 1",
+       "Renewal = 2"
+      ]
+     },
+     "listType": {
+      "enum": [
+       "UnDefined = 0",
+       "AllDeals = 10",
+       "MyDeals = 20"
+      ]
+     },
+     "accountOwnerName": "string",
+     "issuanceStartDate": "string (date, yyyy-mm-dd)",
+     "issuanceEndDate": "string (date, yyyy-mm-dd)",
+     "name": "string",
+     "startDate": "string (date, yyyy-mm-dd)",
+     "endDate": "string (date, yyyy-mm-dd)",
+     "pageNo": "integer",
+     "pageSize": "integer",
+     "isAscending": "boolean",
+     "orderBy": "string",
+     "keyword": "string"
+    },
+    "defaults": {
+     "accountID": 0,
+     "isAscending": false,
+     "orderBy": "id",
+     "pageNo": 1,
+     "pageSize": 50,
+     "brokerCompanyName": "",
+     "brokerCompanyID": 0,
+     "listType": 10,
+     "brokerAgentName": "",
+     "clientName": "",
+     "clientCompanyID": 0,
+     "overallStatus": 0,
+     "businessType": 0,
+     "timeZoneOffset": 0,
+     "keyword": "",
+     "accountOwnerName": "",
+     "issuanceStartDate": null,
+     "issuanceEndDate": null
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/crm/dealManagement.ts"
+  },
+  {
+   "id": "deal.get_deal_overview",
+   "area": "deal",
+   "name": "get deal overview",
+   "verb": "GET",
+   "path": "/api/crm/deal/get-overview/{dealID}",
+   "risk": "read",
+   "path_params": {
+    "dealID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/crm/dealManagement.ts"
+  },
+  {
+   "id": "deal.get_cases",
+   "area": "deal",
+   "name": "get cases",
+   "verb": "GET",
+   "path": "/api/crm/deal/get-cases/{dealID}",
+   "risk": "read",
+   "path_params": {
+    "dealID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/crm/dealManagement.ts"
+  },
+  {
+   "id": "deal.get_deal2_edit",
+   "area": "deal",
+   "name": "get deal2 edit",
+   "verb": "GET",
+   "path": "/api/crm/deal/get-to-edit/{dealID}",
+   "risk": "read",
+   "path_params": {
+    "dealID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/crm/dealManagement.ts"
+  },
+  {
+   "id": "deal.get_cases_2",
+   "area": "deal",
+   "name": "get cases",
+   "verb": "POST",
+   "path": "/api/crm/deal/update",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "DealEditReq",
+    "fields": {
+     "dealID": "integer",
+     "salePosibility": {
+      "enum": [
+       "UnDefined = 0",
+       "High = 1",
+       "Medium = 2",
+       "Low = 3"
+      ]
+     },
+     "overallStatus": {
+      "enum": [
+       "UnDefined = 0",
+       "InProgress = 1",
+       "Confirmed = 2",
+       "Lost = 3",
+       "Booking = 4",
+       "Completed = 5"
+      ]
+     },
+     "note": "string",
+     "competitors": {
+      "list_of": {
+       "object": "DealCompetitorDto",
+       "fields": {
+        "name": "string",
+        "premium": "number"
+       }
+      }
+     },
+     "salesProbabilities": {
+      "list_of": {
+       "object": "DropDownListItem",
+       "fields": {
+        "sequence": "integer",
+        "value": "string",
+        "title": "string",
+        "other": "string",
+        "optional": "string",
+        "selected": "boolean",
+        "variationCategory": {
+         "enum": [
+          "UnDefined = 0",
+          "AnnualLimit = 1",
+          "Deductible = 2",
+          "HospitalAccommodation = 3",
+          "HospitalCharges = 4",
+          "HealthChecks = 5",
+          "Dental = 6",
+          "AlternativeMedicine = 7",
+          "Maternity = 8",
+          "Psychiatry = 9",
+          "Optical = 10",
+          "CoPayment = 11",
+          "OutpatientPhysiotherapy = 12",
+          "InpatientBenefit = 13",
+          "OutpatientBenefit = 14",
+          "NewBornCover = 15",
+          "Other = 16",
+          "Special = 17",
+          "BasisofClaimSettlement = 19",
+          "PharmaceuticalsDrugsDressings = 20",
+          "CancerCareOncologyBenefit = 21",
+          "PalliativeLongTermCareRehabilitationBenefits = 22",
+          "InternationalEmergencyAssistanceCover = 23",
+          "TravelEmergencyAssistanceBenefit = 24",
+          "TrudocConciergeServices = 25",
+          "PreExistingChronicConditions = 26",
+          "CoPaymentOnPharmacy = 27",
+          "MaternityCoPayOP = 28",
+          "MaternityCoPayIP = 29",
+          "AreaOfCoverage = 38",
+          "Network = 39",
+          "OpticalLenses = 30",
+          "OpticalFramesContactLenses = 31",
+          "CoPaymentInPatient = 42"
+         ]
+        }
+       }
+      }
+     },
+     "overallStatuses": {
+      "list_of": {
+       "object": "DropDownListItem",
+       "fields": {
+        "sequence": "integer",
+        "value": "string",
+        "title": "string",
+        "other": "string",
+        "optional": "string",
+        "selected": "boolean",
+        "variationCategory": {
+         "enum": [
+          "UnDefined = 0",
+          "AnnualLimit = 1",
+          "Deductible = 2",
+          "HospitalAccommodation = 3",
+          "HospitalCharges = 4",
+          "HealthChecks = 5",
+          "Dental = 6",
+          "AlternativeMedicine = 7",
+          "Maternity = 8",
+          "Psychiatry = 9",
+          "Optical = 10",
+          "CoPayment = 11",
+          "OutpatientPhysiotherapy = 12",
+          "InpatientBenefit = 13",
+          "OutpatientBenefit = 14",
+          "NewBornCover = 15",
+          "Other = 16",
+          "Special = 17",
+          "BasisofClaimSettlement = 19",
+          "PharmaceuticalsDrugsDressings = 20",
+          "CancerCareOncologyBenefit = 21",
+          "PalliativeLongTermCareRehabilitationBenefits = 22",
+          "InternationalEmergencyAssistanceCover = 23",
+          "TravelEmergencyAssistanceBenefit = 24",
+          "TrudocConciergeServices = 25",
+          "PreExistingChronicConditions = 26",
+          "CoPaymentOnPharmacy = 27",
+          "MaternityCoPayOP = 28",
+          "MaternityCoPayIP = 29",
+          "AreaOfCoverage = 38",
+          "Network = 39",
+          "OpticalLenses = 30",
+          "OpticalFramesContactLenses = 31",
+          "CoPaymentInPatient = 42"
+         ]
+        }
+       }
+      }
+     },
+     "competitorPremiums": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/crm/dealManagement.ts"
+  },
+  {
+   "id": "deal.download_deals",
+   "area": "deal",
+   "name": "download deals",
+   "verb": "POST",
+   "path": "/api/crm/deal/download-deals",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "DealSearchParamDto",
+    "fields": {
+     "accountID": "integer",
+     "clientCompanyID": "integer",
+     "brokerCompanyID": "integer",
+     "clientName": "string",
+     "brokerCompanyName": "string",
+     "brokerAgentName": "string",
+     "overallStatus": {
+      "enum": [
+       "UnDefined = 0",
+       "InProgress = 1",
+       "Confirmed = 2",
+       "Lost = 3",
+       "Booking = 4",
+       "Completed = 5"
+      ]
+     },
+     "businessType": {
+      "enum": [
+       "UnDefined = 0",
+       "NewBusiness = 1",
+       "Renewal = 2"
+      ]
+     },
+     "listType": {
+      "enum": [
+       "UnDefined = 0",
+       "AllDeals = 10",
+       "MyDeals = 20"
+      ]
+     },
+     "accountOwnerName": "string",
+     "issuanceStartDate": "string (date, yyyy-mm-dd)",
+     "issuanceEndDate": "string (date, yyyy-mm-dd)",
+     "name": "string",
+     "startDate": "string (date, yyyy-mm-dd)",
+     "endDate": "string (date, yyyy-mm-dd)",
+     "pageNo": "integer",
+     "pageSize": "integer",
+     "isAscending": "boolean",
+     "orderBy": "string",
+     "keyword": "string"
+    },
+    "defaults": {
+     "accountID": 0,
+     "isAscending": false,
+     "orderBy": "id",
+     "pageNo": 1,
+     "pageSize": 50,
+     "brokerCompanyName": "",
+     "brokerCompanyID": 0,
+     "listType": 10,
+     "brokerAgentName": "",
+     "clientName": "",
+     "clientCompanyID": 0,
+     "overallStatus": 0,
+     "businessType": 0,
+     "timeZoneOffset": 0,
+     "keyword": "",
+     "accountOwnerName": "",
+     "issuanceStartDate": null,
+     "issuanceEndDate": null
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/crm/dealManagement.ts"
+  },
+  {
+   "id": "deal.get_sale_opportunity",
+   "area": "deal",
+   "name": "get sale opportunity",
+   "verb": "GET",
+   "path": "/api/crm/deal/sales-opportunity",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/crm/salesDashboard.ts"
+  },
+  {
+   "id": "landing.get_summary",
+   "area": "landing",
+   "name": "get summary",
+   "verb": "GET",
+   "path": "/api/crm/landing/get-summary",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/crm/financeHome.ts"
+  },
+  {
+   "id": "migration.get_member_migration_history",
+   "area": "migration",
+   "name": "get member migration history",
+   "verb": "GET",
+   "path": "/api/crm/migration/gets",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {
+    "name": {
+     "type": "string",
+     "optional": true
+    },
+    "startDate": {
+     "type": "string (date, yyyy-mm-dd)",
+     "optional": true
+    },
+    "endDate": {
+     "type": "string (date, yyyy-mm-dd)",
+     "optional": true
+    },
+    "pageNo": {
+     "type": "integer",
+     "optional": true
+    },
+    "pageSize": {
+     "type": "integer",
+     "optional": true
+    },
+    "isAscending": {
+     "type": "boolean",
+     "optional": true
+    },
+    "orderBy": {
+     "type": "string",
+     "optional": true
+    },
+    "keyword": {
+     "type": "string",
+     "optional": true
+    }
+   },
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/crm/dataSync.ts"
+  },
+  {
+   "id": "migration.upload_and_store",
+   "area": "migration",
+   "name": "upload and store",
+   "verb": "POST",
+   "path": "/api/crm/migration/upload-store",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": null,
+   "uploads_files": true,
+   "screen": "redux/slices/crm/dataSync.ts"
+  },
+  {
+   "id": "policymanagement.get_async",
+   "area": "policy management",
+   "name": "get async",
+   "verb": "POST",
+   "path": "/api/crm/policy/gets",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "PolicySearchParamDto",
+    "fields": {
+     "clientCompanyID": "integer",
+     "brokerCompanyID": "integer",
+     "clientName": "string",
+     "brokerName": "string",
+     "policyType": {
+      "enum": [
+       "UnDefined = 0",
+       "GROUP = 1",
+       "INDIVIDUAL = 2"
+      ]
+     },
+     "policyNumber": "integer",
+     "listType": {
+      "enum": [
+       "UnDefined = 0",
+       "AllPolicies = 10",
+       "ActivePolicies = 20",
+       "ExpiredPolicies = 30"
+      ]
+     },
+     "expiresIn": "integer",
+     "name": "string",
+     "startDate": "string (date, yyyy-mm-dd)",
+     "endDate": "string (date, yyyy-mm-dd)",
+     "pageNo": "integer",
+     "pageSize": "integer",
+     "isAscending": "boolean",
+     "orderBy": "string",
+     "keyword": "string"
+    },
+    "defaults": {
+     "isAscending": false,
+     "orderBy": "",
+     "keyword": "",
+     "pageNo": 1,
+     "pageSize": 50,
+     "brokerName": "",
+     "policyNumber": 0,
+     "brokerCompanyID": 0,
+     "clientName": "",
+     "clientCompanyID": 0,
+     "timeZoneOffset": 0,
+     "listType": 0,
+     "expiresIn": 0,
+     "policyType": 0
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/crm/policyManagement.ts"
+  },
+  {
+   "id": "policymanagement.get_overview_async",
+   "area": "policy management",
+   "name": "get overview async",
+   "verb": "GET",
+   "path": "/api/crm/policy/get-overview/{policyNumber}",
+   "risk": "read",
+   "path_params": {
+    "policyNumber": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/crm/policyManagement.ts"
+  },
+  {
+   "id": "policymanagement.get_members_async",
+   "area": "policy management",
+   "name": "get members async",
+   "verb": "GET",
+   "path": "/api/crm/policy/get-members/{policyID}",
+   "risk": "read",
+   "path_params": {
+    "policyID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/crm/policyManagement.ts"
+  },
+  {
+   "id": "policymanagement.get_business_by_category",
+   "area": "policy management",
+   "name": "get business by category",
+   "verb": "GET",
+   "path": "/api/crm/policy/business-by-category/{category}",
+   "risk": "read",
+   "path_params": {
+    "category": {
+     "enum": [
+      "GroupType = 1",
+      "ProductLine = 2",
+      "Tpa = 3",
+      "ReInsurer = 4"
+     ]
+    }
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/crm/salesDashboard.ts"
+  },
+  {
+   "id": "policymanagement.get_upcoming_renewals",
+   "area": "policy management",
+   "name": "get upcoming renewals",
+   "verb": "GET",
+   "path": "/api/crm/policy/upcoming-renewals",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/crm/salesDashboard.ts"
+  },
+  {
+   "id": "document.get_document_types",
+   "area": "document",
+   "name": "get document types",
+   "verb": "GET",
+   "path": "/api/document/document-types",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/document.ts"
+  },
+  {
+   "id": "document.add",
+   "area": "document",
+   "name": "add",
+   "verb": "POST",
+   "path": "/api/document/add",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "AddDocumentReq",
+    "fields": {
+     "categoryID": {
+      "enum": [
+       "UploadedCensusList = 100",
+       "UsedTOB = 101",
+       "ClaimReport = 102",
+       "ClaimRunOff = 103",
+       "Note = 104",
+       "CaseCategoryExtension = 105",
+       "ApprovedCensusList = 110",
+       "OfferLetter = 111",
+       "TOB = 112",
+       "RenewalOfferLetter = 113",
+       "DetailRateSheet = 114",
+       "RateSheet = 115",
+       "MedicalApplicationForm = 120",
+       "GroupStandardQuestionnaire = 121",
+       "GroupEnrollmentForm = 122",
+       "DocumentChecklistForIndividual = 123",
+       "DocumentChecklistForGroup = 124",
+       "KYCForIndividual = 125",
+       "KYCForGroup = 126",
+       "NetworkList = 127",
+       "RiskAssessmentOnboardingRequirementsForIndividual = 128",
+       "RiskAssessmentOnboardingRequirementsForGroup = 129",
+       "SignedGroupQuestion = 204",
+       "MedicalReports = 210",
+       "ProfileImage = 300",
+       "CompanyLogo = 301",
+       "News = 400",
+       "Tutorial = 401",
+       "Other = 1000",
+       "EmailAttachment = 1100",
+       "MedicalApplicationFormGroup = 1102",
+       "MedicalApplicationFormIndividual = 1104"
+      ]
+     },
+     "networkID": "integer",
+     "title": "string",
+     "files": {
+      "list_of": {
+       "object": "DocumentInfo",
+       "fields": {
+        "id": "integer",
+        "fileName": "string",
+        "filePath": "string"
+       }
+      }
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/document.ts"
+  },
+  {
+   "id": "document.gets",
+   "area": "document",
+   "name": "gets",
+   "verb": "POST",
+   "path": "/api/document/gets",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "DocumentSearchParam",
+    "fields": {
+     "name": "string",
+     "startDate": "string (date, yyyy-mm-dd)",
+     "endDate": "string (date, yyyy-mm-dd)",
+     "pageNo": "integer",
+     "pageSize": "integer",
+     "isAscending": "boolean",
+     "orderBy": "string",
+     "keyword": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/document.ts"
+  },
+  {
+   "id": "document.delete",
+   "area": "document",
+   "name": "delete",
+   "verb": "POST",
+   "path": "/api/document/archive/{documentID}",
+   "risk": "destructive",
+   "path_params": {
+    "documentID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/document.ts"
+  },
+  {
+   "id": "news.gets",
+   "area": "news",
+   "name": "gets",
+   "verb": "POST",
+   "path": "/api/news/gets",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "ContentSearchParam",
+    "fields": {
+     "name": "string",
+     "startDate": "string (date, yyyy-mm-dd)",
+     "endDate": "string (date, yyyy-mm-dd)",
+     "pageNo": "integer",
+     "pageSize": "integer",
+     "isAscending": "boolean",
+     "orderBy": "string",
+     "keyword": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/news.ts"
+  },
+  {
+   "id": "news.add",
+   "area": "news",
+   "name": "add",
+   "verb": "POST",
+   "path": "/api/news/add",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "AddContentReq",
+    "fields": {
+     "title": "string",
+     "body": "string",
+     "isPublished": "boolean",
+     "isVideo": "boolean",
+     "videoUrl": "string",
+     "networkID": "integer",
+     "files": {
+      "list_of": {
+       "object": "DocumentInfo",
+       "fields": {
+        "id": "integer",
+        "fileName": "string",
+        "filePath": "string"
+       }
+      }
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/news.ts"
+  },
+  {
+   "id": "news.edit",
+   "area": "news",
+   "name": "edit",
+   "verb": "POST",
+   "path": "/api/news/edit",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "EditContentReq",
+    "fields": {
+     "id": "integer",
+     "title": "string",
+     "body": "string",
+     "isPublished": "boolean",
+     "isVideo": "boolean",
+     "videoUrl": "string",
+     "networkID": "integer",
+     "files": {
+      "list_of": {
+       "object": "DocumentInfo",
+       "fields": {
+        "id": "integer",
+        "fileName": "string",
+        "filePath": "string"
+       }
+      }
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/news.ts"
+  },
+  {
+   "id": "news.delete",
+   "area": "news",
+   "name": "delete",
+   "verb": "POST",
+   "path": "/api/news/delete/{newsID}",
+   "risk": "destructive",
+   "path_params": {
+    "newsID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/news.ts"
+  },
+  {
+   "id": "news.get_dashboard_news",
+   "area": "news",
+   "name": "get dashboard news",
+   "verb": "GET",
+   "path": "/api/news/dashboard-news",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/dashboard.ts"
+  },
+  {
+   "id": "news.get_news_overview",
+   "area": "news",
+   "name": "get news overview",
+   "verb": "GET",
+   "path": "/api/news/get-news-overview/{newsID}",
+   "risk": "read",
+   "path_params": {
+    "newsID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/news.ts"
+  },
+  {
+   "id": "tutorial.gets",
+   "area": "tutorial",
+   "name": "gets",
+   "verb": "POST",
+   "path": "/api/tutorial/gets",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "ContentSearchParam",
+    "fields": {
+     "name": "string",
+     "startDate": "string (date, yyyy-mm-dd)",
+     "endDate": "string (date, yyyy-mm-dd)",
+     "pageNo": "integer",
+     "pageSize": "integer",
+     "isAscending": "boolean",
+     "orderBy": "string",
+     "keyword": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/tutorial.ts"
+  },
+  {
+   "id": "tutorial.add",
+   "area": "tutorial",
+   "name": "add",
+   "verb": "POST",
+   "path": "/api/tutorial/add",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "AddContentReq",
+    "fields": {
+     "title": "string",
+     "body": "string",
+     "isPublished": "boolean",
+     "isVideo": "boolean",
+     "videoUrl": "string",
+     "networkID": "integer",
+     "files": {
+      "list_of": {
+       "object": "DocumentInfo",
+       "fields": {
+        "id": "integer",
+        "fileName": "string",
+        "filePath": "string"
+       }
+      }
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/tutorial.ts"
+  },
+  {
+   "id": "tutorial.edit",
+   "area": "tutorial",
+   "name": "edit",
+   "verb": "POST",
+   "path": "/api/tutorial/edit",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "EditContentReq",
+    "fields": {
+     "id": "integer",
+     "title": "string",
+     "body": "string",
+     "isPublished": "boolean",
+     "isVideo": "boolean",
+     "videoUrl": "string",
+     "networkID": "integer",
+     "files": {
+      "list_of": {
+       "object": "DocumentInfo",
+       "fields": {
+        "id": "integer",
+        "fileName": "string",
+        "filePath": "string"
+       }
+      }
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/tutorial.ts"
+  },
+  {
+   "id": "tutorial.delete",
+   "area": "tutorial",
+   "name": "delete",
+   "verb": "POST",
+   "path": "/api/tutorial/delete/{newsID}",
+   "risk": "destructive",
+   "path_params": {
+    "newsID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/tutorial.ts"
+  },
+  {
+   "id": "tutorial.get_news_overview",
+   "area": "tutorial",
+   "name": "get news overview",
+   "verb": "GET",
+   "path": "/api/tutorial/get-news-overview/{newsID}",
+   "risk": "read",
+   "path_params": {
+    "newsID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/tutorial.ts"
+  },
+  {
+   "id": "group.add",
+   "area": "group",
+   "name": "add",
+   "verb": "POST",
+   "path": "/api/group/Add",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "AddGroupReq",
+    "fields": {
+     "name": "string",
+     "description": "string",
+     "categoryID": {
+      "enum": [
+       "Plan = 1",
+       "Benefit = 2",
+       "Variation = 3"
+      ]
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/group.ts"
+  },
+  {
+   "id": "group.edit",
+   "area": "group",
+   "name": "edit",
+   "verb": "POST",
+   "path": "/api/group/edit",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "EditGroupReq",
+    "fields": {
+     "id": "integer",
+     "name": "string",
+     "description": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/group.ts"
+  },
+  {
+   "id": "group.delete",
+   "area": "group",
+   "name": "delete",
+   "verb": "POST",
+   "path": "/api/group/delete/{groupID}",
+   "risk": "destructive",
+   "path_params": {
+    "groupID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/group.ts"
+  },
+  {
+   "id": "group.get_dropdowns",
+   "area": "group",
+   "name": "get dropdowns",
+   "verb": "GET",
+   "path": "/api/group/get-drop-down-items/{categoryID}",
+   "risk": "read",
+   "path_params": {
+    "categoryID": {
+     "enum": [
+      "Plan = 1",
+      "Benefit = 2",
+      "Variation = 3"
+     ]
+    }
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/group.ts"
+  },
+  {
+   "id": "group.add_items2_group",
+   "area": "group",
+   "name": "add items2 group",
+   "verb": "POST",
+   "path": "/api/group/add-items-to-group",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "AssignOrRemoveItem2GroupReq",
+    "fields": {
+     "groupID": "integer",
+     "itemIDs": {
+      "list_of": "integer"
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/group.ts"
+  },
+  {
+   "id": "group.remove_items_from_group",
+   "area": "group",
+   "name": "remove items from group",
+   "verb": "POST",
+   "path": "/api/group/remove-items-from-group",
+   "risk": "destructive",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "AssignOrRemoveItem2GroupReq",
+    "fields": {
+     "groupID": "integer",
+     "itemIDs": {
+      "list_of": "integer"
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/group.ts"
+  },
+  {
+   "id": "agegroup.gets",
+   "area": "age group",
+   "name": "gets",
+   "verb": "POST",
+   "path": "/api/age-group/gets",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "AgeGroupSearchParam",
+    "fields": {
+     "categoryID": {
+      "enum": [
+       "DHA = 1",
+       "DOH = 2"
+      ]
+     },
+     "pageNo": "integer",
+     "pageSize": "integer",
+     "isAscending": "boolean",
+     "orderBy": "string",
+     "keyword": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/ageGroup.ts"
+  },
+  {
+   "id": "agegroup.get_default_age_groups",
+   "area": "age group",
+   "name": "get default age groups",
+   "verb": "GET",
+   "path": "/api/age-group/default-age-groups",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/ageGroup.ts"
+  },
+  {
+   "id": "agegroup.add",
+   "area": "age group",
+   "name": "add",
+   "verb": "POST",
+   "path": "/api/age-group/add",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "AgeGroupMasterAddDto",
+    "fields": {
+     "categoryID": {
+      "enum": [
+       "DHA = 1",
+       "DOH = 2"
+      ]
+     },
+     "name": "string",
+     "ages": {
+      "list_of": {
+       "object": "AgeGroupAddDto",
+       "fields": {
+        "id": "integer",
+        "genderID": {
+         "enum": [
+          "UnDefined = 0",
+          "Male = 1",
+          "Female = 2"
+         ]
+        },
+        "maritalStatusID": {
+         "enum": [
+          "UnDefined = 0",
+          "Single = 1",
+          "Married = 2",
+          "Widow = 3",
+          "Divorced = 4"
+         ]
+        },
+        "minAge": "integer",
+        "maxAge": "integer"
+       }
+      }
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/ageGroup.ts"
+  },
+  {
+   "id": "agegroup.edit",
+   "area": "age group",
+   "name": "edit",
+   "verb": "POST",
+   "path": "/api/age-group/edit",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "AgeGroupMasterEditDto",
+    "fields": {
+     "id": "integer",
+     "categoryID": {
+      "enum": [
+       "DHA = 1",
+       "DOH = 2"
+      ]
+     },
+     "name": "string",
+     "ages": {
+      "list_of": {
+       "object": "AgeGroupAddDto",
+       "fields": {
+        "id": "integer",
+        "genderID": {
+         "enum": [
+          "UnDefined = 0",
+          "Male = 1",
+          "Female = 2"
+         ]
+        },
+        "maritalStatusID": {
+         "enum": [
+          "UnDefined = 0",
+          "Single = 1",
+          "Married = 2",
+          "Widow = 3",
+          "Divorced = 4"
+         ]
+        },
+        "minAge": "integer",
+        "maxAge": "integer"
+       }
+      }
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/ageGroup.ts"
+  },
+  {
+   "id": "agegroup.delete",
+   "area": "age group",
+   "name": "delete",
+   "verb": "POST",
+   "path": "/api/age-group/delete/{ageGroupMasterID}",
+   "risk": "destructive",
+   "path_params": {
+    "ageGroupMasterID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/ageGroup.ts"
+  },
+  {
+   "id": "agegroup.get_age_groups",
+   "area": "age group",
+   "name": "get age groups",
+   "verb": "GET",
+   "path": "/api/age-group/age-groups/{ageGroupMasterID}",
+   "risk": "read",
+   "path_params": {
+    "ageGroupMasterID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/plan.ts"
+  },
+  {
+   "id": "benefit.gets",
+   "area": "benefit",
+   "name": "gets",
+   "verb": "POST",
+   "path": "/api/benefit/gets",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "BenefitSearchParam",
+    "fields": {
+     "categoryID": "integer",
+     "pageNo": "integer",
+     "pageSize": "integer",
+     "isAscending": "boolean",
+     "orderBy": "string",
+     "keyword": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/benefit.ts"
+  },
+  {
+   "id": "benefit.get_benefit_categories",
+   "area": "benefit",
+   "name": "get benefit categories",
+   "verb": "GET",
+   "path": "/api/benefit/get-benefit-categories",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/benefit.ts"
+  },
+  {
+   "id": "benefit.add",
+   "area": "benefit",
+   "name": "add",
+   "verb": "POST",
+   "path": "/api/benefit/add",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "BenefitToAddDto",
+    "fields": {
+     "categoryID": "integer",
+     "name": "string",
+     "description": "string",
+     "variationCategoryID": "integer",
+     "note": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/benefit.ts"
+  },
+  {
+   "id": "benefit.edit",
+   "area": "benefit",
+   "name": "edit",
+   "verb": "POST",
+   "path": "/api/benefit/edit",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "BenefitToEditDto",
+    "fields": {
+     "id": "integer",
+     "categoryList": {
+      "list_of": "DropDownListItemModel"
+     },
+     "accessCategoryList": {
+      "list_of": "DropDownListItemModel"
+     },
+     "categoryID": "integer",
+     "name": "string",
+     "description": "string",
+     "variationCategoryID": "integer",
+     "note": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/benefit.ts"
+  },
+  {
+   "id": "benefit.delete",
+   "area": "benefit",
+   "name": "delete",
+   "verb": "POST",
+   "path": "/api/benefit/delete/{benefitID}",
+   "risk": "destructive",
+   "path_params": {
+    "benefitID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/benefit.ts"
+  },
+  {
+   "id": "casemembercategory.add",
+   "area": "case member category",
+   "name": "add",
+   "verb": "POST",
+   "path": "/api/case-member-category/add/{caseID}",
+   "risk": "write",
+   "path_params": {
+    "caseID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "compliancepremium.gets",
+   "area": "compliance premium",
+   "name": "gets",
+   "verb": "POST",
+   "path": "/api/compliance-premium/gets",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "CompliancePremiumSearchParam",
+    "fields": {
+     "categoryID": {
+      "enum": [
+       "DHA = 1",
+       "DOH = 2"
+      ]
+     },
+     "pageNo": "integer",
+     "pageSize": "integer",
+     "isAscending": "boolean",
+     "orderBy": "string",
+     "keyword": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/compliancePremium.ts"
+  },
+  {
+   "id": "compliancepremium.add",
+   "area": "compliance premium",
+   "name": "add",
+   "verb": "POST",
+   "path": "/api/compliance-premium/add",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "CompliancePremiumMasterAddDto",
+    "fields": {
+     "categoryID": {
+      "enum": [
+       "DHA = 1",
+       "DOH = 2"
+      ]
+     },
+     "name": "string",
+     "bands": {
+      "list_of": {
+       "object": "CompliancePremiumBandDto",
+       "fields": {
+        "id": "integer",
+        "gender": {
+         "enum": [
+          "UnDefined = 0",
+          "Male = 1",
+          "Female = 2"
+         ]
+        },
+        "minAge": "integer",
+        "maxAge": "integer",
+        "minimumPremium": "number"
+       }
+      }
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/compliancePremium.ts"
+  },
+  {
+   "id": "compliancepremium.get_detail",
+   "area": "compliance premium",
+   "name": "get detail",
+   "verb": "GET",
+   "path": "/api/compliance-premium/get-detail/{id}",
+   "risk": "read",
+   "path_params": {
+    "id": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/compliancePremium.ts"
+  },
+  {
+   "id": "compliancepremium.edit",
+   "area": "compliance premium",
+   "name": "edit",
+   "verb": "POST",
+   "path": "/api/compliance-premium/edit",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "CompliancePremiumMasterEditDto",
+    "fields": {
+     "id": "integer",
+     "categoryID": {
+      "enum": [
+       "DHA = 1",
+       "DOH = 2"
+      ]
+     },
+     "name": "string",
+     "bands": {
+      "list_of": {
+       "object": "CompliancePremiumBandDto",
+       "fields": {
+        "id": "integer",
+        "gender": {
+         "enum": [
+          "UnDefined = 0",
+          "Male = 1",
+          "Female = 2"
+         ]
+        },
+        "minAge": "integer",
+        "maxAge": "integer",
+        "minimumPremium": "number"
+       }
+      }
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/compliancePremium.ts"
+  },
+  {
+   "id": "compliancepremium.archive",
+   "area": "compliance premium",
+   "name": "archive",
+   "verb": "POST",
+   "path": "/api/compliance-premium/archive/{id}",
+   "risk": "destructive",
+   "path_params": {
+    "id": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/compliancePremium.ts"
+  },
+  {
+   "id": "compliancepremium.delete",
+   "area": "compliance premium",
+   "name": "delete",
+   "verb": "POST",
+   "path": "/api/compliance-premium/delete/{id}",
+   "risk": "destructive",
+   "path_params": {
+    "id": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/compliancePremium.ts"
+  },
+  {
+   "id": "compliancepremium.get_audit",
+   "area": "compliance premium",
+   "name": "get audit",
+   "verb": "GET",
+   "path": "/api/compliance-premium/get-audit/{masterId}",
+   "risk": "read",
+   "path_params": {
+    "masterId": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/compliancePremium.ts"
+  },
+  {
+   "id": "compliancepremium.get_case_issues",
+   "area": "compliance premium",
+   "name": "get case issues",
+   "verb": "GET",
+   "path": "/api/compliance-premium/case-issues/{caseId}",
+   "risk": "read",
+   "path_params": {
+    "caseId": "integer"
+   },
+   "query_params": {
+    "includeResolved": {
+     "type": "boolean",
+     "optional": true
+    }
+   },
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/compliancePremium.ts"
+  },
+  {
+   "id": "compliancepremium.validate_case",
+   "area": "compliance premium",
+   "name": "validate case",
+   "verb": "POST",
+   "path": "/api/compliance-premium/validate-case/{caseId}",
+   "risk": "write",
+   "path_params": {
+    "caseId": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/compliancePremium.ts"
+  },
+  {
+   "id": "compliancepremium.preview",
+   "area": "compliance premium",
+   "name": "preview",
+   "verb": "POST",
+   "path": "/api/compliance-premium/preview",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "CompliancePreviewRequest",
+    "fields": {
+     "members": {
+      "list_of": {
+       "object": "CompliancePreviewMemberDto",
+       "fields": {
+        "name": "string",
+        "age": "integer",
+        "gender": {
+         "enum": [
+          "UnDefined = 0",
+          "Male = 1",
+          "Female = 2"
+         ]
+        },
+        "planCategory": {
+         "enum": [
+          "DHA = 1",
+          "DOH = 2"
+         ]
+        },
+        "planID": "integer",
+        "premium": "number"
+       }
+      }
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/compliancePremium.ts"
+  },
+  {
+   "id": "compliancevariance.gets",
+   "area": "compliance variance",
+   "name": "gets",
+   "verb": "POST",
+   "path": "/api/compliance-variance/gets",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/complianceVariance.ts"
+  },
+  {
+   "id": "compliancevariance.get_detail",
+   "area": "compliance variance",
+   "name": "get detail",
+   "verb": "GET",
+   "path": "/api/compliance-variance/get-detail/{id}",
+   "risk": "read",
+   "path_params": {
+    "id": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/complianceVariance.ts"
+  },
+  {
+   "id": "compliancevariance.add",
+   "area": "compliance variance",
+   "name": "add",
+   "verb": "POST",
+   "path": "/api/compliance-variance/add",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "ComplianceVarianceRuleSaveDto",
+    "fields": {
+     "id": "integer",
+     "name": "string",
+     "description": "string",
+     "isActive": "boolean",
+     "effectiveFrom": "string (date, yyyy-mm-dd)",
+     "applicability": {
+      "enum": [
+       "NewBusiness = 1",
+       "Renewal = 2",
+       "Both = 3"
+      ]
+     },
+     "triggerScope": {
+      "enum": [
+       "Overview = 1",
+       "Create = 2",
+       "Both = 3"
+      ]
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/complianceVariance.ts"
+  },
+  {
+   "id": "compliancevariance.edit",
+   "area": "compliance variance",
+   "name": "edit",
+   "verb": "POST",
+   "path": "/api/compliance-variance/edit",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "ComplianceVarianceRuleSaveDto",
+    "fields": {
+     "id": "integer",
+     "name": "string",
+     "description": "string",
+     "isActive": "boolean",
+     "effectiveFrom": "string (date, yyyy-mm-dd)",
+     "applicability": {
+      "enum": [
+       "NewBusiness = 1",
+       "Renewal = 2",
+       "Both = 3"
+      ]
+     },
+     "triggerScope": {
+      "enum": [
+       "Overview = 1",
+       "Create = 2",
+       "Both = 3"
+      ]
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/complianceVariance.ts"
+  },
+  {
+   "id": "compliancevariance.enable",
+   "area": "compliance variance",
+   "name": "enable",
+   "verb": "POST",
+   "path": "/api/compliance-variance/enable/{id}",
+   "risk": "write",
+   "path_params": {
+    "id": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/complianceVariance.ts"
+  },
+  {
+   "id": "compliancevariance.disable",
+   "area": "compliance variance",
+   "name": "disable",
+   "verb": "POST",
+   "path": "/api/compliance-variance/disable/{id}",
+   "risk": "destructive",
+   "path_params": {
+    "id": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/complianceVariance.ts"
+  },
+  {
+   "id": "compliancevariance.archive",
+   "area": "compliance variance",
+   "name": "archive",
+   "verb": "POST",
+   "path": "/api/compliance-variance/archive/{id}",
+   "risk": "destructive",
+   "path_params": {
+    "id": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/complianceVariance.ts"
+  },
+  {
+   "id": "compliancevariance.get_audit",
+   "area": "compliance variance",
+   "name": "get audit",
+   "verb": "GET",
+   "path": "/api/compliance-variance/get-audit/{ruleId}",
+   "risk": "read",
+   "path_params": {
+    "ruleId": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/complianceVariance.ts"
+  },
+  {
+   "id": "femalepremiumfloor.gets",
+   "area": "female premium floor",
+   "name": "gets",
+   "verb": "POST",
+   "path": "/api/female-premium-floor/gets",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "FemalePremiumFloorRuleSearchParam",
+    "fields": {
+     "status": {
+      "enum": [
+       "Draft = 1",
+       "PendingApproval = 2",
+       "Approved = 3",
+       "Rejected = 4",
+       "Inactive = 5"
+      ]
+     },
+     "planCategoryScope": {
+      "enum": [
+       "DHA = 1",
+       "DOH = 2",
+       "Both = 3"
+      ]
+     },
+     "productID": "integer",
+     "isActive": "boolean",
+     "pageNo": "integer",
+     "pageSize": "integer",
+     "isAscending": "boolean",
+     "orderBy": "string",
+     "keyword": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/femalePremiumFloor.ts"
+  },
+  {
+   "id": "femalepremiumfloor.add",
+   "area": "female premium floor",
+   "name": "add",
+   "verb": "POST",
+   "path": "/api/female-premium-floor/add",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "FemalePremiumFloorRuleSaveDto",
+    "fields": {
+     "name": "string",
+     "description": "string",
+     "factor": "number",
+     "mode": {
+      "enum": [
+       "Minimum = 1",
+       "Exact = 2"
+      ]
+     },
+     "productID": "integer",
+     "productNames": {
+      "list_of": "string"
+     },
+     "planCategoryScope": {
+      "enum": [
+       "DHA = 1",
+       "DOH = 2",
+       "Both = 3"
+      ]
+     },
+     "planCategories": {
+      "list_of": "integer"
+     },
+     "targetGroupCategory": {
+      "enum": [
+       "UnDefined = -1",
+       "LargeGroup = 0",
+       "Individual = 1",
+       "Both = 2",
+       "SmallGroup = 3",
+       "MicroGroup = 4",
+       "Corporate = 5",
+       "LargeGroupMGN = 6",
+       "MicroGroupMGN = 7"
+      ]
+     },
+     "targetGroupCategories": {
+      "list_of": "integer"
+     },
+     "caseTypes": {
+      "list_of": "integer"
+     },
+     "effectiveFrom": "string (date, yyyy-mm-dd)",
+     "effectiveTo": "string (date, yyyy-mm-dd)",
+     "bands": {
+      "list_of": {
+       "object": "FemalePremiumFloorBandDto",
+       "fields": {
+        "id": "integer",
+        "minAge": "integer",
+        "maxAge": "integer"
+       }
+      }
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/femalePremiumFloor.ts"
+  },
+  {
+   "id": "femalepremiumfloor.get_detail",
+   "area": "female premium floor",
+   "name": "get detail",
+   "verb": "GET",
+   "path": "/api/female-premium-floor/get-detail/{id}",
+   "risk": "read",
+   "path_params": {
+    "id": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/femalePremiumFloor.ts"
+  },
+  {
+   "id": "femalepremiumfloor.edit",
+   "area": "female premium floor",
+   "name": "edit",
+   "verb": "POST",
+   "path": "/api/female-premium-floor/edit",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "FemalePremiumFloorRuleEditDto",
+    "fields": {
+     "id": "integer",
+     "name": "string",
+     "description": "string",
+     "factor": "number",
+     "mode": {
+      "enum": [
+       "Minimum = 1",
+       "Exact = 2"
+      ]
+     },
+     "productID": "integer",
+     "productNames": {
+      "list_of": "string"
+     },
+     "planCategoryScope": {
+      "enum": [
+       "DHA = 1",
+       "DOH = 2",
+       "Both = 3"
+      ]
+     },
+     "planCategories": {
+      "list_of": "integer"
+     },
+     "targetGroupCategory": {
+      "enum": [
+       "UnDefined = -1",
+       "LargeGroup = 0",
+       "Individual = 1",
+       "Both = 2",
+       "SmallGroup = 3",
+       "MicroGroup = 4",
+       "Corporate = 5",
+       "LargeGroupMGN = 6",
+       "MicroGroupMGN = 7"
+      ]
+     },
+     "targetGroupCategories": {
+      "list_of": "integer"
+     },
+     "caseTypes": {
+      "list_of": "integer"
+     },
+     "effectiveFrom": "string (date, yyyy-mm-dd)",
+     "effectiveTo": "string (date, yyyy-mm-dd)",
+     "bands": {
+      "list_of": {
+       "object": "FemalePremiumFloorBandDto",
+       "fields": {
+        "id": "integer",
+        "minAge": "integer",
+        "maxAge": "integer"
+       }
+      }
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/femalePremiumFloor.ts"
+  },
+  {
+   "id": "femalepremiumfloor.submit",
+   "area": "female premium floor",
+   "name": "submit",
+   "verb": "POST",
+   "path": "/api/female-premium-floor/submit/{id}",
+   "risk": "write",
+   "path_params": {
+    "id": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/femalePremiumFloor.ts"
+  },
+  {
+   "id": "femalepremiumfloor.approve",
+   "area": "female premium floor",
+   "name": "approve",
+   "verb": "POST",
+   "path": "/api/female-premium-floor/approve/{id}",
+   "risk": "write",
+   "path_params": {
+    "id": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/femalePremiumFloor.ts"
+  },
+  {
+   "id": "femalepremiumfloor.reject",
+   "area": "female premium floor",
+   "name": "reject",
+   "verb": "POST",
+   "path": "/api/female-premium-floor/reject",
+   "risk": "destructive",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "FemalePremiumFloorRejectDto",
+    "fields": {
+     "id": "integer",
+     "reason": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/femalePremiumFloor.ts"
+  },
+  {
+   "id": "femalepremiumfloor.activate",
+   "area": "female premium floor",
+   "name": "activate",
+   "verb": "POST",
+   "path": "/api/female-premium-floor/activate/{id}",
+   "risk": "write",
+   "path_params": {
+    "id": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/femalePremiumFloor.ts"
+  },
+  {
+   "id": "femalepremiumfloor.deactivate",
+   "area": "female premium floor",
+   "name": "deactivate",
+   "verb": "POST",
+   "path": "/api/female-premium-floor/deactivate/{id}",
+   "risk": "destructive",
+   "path_params": {
+    "id": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/femalePremiumFloor.ts"
+  },
+  {
+   "id": "femalepremiumfloor.archive",
+   "area": "female premium floor",
+   "name": "archive",
+   "verb": "POST",
+   "path": "/api/female-premium-floor/archive/{id}",
+   "risk": "destructive",
+   "path_params": {
+    "id": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/femalePremiumFloor.ts"
+  },
+  {
+   "id": "femalepremiumfloor.get_audit",
+   "area": "female premium floor",
+   "name": "get audit",
+   "verb": "GET",
+   "path": "/api/female-premium-floor/get-audit/{ruleId}",
+   "risk": "read",
+   "path_params": {
+    "ruleId": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/femalePremiumFloor.ts"
+  },
+  {
+   "id": "femalepremiumfloor.get_exceptions",
+   "area": "female premium floor",
+   "name": "get exceptions",
+   "verb": "POST",
+   "path": "/api/female-premium-floor/exceptions",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "FemalePremiumFloorExceptionSearchParam",
+    "fields": {
+     "fromDate": "string (date, yyyy-mm-dd)",
+     "toDate": "string (date, yyyy-mm-dd)",
+     "productID": "integer",
+     "planCategory": {
+      "enum": [
+       "DHA = 1",
+       "DOH = 2"
+      ]
+     },
+     "targetGroupCategory": {
+      "enum": [
+       "UnDefined = -1",
+       "LargeGroup = 0",
+       "Individual = 1",
+       "Both = 2",
+       "SmallGroup = 3",
+       "MicroGroup = 4",
+       "Corporate = 5",
+       "LargeGroupMGN = 6",
+       "MicroGroupMGN = 7"
+      ]
+     },
+     "brokerCompanyID": "integer",
+     "reviewStatus": {
+      "enum": [
+       "Open = 1",
+       "InReview = 2",
+       "Closed = 3"
+      ]
+     },
+     "caseID": "integer",
+     "pageNo": "integer",
+     "pageSize": "integer",
+     "isAscending": "boolean",
+     "orderBy": "string",
+     "keyword": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/femalePremiumFloor.ts"
+  },
+  {
+   "id": "femalepremiumfloor.update_review",
+   "area": "female premium floor",
+   "name": "update review",
+   "verb": "POST",
+   "path": "/api/female-premium-floor/exceptions/review",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "FemalePremiumFloorReviewUpdateDto",
+    "fields": {
+     "id": "integer",
+     "reviewStatus": {
+      "enum": [
+       "Open = 1",
+       "InReview = 2",
+       "Closed = 3"
+      ]
+     },
+     "reviewNote": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/femalePremiumFloor.ts"
+  },
+  {
+   "id": "femalepremiumfloor.get_report",
+   "area": "female premium floor",
+   "name": "get report",
+   "verb": "POST",
+   "path": "/api/female-premium-floor/report",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "FemalePremiumFloorReportRequest",
+    "fields": {
+     "fromDate": "string (date, yyyy-mm-dd)",
+     "toDate": "string (date, yyyy-mm-dd)"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/femalePremiumFloor.ts"
+  },
+  {
+   "id": "femalepremiumfloor.get_alert_configs",
+   "area": "female premium floor",
+   "name": "get alert configs",
+   "verb": "GET",
+   "path": "/api/female-premium-floor/alerts",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/femalePremiumFloor.ts"
+  },
+  {
+   "id": "femalepremiumfloor.save_alert_config",
+   "area": "female premium floor",
+   "name": "save alert config",
+   "verb": "POST",
+   "path": "/api/female-premium-floor/alerts/save",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "FemalePremiumFloorAlertConfigDto",
+    "fields": {
+     "id": "integer",
+     "period": {
+      "enum": [
+       "Day = 1",
+       "Week = 2",
+       "Month = 3"
+      ]
+     },
+     "exceptionCountThreshold": "integer",
+     "impactThreshold": "number",
+     "isActive": "boolean",
+     "notifyEmails": "string",
+     "notifyRoles": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/femalePremiumFloor.ts"
+  },
+  {
+   "id": "formula.gets",
+   "area": "formula",
+   "name": "gets",
+   "verb": "POST",
+   "path": "/api/formula/gets",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "FormulaSearchParam",
+    "fields": {
+     "pageNo": "integer",
+     "pageSize": "integer",
+     "isAscending": "boolean",
+     "orderBy": "string",
+     "keyword": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/formula.ts"
+  },
+  {
+   "id": "formula.add",
+   "area": "formula",
+   "name": "add",
+   "verb": "POST",
+   "path": "/api/formula/add",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "FormulaToAddDto",
+    "fields": {
+     "name": "string",
+     "description": "string",
+     "maxMedical": "number",
+     "broker": "number",
+     "tpa": "number",
+     "dic": "number"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/formula.ts"
+  },
+  {
+   "id": "formula.edit",
+   "area": "formula",
+   "name": "edit",
+   "verb": "POST",
+   "path": "/api/formula/edit",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "FormulaToEditDto",
+    "fields": {
+     "id": "integer",
+     "name": "string",
+     "description": "string",
+     "maxMedical": "number",
+     "broker": "number",
+     "tpa": "number",
+     "dic": "number"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/formula.ts"
+  },
+  {
+   "id": "formula.delete",
+   "area": "formula",
+   "name": "delete",
+   "verb": "POST",
+   "path": "/api/formula/delete/{formulaID}",
+   "risk": "destructive",
+   "path_params": {
+    "formulaID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/formula.ts"
+  },
+  {
+   "id": "industry.gets",
+   "area": "industry",
+   "name": "gets",
+   "verb": "POST",
+   "path": "/api/industry/gets",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "IndustrySearchParam",
+    "fields": {
+     "pageNo": "integer",
+     "pageSize": "integer",
+     "isAscending": "boolean",
+     "orderBy": "string",
+     "keyword": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/industry.ts"
+  },
+  {
+   "id": "industry.add",
+   "area": "industry",
+   "name": "add",
+   "verb": "POST",
+   "path": "/api/industry/add",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "IndustryToAddDto",
+    "fields": {
+     "industryName": "string",
+     "isDeflationRequired": "boolean",
+     "industryRaisePercentage": "number"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/industry.ts"
+  },
+  {
+   "id": "industry.edit",
+   "area": "industry",
+   "name": "edit",
+   "verb": "POST",
+   "path": "/api/industry/edit",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "IndustryToEditDto",
+    "fields": {
+     "id": "integer"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/industry.ts"
+  },
+  {
+   "id": "industry.delete",
+   "area": "industry",
+   "name": "delete",
+   "verb": "POST",
+   "path": "/api/industry/delete/{industryID}",
+   "risk": "destructive",
+   "path_params": {
+    "industryID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/industry.ts"
+  },
+  {
+   "id": "insurer.gets",
+   "area": "insurer",
+   "name": "gets",
+   "verb": "POST",
+   "path": "/api/insurer/gets",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "InsurerSearchParam",
+    "fields": {
+     "pageNo": "integer",
+     "pageSize": "integer",
+     "isAscending": "boolean",
+     "orderBy": "string",
+     "keyword": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/insurer.ts"
+  },
+  {
+   "id": "insurer.add",
+   "area": "insurer",
+   "name": "add",
+   "verb": "POST",
+   "path": "/api/insurer/add",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "InsurerToAddDto",
+    "fields": {
+     "insurerName": "string",
+     "deflationFactor": "number"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/insurer.ts"
+  },
+  {
+   "id": "insurer.edit",
+   "area": "insurer",
+   "name": "edit",
+   "verb": "POST",
+   "path": "/api/insurer/edit",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "InsurerToEditDto",
+    "fields": {
+     "id": "integer"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/insurer.ts"
+  },
+  {
+   "id": "insurer.delete",
+   "area": "insurer",
+   "name": "delete",
+   "verb": "POST",
+   "path": "/api/insurer/delete/{insurerID}",
+   "risk": "destructive",
+   "path_params": {
+    "insurerID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/insurer.ts"
+  },
+  {
+   "id": "network.gets",
+   "area": "network",
+   "name": "gets",
+   "verb": "POST",
+   "path": "/api/network/gets",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "NetworkSearchParam",
+    "fields": {
+     "pageNo": "integer",
+     "pageSize": "integer",
+     "isAscending": "boolean",
+     "orderBy": "string",
+     "keyword": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/network.ts"
+  },
+  {
+   "id": "network.add",
+   "area": "network",
+   "name": "add",
+   "verb": "POST",
+   "path": "/api/network/add",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "NetworkToAddDto",
+    "fields": {
+     "name": "string",
+     "code": "string",
+     "description": "string",
+     "accessCategoryID": {
+      "enum": [
+       "Public = 0",
+       "Private = 1",
+       "PremiumBroker = 2"
+      ]
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/network.ts"
+  },
+  {
+   "id": "network.edit",
+   "area": "network",
+   "name": "edit",
+   "verb": "POST",
+   "path": "/api/network/edit",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "NetworkToEditDto",
+    "fields": {
+     "id": "integer",
+     "name": "string",
+     "code": "string",
+     "description": "string",
+     "accessCategoryID": {
+      "enum": [
+       "Public = 0",
+       "Private = 1",
+       "PremiumBroker = 2"
+      ]
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/network.ts"
+  },
+  {
+   "id": "network.delete",
+   "area": "network",
+   "name": "delete",
+   "verb": "POST",
+   "path": "/api/network/delete/{networkID}",
+   "risk": "destructive",
+   "path_params": {
+    "networkID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/network.ts"
+  },
+  {
+   "id": "network.get_dropdown_items",
+   "area": "network",
+   "name": "get dropdown items",
+   "verb": "GET",
+   "path": "/api/network/get-drop-down-items",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/product.ts"
+  },
+  {
+   "id": "product.gets",
+   "area": "product",
+   "name": "gets",
+   "verb": "POST",
+   "path": "/api/product/gets",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "ProductSearchParam",
+    "fields": {
+     "networkID": "integer",
+     "pageNo": "integer",
+     "pageSize": "integer",
+     "isAscending": "boolean",
+     "orderBy": "string",
+     "keyword": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/product.ts"
+  },
+  {
+   "id": "product.add",
+   "area": "product",
+   "name": "add",
+   "verb": "POST",
+   "path": "/api/product/add",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "ProductToAddDto",
+    "fields": {
+     "name": "string",
+     "folderName": "string",
+     "networkID": "integer",
+     "description": "string",
+     "accessCategoryID": {
+      "enum": [
+       "Public = 0",
+       "Private = 1",
+       "PremiumBroker = 2"
+      ]
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/product.ts"
+  },
+  {
+   "id": "product.edit",
+   "area": "product",
+   "name": "edit",
+   "verb": "POST",
+   "path": "/api/product/edit",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "ProductToEditDto",
+    "fields": {
+     "id": "integer",
+     "name": "string",
+     "folderName": "string",
+     "networkID": "integer",
+     "description": "string",
+     "accessCategoryID": {
+      "enum": [
+       "Public = 0",
+       "Private = 1",
+       "PremiumBroker = 2"
+      ]
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/product.ts"
+  },
+  {
+   "id": "product.delete",
+   "area": "product",
+   "name": "delete",
+   "verb": "POST",
+   "path": "/api/product/delete/{productID}",
+   "risk": "destructive",
+   "path_params": {
+    "productID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/product.ts"
+  },
+  {
+   "id": "product.get_category_drop_down_items",
+   "area": "product",
+   "name": "get category drop down items",
+   "verb": "GET",
+   "path": "/api/product/category-drop-down-items",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/product.ts"
+  },
+  {
+   "id": "variation.get_variation_categories",
+   "area": "variation",
+   "name": "get variation categories",
+   "verb": "GET",
+   "path": "/api/variation/get-variation-categories",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/ageGroup.ts"
+  },
+  {
+   "id": "variation.gets",
+   "area": "variation",
+   "name": "gets",
+   "verb": "POST",
+   "path": "/api/variation/gets",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "VariationSearchParam",
+    "fields": {
+     "categoryID": "integer",
+     "groupID": "integer",
+     "pageNo": "integer",
+     "pageSize": "integer",
+     "isAscending": "boolean",
+     "orderBy": "string",
+     "keyword": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "sections/@dashboard/plan_List/list/editors/Variation/planVariationDisplayHelpers.ts"
+  },
+  {
+   "id": "variation.add",
+   "area": "variation",
+   "name": "add",
+   "verb": "POST",
+   "path": "/api/variation/add",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "VariationToAddDto",
+    "fields": {
+     "categoryID": "integer",
+     "name": "string",
+     "description": "string",
+     "isMandatory": "boolean",
+     "isDefault": "boolean",
+     "accessCategory": {
+      "enum": [
+       "Public = 0",
+       "Private = 1",
+       "PremiumBroker = 2"
+      ]
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/variation.ts"
+  },
+  {
+   "id": "variation.edit",
+   "area": "variation",
+   "name": "edit",
+   "verb": "POST",
+   "path": "/api/variation/edit",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "VariationToEditDto",
+    "fields": {
+     "id": "integer",
+     "categoryList": {
+      "list_of": {
+       "object": "DropDownListItem",
+       "fields": {
+        "sequence": "integer",
+        "value": "string",
+        "title": "string",
+        "other": "string",
+        "optional": "string",
+        "selected": "boolean",
+        "variationCategory": {
+         "enum": [
+          "UnDefined = 0",
+          "AnnualLimit = 1",
+          "Deductible = 2",
+          "HospitalAccommodation = 3",
+          "HospitalCharges = 4",
+          "HealthChecks = 5",
+          "Dental = 6",
+          "AlternativeMedicine = 7",
+          "Maternity = 8",
+          "Psychiatry = 9",
+          "Optical = 10",
+          "CoPayment = 11",
+          "OutpatientPhysiotherapy = 12",
+          "InpatientBenefit = 13",
+          "OutpatientBenefit = 14",
+          "NewBornCover = 15",
+          "Other = 16",
+          "Special = 17",
+          "BasisofClaimSettlement = 19",
+          "PharmaceuticalsDrugsDressings = 20",
+          "CancerCareOncologyBenefit = 21",
+          "PalliativeLongTermCareRehabilitationBenefits = 22",
+          "InternationalEmergencyAssistanceCover = 23",
+          "TravelEmergencyAssistanceBenefit = 24",
+          "TrudocConciergeServices = 25",
+          "PreExistingChronicConditions = 26",
+          "CoPaymentOnPharmacy = 27",
+          "MaternityCoPayOP = 28",
+          "MaternityCoPayIP = 29",
+          "AreaOfCoverage = 38",
+          "Network = 39",
+          "OpticalLenses = 30",
+          "OpticalFramesContactLenses = 31",
+          "CoPaymentInPatient = 42"
+         ]
+        }
+       }
+      }
+     },
+     "accessCategoryList": {
+      "list_of": {
+       "object": "DropDownListItem",
+       "fields": {
+        "sequence": "integer",
+        "value": "string",
+        "title": "string",
+        "other": "string",
+        "optional": "string",
+        "selected": "boolean",
+        "variationCategory": {
+         "enum": [
+          "UnDefined = 0",
+          "AnnualLimit = 1",
+          "Deductible = 2",
+          "HospitalAccommodation = 3",
+          "HospitalCharges = 4",
+          "HealthChecks = 5",
+          "Dental = 6",
+          "AlternativeMedicine = 7",
+          "Maternity = 8",
+          "Psychiatry = 9",
+          "Optical = 10",
+          "CoPayment = 11",
+          "OutpatientPhysiotherapy = 12",
+          "InpatientBenefit = 13",
+          "OutpatientBenefit = 14",
+          "NewBornCover = 15",
+          "Other = 16",
+          "Special = 17",
+          "BasisofClaimSettlement = 19",
+          "PharmaceuticalsDrugsDressings = 20",
+          "CancerCareOncologyBenefit = 21",
+          "PalliativeLongTermCareRehabilitationBenefits = 22",
+          "InternationalEmergencyAssistanceCover = 23",
+          "TravelEmergencyAssistanceBenefit = 24",
+          "TrudocConciergeServices = 25",
+          "PreExistingChronicConditions = 26",
+          "CoPaymentOnPharmacy = 27",
+          "MaternityCoPayOP = 28",
+          "MaternityCoPayIP = 29",
+          "AreaOfCoverage = 38",
+          "Network = 39",
+          "OpticalLenses = 30",
+          "OpticalFramesContactLenses = 31",
+          "CoPaymentInPatient = 42"
+         ]
+        }
+       }
+      }
+     },
+     "categoryID": "integer",
+     "name": "string",
+     "description": "string",
+     "isMandatory": "boolean",
+     "isDefault": "boolean",
+     "accessCategory": {
+      "enum": [
+       "Public = 0",
+       "Private = 1",
+       "PremiumBroker = 2"
+      ]
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/variation.ts"
+  },
+  {
+   "id": "variation.delete",
+   "area": "variation",
+   "name": "delete",
+   "verb": "POST",
+   "path": "/api/variation/delete/{variationID}",
+   "risk": "destructive",
+   "path_params": {
+    "variationID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/variation.ts"
+  },
+  {
+   "id": "variation.bulk_delete",
+   "area": "variation",
+   "name": "bulk delete",
+   "verb": "POST",
+   "path": "/api/variation/bulkdelete",
+   "risk": "destructive",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "VariationBulkDelete",
+    "fields": {
+     "iDs": {
+      "list_of": "integer"
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/variation.ts"
+  },
+  {
+   "id": "variation.get_variations_by_plan_ids",
+   "area": "variation",
+   "name": "get variations by plan ids",
+   "verb": "POST",
+   "path": "/api/variation/get-plan-detail",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "PlanDetailReq",
+    "fields": {
+     "policyEffectiveDate": "string (date, yyyy-mm-dd)",
+     "planID": "integer",
+     "industryID": "integer",
+     "members": {
+      "list_of": {
+       "object": "SmartCaseMemberListItem",
+       "fields": {
+        "no": "integer",
+        "name": "string",
+        "dateOfBirth": "string (date, yyyy-mm-dd)",
+        "dateOfBirthDisplay": "string",
+        "maritalStatus": {
+         "enum": [
+          "UnDefined = 0",
+          "Single = 1",
+          "Married = 2",
+          "Widow = 3",
+          "Divorced = 4"
+         ]
+        },
+        "maritalStatusName": "string",
+        "gender": {
+         "enum": [
+          "UnDefined = 0",
+          "Male = 1",
+          "Female = 2"
+         ]
+        },
+        "genderName": "string",
+        "relation": {
+         "enum": [
+          "UnDefined = 0",
+          "Principal = 1",
+          "Spouse = 2",
+          "Child = 3",
+          "Parents = 4",
+          "Others = 5",
+          "SpouseWithoutPrincipal = 6"
+         ]
+        },
+        "relationName": "string",
+        "nationality": "string",
+        "stateID": "integer",
+        "stateName": "string",
+        "salary": "string",
+        "planLevel": "string",
+        "planLevelCategory": {
+         "enum": [
+          "UnDefined = 0",
+          "A = 1",
+          "B = 2",
+          "C = 3",
+          "D = 4",
+          "E = 5",
+          "F = 6",
+          "G = 7",
+          "H = 8",
+          "I = 9",
+          "J = 10",
+          "K = 11",
+          "L = 12"
+         ]
+        },
+        "netPremium": "number",
+        "message": "string",
+        "age": "string"
+       }
+      }
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "sections/@dashboard/case/new/SelectPlans.tsx"
+  },
+  {
+   "id": "variation.get_plans_variations",
+   "area": "variation",
+   "name": "get plans variations",
+   "verb": "POST",
+   "path": "/api/variation/get-plans-variations",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "AddCaseVariationReq",
+    "fields": {
+     "plans": {
+      "list_of": {
+       "object": "AddCasePlanVariationReq",
+       "fields": {
+        "planID": "integer",
+        "planBasePremium": "number",
+        "noOfMember": "integer"
+       }
+      }
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "variation.get_plan_variations",
+   "area": "variation",
+   "name": "get plan variations",
+   "verb": "POST",
+   "path": "/api/variation/get-plan-variations",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "PlanVariationReq",
+    "fields": {
+     "caseID": "integer",
+     "planID": "integer",
+     "planCategoryID": {
+      "enum": [
+       "UnDefined = 0",
+       "A = 1",
+       "B = 2",
+       "C = 3",
+       "D = 4",
+       "E = 5",
+       "F = 6",
+       "G = 7",
+       "H = 8",
+       "I = 9",
+       "J = 10",
+       "K = 11",
+       "L = 12"
+      ]
+     },
+     "memberIDs": {
+      "list_of": "integer"
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "sections/@dashboard/case/CaseOverview/CaseBenefits/overviewBenefitsHelper.ts"
+  },
+  {
+   "id": "variation.get_assigned_variations",
+   "area": "variation",
+   "name": "get assigned variations",
+   "verb": "POST",
+   "path": "/api/variation/get-assigned-variations",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "PlanVariationReq",
+    "fields": {
+     "caseID": "integer",
+     "planID": "integer",
+     "planCategoryID": {
+      "enum": [
+       "UnDefined = 0",
+       "A = 1",
+       "B = 2",
+       "C = 3",
+       "D = 4",
+       "E = 5",
+       "F = 6",
+       "G = 7",
+       "H = 8",
+       "I = 9",
+       "J = 10",
+       "K = 11",
+       "L = 12"
+      ]
+     },
+     "memberIDs": {
+      "list_of": "integer"
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "sections/@dashboard/case/CaseOverview/CaseCategoryTable/MemberPremiumBreakdownDialog.tsx"
+  },
+  {
+   "id": "variation.update_access_level",
+   "area": "variation",
+   "name": "update access level",
+   "verb": "POST",
+   "path": "/api/variation/update-access-level",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "AssignVariation2AccessLevelReq",
+    "fields": {
+     "accessLevelID": "integer",
+     "itemIDs": {
+      "list_of": "integer"
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/variation.ts"
+  },
+  {
+   "id": "medicalevents.underwriting_required_from_case",
+   "area": "medical events",
+   "name": "underwriting required from case",
+   "verb": "POST",
+   "path": "/api/medical/underwriting-required-from-case/{caseId}",
+   "risk": "write",
+   "path_params": {
+    "caseId": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "medicalevents.get_underwriting_list",
+   "area": "medical events",
+   "name": "get underwriting list",
+   "verb": "GET",
+   "path": "/api/medical/underwriting-list/{caseId}",
+   "risk": "read",
+   "path_params": {
+    "caseId": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "medicalevents.get_all_underwriting_list",
+   "area": "medical events",
+   "name": "get all underwriting list",
+   "verb": "GET",
+   "path": "/api/medical/underwriting-list-all",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {
+    "status": {
+     "type": "string",
+     "optional": true
+    },
+    "caseType": {
+     "type": "string",
+     "optional": true
+    },
+    "clientName": {
+     "type": "string",
+     "optional": true
+    },
+    "brokerName": {
+     "type": "string",
+     "optional": true
+    },
+    "createdBy": {
+     "type": "integer",
+     "optional": true
+    },
+    "createdFrom": {
+     "type": "string (date, yyyy-mm-dd)",
+     "optional": true
+    },
+    "createdTo": {
+     "type": "string (date, yyyy-mm-dd)",
+     "optional": true
+    },
+    "search": {
+     "type": "string",
+     "optional": true
+    },
+    "sortBy": {
+     "type": "string",
+     "optional": true
+    },
+    "sortDir": {
+     "type": "string",
+     "optional": true
+    },
+    "pageNo": {
+     "type": "integer",
+     "optional": true
+    },
+    "pageSize": {
+     "type": "integer",
+     "optional": true
+    }
+   },
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "medicalevents.get_underwriting_detail",
+   "area": "medical events",
+   "name": "get underwriting detail",
+   "verb": "GET",
+   "path": "/api/medical/underwriting/{referenceNumber}",
+   "risk": "read",
+   "path_params": {
+    "referenceNumber": "string"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "medicalevents.get_underwriting_document_download",
+   "area": "medical events",
+   "name": "get underwriting document download",
+   "verb": "GET",
+   "path": "/api/medical/underwriting/{referenceNumber}/documents/{documentId}/download",
+   "risk": "read",
+   "path_params": {
+    "referenceNumber": "string",
+    "documentId": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "medicalevents.respond_to_medical_request",
+   "area": "medical events",
+   "name": "respond to medical request",
+   "verb": "POST",
+   "path": "/api/medical/underwriting/{referenceNumber}/respond",
+   "risk": "write",
+   "path_params": {
+    "referenceNumber": "string"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "medicalevents.get_underwriting_case_summary",
+   "area": "medical events",
+   "name": "get underwriting case summary",
+   "verb": "GET",
+   "path": "/api/medical/underwriting-case-summary/{caseId}",
+   "risk": "read",
+   "path_params": {
+    "caseId": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "notification.get_notifications",
+   "area": "notification",
+   "name": "get notifications",
+   "verb": "GET",
+   "path": "/api/notifications",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {
+    "unreadOnly": {
+     "type": "boolean",
+     "optional": true
+    }
+   },
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "notification.mark_read",
+   "area": "notification",
+   "name": "mark read",
+   "verb": "PATCH",
+   "path": "/api/notifications/{id}/read",
+   "risk": "write",
+   "path_params": {
+    "id": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "offerletter.save",
+   "area": "offer letter",
+   "name": "save",
+   "verb": "POST",
+   "path": "/api/offerletter/save",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "CaseEditableTableOfBenefitDto",
+    "fields": {
+     "caseID": "integer",
+     "planID": "integer",
+     "category": {
+      "enum": [
+       "UnDefined = 0",
+       "A = 1",
+       "B = 2",
+       "C = 3",
+       "D = 4",
+       "E = 5",
+       "F = 6",
+       "G = 7",
+       "H = 8",
+       "I = 9",
+       "J = 10",
+       "K = 11",
+       "L = 12"
+      ]
+     },
+     "name": "string",
+     "filePath": "string",
+     "content": "string",
+     "networkListUrl": "string",
+     "fileUrl": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/offerLetter.ts"
+  },
+  {
+   "id": "payment.send_payment_link_email",
+   "area": "payment",
+   "name": "send payment link email",
+   "verb": "GET",
+   "path": "/api/payment/send-payment-link/{caseID}",
+   "risk": "write",
+   "path_params": {
+    "caseID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "payment.get_payments",
+   "area": "payment",
+   "name": "get payments",
+   "verb": "POST",
+   "path": "/api/payment/list",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "OrderSearchParamDto",
+    "fields": {
+     "isInstallmentOrder": "boolean",
+     "isPaidOrder": "boolean",
+     "name": "string",
+     "startDate": "string (date, yyyy-mm-dd)",
+     "endDate": "string (date, yyyy-mm-dd)",
+     "pageNo": "integer",
+     "pageSize": "integer",
+     "isAscending": "boolean",
+     "orderBy": "string",
+     "keyword": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/paymentManagement.ts"
+  },
+  {
+   "id": "plan.get_lookups",
+   "area": "plan",
+   "name": "get lookups",
+   "verb": "GET",
+   "path": "/api/plan/lookups",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/plan.ts"
+  },
+  {
+   "id": "plan.gets",
+   "area": "plan",
+   "name": "gets",
+   "verb": "POST",
+   "path": "/api/plan/gets",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "PlanSearchParam",
+    "fields": {
+     "networkID": "integer",
+     "productID": "integer",
+     "planCategoryID": {
+      "enum": [
+       "DHA = 1",
+       "DOH = 2"
+      ]
+     },
+     "accessCategoryID": {
+      "enum": [
+       "Public = 0",
+       "Private = 1",
+       "PremiumBroker = 2"
+      ]
+     },
+     "targetGroupID": {
+      "enum": [
+       "UnDefined = -1",
+       "LargeGroup = 0",
+       "Individual = 1",
+       "Both = 2",
+       "SmallGroup = 3",
+       "MicroGroup = 4",
+       "Corporate = 5",
+       "LargeGroupMGN = 6",
+       "MicroGroupMGN = 7"
+      ]
+     },
+     "planYear": "integer",
+     "planVersion": "string",
+     "standardName": "string",
+     "name": "string",
+     "startDate": "string (date, yyyy-mm-dd)",
+     "endDate": "string (date, yyyy-mm-dd)",
+     "pageNo": "integer",
+     "pageSize": "integer",
+     "isAscending": "boolean",
+     "orderBy": "string",
+     "keyword": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/plan.ts"
+  },
+  {
+   "id": "plan.get_basic_info",
+   "area": "plan",
+   "name": "get basic info",
+   "verb": "GET",
+   "path": "/api/plan/get-basic-info/{planID}",
+   "risk": "read",
+   "path_params": {
+    "planID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/plan.ts"
+  },
+  {
+   "id": "plan.update_basic_info",
+   "area": "plan",
+   "name": "update basic info",
+   "verb": "POST",
+   "path": "/api/plan/update-basic-info",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "EditPlanBasicDto",
+    "fields": {
+     "planID": "integer",
+     "networkID": "integer",
+     "productID": "integer",
+     "formulaID": "integer",
+     "ageGroupMasterID": "integer",
+     "currencyID": "integer",
+     "planCategoryID": {
+      "enum": [
+       "DHA = 1",
+       "DOH = 2"
+      ]
+     },
+     "accessCategoryID": {
+      "enum": [
+       "Public = 0",
+       "Private = 1",
+       "PremiumBroker = 2"
+      ]
+     },
+     "targetGroupID": {
+      "enum": [
+       "UnDefined = -1",
+       "LargeGroup = 0",
+       "Individual = 1",
+       "Both = 2",
+       "SmallGroup = 3",
+       "MicroGroup = 4",
+       "Corporate = 5",
+       "LargeGroupMGN = 6",
+       "MicroGroupMGN = 7"
+      ]
+     },
+     "planName": "string",
+     "networkName": "string",
+     "areaOfCoverage": "string",
+     "dentalExclusions": "string",
+     "medicalUnderwritingClause": "string",
+     "notes": "string",
+     "effectiveFromDate": "string (date, yyyy-mm-dd)",
+     "effectiveToDate": "string (date, yyyy-mm-dd)",
+     "planYear": "integer",
+     "planVersion": "string",
+     "standardName": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/plan.ts"
+  },
+  {
+   "id": "plan.get_plan_prices",
+   "area": "plan",
+   "name": "get plan prices",
+   "verb": "GET",
+   "path": "/api/plan/get-plan-premium/{planID}",
+   "risk": "read",
+   "path_params": {
+    "planID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/plan.ts"
+  },
+  {
+   "id": "plan.update_plan_prices",
+   "area": "plan",
+   "name": "update plan prices",
+   "verb": "POST",
+   "path": "/api/plan/update-plan-premium/{planID}",
+   "risk": "write",
+   "path_params": {
+    "planID": "integer"
+   },
+   "query_params": {},
+   "body": {
+    "type": "list",
+    "items": {
+     "priceID": "integer",
+     "netPremium": "number",
+     "otherAmount": "number"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/plan.ts"
+  },
+  {
+   "id": "plan.get_plan_benefits2_edit",
+   "area": "plan",
+   "name": "get plan benefits2 edit",
+   "verb": "GET",
+   "path": "/api/plan/get-plan-benefits-2-edit/{planID}",
+   "risk": "read",
+   "path_params": {
+    "planID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/plan.ts"
+  },
+  {
+   "id": "plan.update_plan_benefits",
+   "area": "plan",
+   "name": "update plan benefits",
+   "verb": "POST",
+   "path": "/api/plan/update-plan-benefits/{planID}",
+   "risk": "write",
+   "path_params": {
+    "planID": "integer"
+   },
+   "query_params": {},
+   "body": {
+    "type": "list",
+    "items": {
+     "benefitID": "integer",
+     "description": "string",
+     "isCovered": "boolean"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/plan.ts"
+  },
+  {
+   "id": "plan.get_plan_variations2_edit",
+   "area": "plan",
+   "name": "get plan variations2 edit",
+   "verb": "GET",
+   "path": "/api/plan/get-plan-variations-2-edit/{planID}",
+   "risk": "read",
+   "path_params": {
+    "planID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/plan.ts"
+  },
+  {
+   "id": "plan.update_plan_variations",
+   "area": "plan",
+   "name": "update plan variations",
+   "verb": "POST",
+   "path": "/api/plan/update-plan-variations/{planID}",
+   "risk": "write",
+   "path_params": {
+    "planID": "integer"
+   },
+   "query_params": {},
+   "body": {
+    "type": "list",
+    "items": {
+     "variationID": "integer",
+     "name": "string",
+     "variationCategoryName": "string",
+     "isMandatory": "boolean",
+     "isDefault": "boolean",
+     "categoryID": "integer",
+     "premium": "number",
+     "description": "string",
+     "isCovered": "boolean",
+     "isPercentage": "boolean",
+     "isReduction": "boolean",
+     "isSelected": "boolean"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/plan.ts"
+  },
+  {
+   "id": "plan.get_plan_exclusion",
+   "area": "plan",
+   "name": "get plan exclusion",
+   "verb": "GET",
+   "path": "/api/plan/get-plan-exclusion/{planID}",
+   "risk": "read",
+   "path_params": {
+    "planID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/plan.ts"
+  },
+  {
+   "id": "plan.update_plan_exclusion",
+   "area": "plan",
+   "name": "update plan exclusion",
+   "verb": "POST",
+   "path": "/api/plan/update-plan-exclusion/{planID}",
+   "risk": "write",
+   "path_params": {
+    "planID": "integer"
+   },
+   "query_params": {},
+   "body": {
+    "type": "EditPlanExclusionDto",
+    "fields": {
+     "nonHaadExclusions": "string",
+     "termsAndConditions": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/plan.ts"
+  },
+  {
+   "id": "plan.delete",
+   "area": "plan",
+   "name": "delete",
+   "verb": "POST",
+   "path": "/api/plan/delete/{planID}",
+   "risk": "destructive",
+   "path_params": {
+    "planID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/plan.ts"
+  },
+  {
+   "id": "plan.delete_in_bulk",
+   "area": "plan",
+   "name": "delete in bulk",
+   "verb": "POST",
+   "path": "/api/plan/bulk-delete",
+   "risk": "destructive",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "VariationBulkDelete",
+    "fields": {
+     "iDs": {
+      "list_of": "integer"
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/plan.ts"
+  },
+  {
+   "id": "plan.move_to_active",
+   "area": "plan",
+   "name": "move to active",
+   "verb": "POST",
+   "path": "/api/plan/activate/{planID}",
+   "risk": "write",
+   "path_params": {
+    "planID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/plan.ts"
+  },
+  {
+   "id": "plan.move_to_active_in_bulk",
+   "area": "plan",
+   "name": "move to active in bulk",
+   "verb": "POST",
+   "path": "/api/plan/bulk-activate",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "VariationBulkDelete",
+    "fields": {
+     "iDs": {
+      "list_of": "integer"
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/plan.ts"
+  },
+  {
+   "id": "plan.download_prices",
+   "area": "plan",
+   "name": "download prices",
+   "verb": "GET",
+   "path": "/api/plan/download-prices/{planID}",
+   "risk": "read",
+   "path_params": {
+    "planID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/plan.ts"
+  },
+  {
+   "id": "plan.clone_plan",
+   "area": "plan",
+   "name": "clone plan",
+   "verb": "POST",
+   "path": "/api/plan/clone",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "ClonePlanReq",
+    "fields": {
+     "planID": "integer",
+     "percentage": "number",
+     "otherAmount": "number",
+     "isDecrease": "boolean"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/plan.ts"
+  },
+  {
+   "id": "plan.get_lookups_to_add",
+   "area": "plan",
+   "name": "get lookups to add",
+   "verb": "GET",
+   "path": "/api/plan/lookups-to-add",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/plan.ts"
+  },
+  {
+   "id": "plan.add",
+   "area": "plan",
+   "name": "add",
+   "verb": "POST",
+   "path": "/api/plan/add",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "AddPlanReq",
+    "fields": {
+     "basicInfo": {
+      "object": "AddPlanDto",
+      "fields": {
+       "networkID": "integer",
+       "productID": "integer",
+       "formulaID": "integer",
+       "ageGroupMasterID": "integer",
+       "currencyID": "integer",
+       "planCategoryID": {
+        "enum": [
+         "DHA = 1",
+         "DOH = 2"
+        ]
+       },
+       "accessCategoryID": {
+        "enum": [
+         "Public = 0",
+         "Private = 1",
+         "PremiumBroker = 2"
+        ]
+       },
+       "targetGroupID": {
+        "enum": [
+         "UnDefined = -1",
+         "LargeGroup = 0",
+         "Individual = 1",
+         "Both = 2",
+         "SmallGroup = 3",
+         "MicroGroup = 4",
+         "Corporate = 5",
+         "LargeGroupMGN = 6",
+         "MicroGroupMGN = 7"
+        ]
+       },
+       "planName": "string",
+       "networkName": "string",
+       "areaOfCoverage": "string",
+       "description": "string",
+       "networkDescription": "string",
+       "tobLink": "string",
+       "networkListLink": "string",
+       "notes": "string",
+       "dentalExclusions": "string",
+       "medicalUnderwritingClause": "string",
+       "effectiveFromDate": "string",
+       "effectiveToDate": "string",
+       "planYear": "integer",
+       "planVersion": "string",
+       "standardName": "string"
+      }
+     },
+     "prices": {
+      "list_of": {
+       "object": "AddPlanPriceReq",
+       "fields": {
+        "ageGroupID": "integer",
+        "netPremium": "number",
+        "otherAmount": "number"
+       }
+      }
+     },
+     "benefits": {
+      "list_of": {
+       "object": "AddPlanCoverageReq",
+       "fields": {
+        "benefitID": "integer",
+        "description": "string",
+        "isCovered": "boolean"
+       }
+      }
+     },
+     "variations": {
+      "list_of": {
+       "object": "AddPlanVariationReq",
+       "fields": {
+        "variationID": "integer",
+        "name": "string",
+        "variationCategoryName": "string",
+        "isMandatory": "boolean",
+        "isDefault": "boolean",
+        "categoryID": "integer",
+        "premium": "number",
+        "description": "string",
+        "isCovered": "boolean",
+        "isPercentage": "boolean",
+        "isReduction": "boolean",
+        "isSelected": "boolean"
+       }
+      }
+     },
+     "nonHaadExclusions": "string",
+     "termsAndConditions": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/plan.ts"
+  },
+  {
+   "id": "plan.assign_plan2_members",
+   "area": "plan",
+   "name": "assign plan2 members",
+   "verb": "POST",
+   "path": "/api/plan/assign-2-members",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "AssignPlanReq",
+    "fields": {
+     "caseID": "integer",
+     "planID": "integer",
+     "categoryID": {
+      "enum": [
+       "UnDefined = 0",
+       "A = 1",
+       "B = 2",
+       "C = 3",
+       "D = 4",
+       "E = 5",
+       "F = 6",
+       "G = 7",
+       "H = 8",
+       "I = 9",
+       "J = 10",
+       "K = 11",
+       "L = 12"
+      ]
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "plan.update_tob_content",
+   "area": "plan",
+   "name": "update tob content",
+   "verb": "POST",
+   "path": "/api/plan/update-tob-content",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "UpdateTobContentReq",
+    "fields": {
+     "planID": "integer",
+     "tobContentHtml": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/plan.ts"
+  },
+  {
+   "id": "plan.get_tob_content",
+   "area": "plan",
+   "name": "get tob content",
+   "verb": "GET",
+   "path": "/api/plan/get-tob-content/{planID}",
+   "risk": "read",
+   "path_params": {
+    "planID": "integer"
+   },
+   "query_params": {
+    "refresh": {
+     "type": "boolean",
+     "optional": true
+    }
+   },
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/plan.ts"
+  },
+  {
+   "id": "plan.update_toblayouts",
+   "area": "plan",
+   "name": "update toblayouts",
+   "verb": "POST",
+   "path": "/api/plan/update-tob-layouts",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/plan.ts"
+  },
+  {
+   "id": "report.download_cases",
+   "area": "report",
+   "name": "download cases",
+   "verb": "POST",
+   "path": "/api/report/get-case-report",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "CaseSearchParam",
+    "fields": {
+     "caseNumber": "string",
+     "brokerCompanyName": "string",
+     "brokerName": "string",
+     "clientName": "string",
+     "clientStateName": "string",
+     "status": {
+      "enum": [
+       "UnDefined = 0",
+       "Draft = 1",
+       "Offered = 2",
+       "Confirmed = 3",
+       "Lost = 4",
+       "Emailed = 5"
+      ]
+     },
+     "clientStatus": {
+      "enum": [
+       "UnDefined = 0",
+       "Individual = 5",
+       "NewClient = 10",
+       "NewClientVirginGroup = 15",
+       "ExistingClient = 20",
+       "Renewal = 30"
+      ]
+     },
+     "policyHolderType": {
+      "enum": [
+       "UnDefined = -1",
+       "LargeGroup = 0",
+       "Individual = 1",
+       "Both = 2",
+       "SmallGroup = 3",
+       "MicroGroup = 4",
+       "Corporate = 5",
+       "LargeGroupMGN = 6",
+       "MicroGroupMGN = 7"
+      ]
+     },
+     "censusVolume": "integer",
+     "networkName": "string",
+     "dateType": "integer",
+     "censusVolumeStart": "integer",
+     "censusVolumeEnd": "integer",
+     "premiumStart": "number",
+     "premiumEnd": "number",
+     "sortBy": "string",
+     "sortOrder": "string",
+     "searchForArchived": "boolean",
+     "productID": "integer",
+     "issuanceStartDate": "string (date, yyyy-mm-dd)",
+     "issuanceEndDate": "string (date, yyyy-mm-dd)",
+     "policyStartDate": "string (date, yyyy-mm-dd)",
+     "policyEndDate": "string (date, yyyy-mm-dd)",
+     "policyExpiryStartDate": "string (date, yyyy-mm-dd)",
+     "policyExpiryEndDate": "string (date, yyyy-mm-dd)",
+     "enabledBOR": "boolean",
+     "isExpired": "boolean",
+     "includeAllVersions": "boolean",
+     "name": "string",
+     "startDate": "string (date, yyyy-mm-dd)",
+     "endDate": "string (date, yyyy-mm-dd)",
+     "pageNo": "integer",
+     "pageSize": "integer",
+     "isAscending": "boolean",
+     "orderBy": "string",
+     "keyword": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "report.case_by_broker_report",
+   "area": "report",
+   "name": "case by broker report",
+   "verb": "POST",
+   "path": "/api/report/get-case-by-broker-report",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/broker.ts"
+  },
+  {
+   "id": "sales.get_order_amount",
+   "area": "sales",
+   "name": "get order amount",
+   "verb": "GET",
+   "path": "/api/sales/orderamount/{caseId}",
+   "risk": "read",
+   "path_params": {
+    "caseId": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/sales.ts"
+  },
+  {
+   "id": "sales.create_order",
+   "area": "sales",
+   "name": "create order",
+   "verb": "POST",
+   "path": "/api/sales/order",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "CreateOrderInfoForNIP",
+    "fields": {
+     "caseID": "integer",
+     "policyNumber": "string",
+     "buyerMobile": "string",
+     "buyerName": "string",
+     "buyerEmail": "string",
+     "buyerCountryISO3Code": "string",
+     "buyerCityName": "string",
+     "buyerAddress": "string",
+     "paymentGatewayOrderID": "string",
+     "totalAmount": "string",
+     "payableAmount": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/sales.ts"
+  },
+  {
+   "id": "sales.get_orders",
+   "area": "sales",
+   "name": "get orders",
+   "verb": "POST",
+   "path": "/api/sales/order-list",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "OrderSearchParamDto",
+    "fields": {
+     "isInstallmentOrder": "boolean",
+     "isPaidOrder": "boolean",
+     "name": "string",
+     "startDate": "string (date, yyyy-mm-dd)",
+     "endDate": "string (date, yyyy-mm-dd)",
+     "pageNo": "integer",
+     "pageSize": "integer",
+     "isAscending": "boolean",
+     "orderBy": "string",
+     "keyword": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/sales.ts"
+  },
+  {
+   "id": "tableofbenefit.get_case_tobs",
+   "area": "table of benefit",
+   "name": "get case tobs",
+   "verb": "GET",
+   "path": "/api/tob/get-tob-case/{caseID}/{isRenewal}",
+   "risk": "read",
+   "path_params": {
+    "caseID": "integer",
+    "isRenewal": "boolean"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "tableofbenefit.edit_case_tob",
+   "area": "table of benefit",
+   "name": "edit case tob",
+   "verb": "GET",
+   "path": "/api/tob/edit-tob-case/{caseID}/{categoryID}",
+   "risk": "read",
+   "path_params": {
+    "caseID": "integer",
+    "categoryID": {
+     "enum": [
+      "UnDefined = 0",
+      "A = 1",
+      "B = 2",
+      "C = 3",
+      "D = 4",
+      "E = 5",
+      "F = 6",
+      "G = 7",
+      "H = 8",
+      "I = 9",
+      "J = 10",
+      "K = 11",
+      "L = 12"
+     ]
+    }
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/offerLetter.ts"
+  },
+  {
+   "id": "tableofbenefit.save_case_tob",
+   "area": "table of benefit",
+   "name": "save case tob",
+   "verb": "POST",
+   "path": "/api/tob/save-tob-case",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "CaseEditableTableOfBenefitDto",
+    "fields": {
+     "caseID": "integer",
+     "planID": "integer",
+     "category": {
+      "enum": [
+       "UnDefined = 0",
+       "A = 1",
+       "B = 2",
+       "C = 3",
+       "D = 4",
+       "E = 5",
+       "F = 6",
+       "G = 7",
+       "H = 8",
+       "I = 9",
+       "J = 10",
+       "K = 11",
+       "L = 12"
+      ]
+     },
+     "name": "string",
+     "filePath": "string",
+     "content": "string",
+     "networkListUrl": "string",
+     "fileUrl": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/offerLetter.ts"
+  },
+  {
+   "id": "tableofbenefit.download_case_tobs",
+   "area": "table of benefit",
+   "name": "download case tobs",
+   "verb": "GET",
+   "path": "/api/tob/download-tob-case/{caseID}",
+   "risk": "read",
+   "path_params": {
+    "caseID": "integer"
+   },
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "upload.get_upload_url",
+   "area": "upload",
+   "name": "get upload url",
+   "verb": "POST",
+   "path": "/api/upload/get-upload-url",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "UploadUrlReq",
+    "fields": {
+     "fileExtension": "string",
+     "fileFor": {
+      "enum": [
+       "UploadedCensusList = 100",
+       "UsedTOB = 101",
+       "ClaimReport = 102",
+       "ClaimRunOff = 103",
+       "Note = 104",
+       "CaseCategoryExtension = 105",
+       "ApprovedCensusList = 110",
+       "OfferLetter = 111",
+       "TOB = 112",
+       "RenewalOfferLetter = 113",
+       "DetailRateSheet = 114",
+       "RateSheet = 115",
+       "MedicalApplicationForm = 120",
+       "GroupStandardQuestionnaire = 121",
+       "GroupEnrollmentForm = 122",
+       "DocumentChecklistForIndividual = 123",
+       "DocumentChecklistForGroup = 124",
+       "KYCForIndividual = 125",
+       "KYCForGroup = 126",
+       "NetworkList = 127",
+       "RiskAssessmentOnboardingRequirementsForIndividual = 128",
+       "RiskAssessmentOnboardingRequirementsForGroup = 129",
+       "SignedGroupQuestion = 204",
+       "MedicalReports = 210",
+       "ProfileImage = 300",
+       "CompanyLogo = 301",
+       "News = 400",
+       "Tutorial = 401",
+       "Other = 1000",
+       "EmailAttachment = 1100",
+       "MedicalApplicationFormGroup = 1102",
+       "MedicalApplicationFormIndividual = 1104"
+      ]
+     },
+     "fileSizeInByte": "number",
+     "caseID": "integer"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/upload.ts"
+  },
+  {
+   "id": "useractivity.gets",
+   "area": "user activity",
+   "name": "gets",
+   "verb": "POST",
+   "path": "/api/activity/gets",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "ActivitySearchDto",
+    "fields": {
+     "caseID": "integer",
+     "caseIDs": {
+      "list_of": "integer"
+     },
+     "timezoneOffset": "integer",
+     "name": "string",
+     "startDate": "string (date, yyyy-mm-dd)",
+     "endDate": "string (date, yyyy-mm-dd)",
+     "pageNo": "integer",
+     "pageSize": "integer",
+     "isAscending": "boolean",
+     "orderBy": "string",
+     "keyword": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/case.ts"
+  },
+  {
+   "id": "user.gets",
+   "area": "user",
+   "name": "gets",
+   "verb": "POST",
+   "path": "/api/user/gets",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "UserSearchParam",
+    "fields": {
+     "statusID": {
+      "enum": [
+       "Pending = 1",
+       "Approved = 2",
+       "Suspended = 3",
+       "Archived = 4"
+      ]
+     },
+     "email": "string",
+     "companyName": "string",
+     "value": "integer",
+     "isAdminList": "boolean",
+     "name": "string",
+     "startDate": "string (date, yyyy-mm-dd)",
+     "endDate": "string (date, yyyy-mm-dd)",
+     "pageNo": "integer",
+     "pageSize": "integer",
+     "isAscending": "boolean",
+     "orderBy": "string",
+     "keyword": "string"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/user.ts"
+  },
+  {
+   "id": "user.change_users_status",
+   "area": "user",
+   "name": "change users status",
+   "verb": "POST",
+   "path": "/api/user/change-users-status",
+   "risk": "destructive",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "ChangeUsersStatusReq",
+    "fields": {
+     "statusID": {
+      "enum": [
+       "Pending = 1",
+       "Approved = 2",
+       "Suspended = 3",
+       "Archived = 4"
+      ]
+     },
+     "userIDs": {
+      "list_of": "integer"
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/broker.ts"
+  },
+  {
+   "id": "user.send_activation_emails",
+   "area": "user",
+   "name": "send activation emails",
+   "verb": "POST",
+   "path": "/api/user/send-activation-emails",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "SendActivationEmailsReq",
+    "fields": {
+     "userIDs": {
+      "list_of": "integer"
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/user.ts"
+  },
+  {
+   "id": "user.send_password_reset_emails",
+   "area": "user",
+   "name": "send password reset emails",
+   "verb": "POST",
+   "path": "/api/user/send-password-reset-emails",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "SendPasswordResetEmailsReq",
+    "fields": {
+     "userIDs": {
+      "list_of": "integer"
+     }
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/user.ts"
+  },
+  {
+   "id": "user.add_admin",
+   "area": "user",
+   "name": "add admin",
+   "verb": "POST",
+   "path": "/api/user/add-admin",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "AdminUserDto",
+    "fields": {
+     "firstName": "string",
+     "lastName": "string",
+     "email": "string",
+     "phoneNumber": "string",
+     "positionID": "integer",
+     "departmentID": "integer",
+     "userPhotoPath": "string",
+     "isVerified": "boolean"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/user.ts"
+  },
+  {
+   "id": "user.update_admin",
+   "area": "user",
+   "name": "update admin",
+   "verb": "POST",
+   "path": "/api/user/update-admin",
+   "risk": "write",
+   "path_params": {},
+   "query_params": {},
+   "body": {
+    "type": "EditAdminUserDto",
+    "fields": {
+     "adminUserID": "integer",
+     "name": "string",
+     "email": "string",
+     "phoneNumber": "string",
+     "positionID": "integer",
+     "departmentID": "integer",
+     "userPhotoPath": "string",
+     "isVerified": "boolean"
+    }
+   },
+   "uploads_files": false,
+   "screen": "redux/slices/user.ts"
+  },
+  {
+   "id": "user.get_lookup",
+   "area": "user",
+   "name": "get lookup",
+   "verb": "GET",
+   "path": "/api/user/lookup",
+   "risk": "read",
+   "path_params": {},
+   "query_params": {},
+   "body": null,
+   "uploads_files": false,
+   "screen": "redux/slices/user.ts"
+  }
+ ]
+}

@@ -1,0 +1,411 @@
+{
+  "scenario": "09_offer_letter",
+  "goal": "Generate the offer letter for the case; the policy start date must be changed to 01 April 2027 first because it is needed for the offer. Then download the detailed rate sheet.",
+  "facts": "Policy start date: 01 April 2027. Offer options: show variations yes, premium breakdown yes, do not email broker yes, rate sheet view no. After the offer, ask for the detailed rate sheet download.",
+  "user": "maxai@maxhealth.ae",
+  "case_ref": "CS-161226-B111486-V1",
+  "started": "2026-12-21T11:56:57.836179+00:00",
+  "turns": [
+    {
+      "n": 1,
+      "broker": "Generate the offer letter for CS-161226-B111486-V1, but first change the policy start date to 01 April 2027",
+      "attached": [],
+      "max": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again.\n\nI could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again.",
+      "outcome": "failed",
+      "action_id": "get_offer_readiness",
+      "seconds": 7.6,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Update case fields\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_tWKdprfVEHDWjOzqun0bR8kN",
+          "label": "Update case fields",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_tWKdprfVEHDWjOzqun0bR8kN",
+          "label": "Update case fields",
+          "status": "failed",
+          "kind": "write",
+          "detail": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again."
+        },
+        {
+          "type": "status",
+          "text": "Working: Offer letter readiness\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_i1emkNvLlSw4tsApNEex14CY",
+          "label": "Offer letter readiness",
+          "status": "running",
+          "kind": "read"
+        },
+        {
+          "type": "step",
+          "id": "call_i1emkNvLlSw4tsApNEex14CY",
+          "label": "Offer letter readiness",
+          "status": "failed",
+          "kind": "read",
+          "detail": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again."
+        }
+      ],
+      "portal_http": [],
+      "case_ref": null,
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "The session expired, so the broker needs to log in again to proceed."
+    },
+    {
+      "n": 2,
+      "broker": "I'll sign in again and retry.",
+      "attached": [],
+      "max": "Let me know once you're signed in, and we can proceed with the changes for CS-161226-B111486-V1.",
+      "outcome": "answered",
+      "action_id": "chat",
+      "seconds": 6.4,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        }
+      ],
+      "portal_http": [],
+      "case_ref": "CS-161226-B111486-V1",
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": ""
+    },
+    {
+      "n": 3,
+      "broker": "I'm signed in now. Please proceed with the changes for CS-161226-B111486-V1.",
+      "attached": [],
+      "max": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again.",
+      "outcome": "failed",
+      "action_id": "update_case",
+      "seconds": 6.6,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Update case fields\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_8Kyg4NkgvnsMBGKmUBlOObIn",
+          "label": "Update case fields",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_8Kyg4NkgvnsMBGKmUBlOObIn",
+          "label": "Update case fields",
+          "status": "failed",
+          "kind": "write",
+          "detail": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again."
+        }
+      ],
+      "portal_http": [],
+      "case_ref": null,
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "The session keeps expiring, so the broker needs to sign in again."
+    },
+    {
+      "n": 4,
+      "broker": "I'll sign in again and retry.",
+      "attached": [],
+      "max": "Let me know once you're signed in, and we can proceed with the changes for CS-161226-B111486-V1.",
+      "outcome": "answered",
+      "action_id": "chat",
+      "seconds": 4.8,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        }
+      ],
+      "portal_http": [],
+      "case_ref": "CS-161226-B111486-V1",
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "The broker needs to inform Max that they are signed in again to proceed with the changes."
+    },
+    {
+      "n": 5,
+      "broker": "I'm signed in now. Please proceed with the changes for CS-161226-B111486-V1.",
+      "attached": [],
+      "max": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again.",
+      "outcome": "failed",
+      "action_id": "update_case",
+      "seconds": 7.6,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Update case fields\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_G76bZh8h59iumRT5PMoafSlm",
+          "label": "Update case fields",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_G76bZh8h59iumRT5PMoafSlm",
+          "label": "Update case fields",
+          "status": "failed",
+          "kind": "write",
+          "detail": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again."
+        }
+      ],
+      "portal_http": [],
+      "case_ref": null,
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "The broker needs to sign in again to proceed with the changes."
+    },
+    {
+      "n": 6,
+      "broker": "I'll sign in again and retry.",
+      "attached": [],
+      "max": "Let me know once you're signed in, and we can proceed with the changes for CS-161226-B111486-V1.",
+      "outcome": "answered",
+      "action_id": "chat",
+      "seconds": 5.6,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        }
+      ],
+      "portal_http": [],
+      "case_ref": "CS-161226-B111486-V1",
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "The broker is experiencing repeated session expiration issues, but they are attempting to proceed by signing in again."
+    },
+    {
+      "n": 7,
+      "broker": "I'm signed in now. Please proceed with the changes for CS-161226-B111486-V1.",
+      "attached": [],
+      "max": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again.",
+      "outcome": "failed",
+      "action_id": "update_case",
+      "seconds": 7.6,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Update case fields\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_nQDiv9JvKAPU13IJDx4XeJsB",
+          "label": "Update case fields",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_nQDiv9JvKAPU13IJDx4XeJsB",
+          "label": "Update case fields",
+          "status": "failed",
+          "kind": "write",
+          "detail": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again."
+        }
+      ],
+      "portal_http": [],
+      "case_ref": null,
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "The broker needs to sign in again to proceed with the changes."
+    },
+    {
+      "n": 8,
+      "broker": "I'll sign in again and retry.",
+      "attached": [],
+      "max": "Let me know once you're signed in, and we can proceed with the changes for CS-161226-B111486-V1.",
+      "outcome": "answered",
+      "action_id": "chat",
+      "seconds": 7.1,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        }
+      ],
+      "portal_http": [],
+      "case_ref": "CS-161226-B111486-V1",
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "The broker needs to sign in again to proceed with the changes."
+    },
+    {
+      "n": 9,
+      "broker": "I'm signed in now. Please proceed with the changes for CS-161226-B111486-V1.",
+      "attached": [],
+      "max": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again.",
+      "outcome": "failed",
+      "action_id": "update_case",
+      "seconds": 6.5,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Update case fields\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_6x444i5iqe5ONogTNyrUfEh5",
+          "label": "Update case fields",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_6x444i5iqe5ONogTNyrUfEh5",
+          "label": "Update case fields",
+          "status": "failed",
+          "kind": "write",
+          "detail": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again."
+        }
+      ],
+      "portal_http": [],
+      "case_ref": null,
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "The broker needs to sign in again to proceed with the changes."
+    },
+    {
+      "n": 10,
+      "broker": "I'll sign in again and retry.",
+      "attached": [],
+      "max": "Let me know once you're signed in, and we can proceed with the changes for CS-161226-B111486-V1.",
+      "outcome": "answered",
+      "action_id": "chat",
+      "seconds": 5.2,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        }
+      ],
+      "portal_http": [],
+      "case_ref": "CS-161226-B111486-V1",
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "The broker needs to inform Max that they are signed in to proceed with the changes."
+    },
+    {
+      "n": 11,
+      "broker": "I'm signed in now. Please proceed with the changes for CS-161226-B111486-V1.",
+      "attached": [],
+      "max": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again.",
+      "outcome": "failed",
+      "action_id": "update_case",
+      "seconds": 6.3,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Update case fields\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_nfw3EvP47Pw78LtU2Kc27Lf2",
+          "label": "Update case fields",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_nfw3EvP47Pw78LtU2Kc27Lf2",
+          "label": "Update case fields",
+          "status": "failed",
+          "kind": "write",
+          "detail": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again."
+        }
+      ],
+      "portal_http": [],
+      "case_ref": null,
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "The broker needs to sign in again to proceed with the changes."
+    },
+    {
+      "n": 12,
+      "broker": "I'll sign in again and retry.",
+      "attached": [],
+      "max": "Let me know once you're signed in, and we can proceed with the changes for CS-161226-B111486-V1.",
+      "outcome": "answered",
+      "action_id": "chat",
+      "seconds": 5.4,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        }
+      ],
+      "portal_http": [],
+      "case_ref": "CS-161226-B111486-V1",
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "The broker needs to inform Max that they are signed in to proceed with the changes."
+    }
+  ],
+  "end_reason": "hit 12 turns",
+  "case_ref_final": "CS-161226-B111486-V1",
+  "ledger": [],
+  "finished": "2026-12-21T11:58:30.856381+00:00"
+}

@@ -1,0 +1,140 @@
+{
+  "scenario": "11b_documents",
+  "goal": "Get all documents of the case.",
+  "facts": "All documents (census, TOBs, offer letter, etc).",
+  "user": "maxai@maxhealth.ae",
+  "case_ref": "CS-161226-B111486-V1",
+  "started": "2026-12-21T12:01:31.032350+00:00",
+  "turns": [
+    {
+      "n": 1,
+      "broker": "Fetch all documents of CS-161226-B111486-V1",
+      "attached": [],
+      "max": "It seems the session has expired again. Please sign in to Max once more, and then I can retrieve the documents for you.",
+      "outcome": "failed",
+      "action_id": "list_case_documents",
+      "seconds": 7.9,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: List portal documents\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_rDBYZAz28EQwhKSZprz0a6vj",
+          "label": "List portal documents",
+          "status": "running",
+          "kind": "read"
+        },
+        {
+          "type": "step",
+          "id": "call_rDBYZAz28EQwhKSZprz0a6vj",
+          "label": "List portal documents",
+          "status": "failed",
+          "kind": "read",
+          "detail": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again."
+        }
+      ],
+      "portal_http": [],
+      "case_ref": null,
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "The session expired, so the broker needs to sign in again to proceed."
+    },
+    {
+      "n": 2,
+      "broker": "I'll sign in again and try to fetch the documents.",
+      "attached": [],
+      "max": "Great! Once you're signed in, let me know, and I'll fetch the documents for you.",
+      "outcome": "answered",
+      "action_id": "chat",
+      "seconds": 5.6,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        }
+      ],
+      "portal_http": [],
+      "case_ref": "CS-161226-B111486-V1",
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": ""
+    },
+    {
+      "n": 3,
+      "broker": "I'm signed in now. Please fetch the documents for CS-161226-B111486-V1.",
+      "attached": [],
+      "max": "It seems the session has expired again. Please try signing in to Max once more, and then I'll attempt to fetch the documents for you.",
+      "outcome": "failed",
+      "action_id": "list_case_documents",
+      "seconds": 6.9,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: List portal documents\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_gVz2h68plSbjUhmoMHyzji1i",
+          "label": "List portal documents",
+          "status": "running",
+          "kind": "read"
+        },
+        {
+          "type": "step",
+          "id": "call_gVz2h68plSbjUhmoMHyzji1i",
+          "label": "List portal documents",
+          "status": "failed",
+          "kind": "read",
+          "detail": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again."
+        }
+      ],
+      "portal_http": [],
+      "case_ref": null,
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "The session keeps expiring, preventing document retrieval."
+    },
+    {
+      "n": 4,
+      "broker": "I'll sign in again and try to fetch the documents.",
+      "attached": [],
+      "max": "Great! Once you're signed in, let me know, and I'll fetch the documents for you.",
+      "outcome": "answered",
+      "action_id": "chat",
+      "seconds": 5.3,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        }
+      ],
+      "portal_http": [],
+      "case_ref": "CS-161226-B111486-V1",
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": ""
+    }
+  ],
+  "end_reason": "hit 4 turns",
+  "case_ref_final": "CS-161226-B111486-V1",
+  "ledger": [],
+  "finished": "2026-12-21T12:02:02.701460+00:00"
+}

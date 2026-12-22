@@ -1,0 +1,779 @@
+{
+  "scenario": "02_custom_variation",
+  "goal": "Add a custom variation to the case.",
+  "facts": "Name: Annual Limit Custom E2E. Variation category: Annual Limit. Coverage: AED 2,000,000. Additional premium: 250 AED, a fixed amount, added to the premium (not a reduction). Plan category: Category A (or the only one).",
+  "user": "admin@maxhealth.ae",
+  "case_ref": "CS-161226-B111486-V2",
+  "started": "2026-12-21T12:54:21.311618+00:00",
+  "turns": [
+    {
+      "n": 1,
+      "broker": "I want to add a custom variation on CS-161226-B111486-V2",
+      "attached": [],
+      "max": "What would you like to name the custom variation?",
+      "outcome": "answered",
+      "action_id": "chat",
+      "seconds": 12.7,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        }
+      ],
+      "portal_http": [
+        {
+          "method": "POST",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/gets",
+          "as": "admin@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 374,
+          "request": "{\"isAscending\": true, \"orderBy\": \"\", \"keyword\": \"CS-161226-B111486-V2\", \"caseNumber\": \"CS-161226-B111486-V2\", \"brokerCompanyName\": \"\", \"brokerName\": \"\", \"clientName\": \"\", \"clientStateName\": \"\", \"status\": 0, \"clientStatus\": 0, \"censusVolume\": 0, \"networkName\": \"\", \"censusVolumeStart\": 0, \"censusVolumeEnd\": 0, \"premiumStart\": 0, \"premiumEnd\": 0, \"pageSize\": 20, \"pageNo\": 1, \"searchForArchived\": false, \"policyHolderType\": -1, \"productID\": 0, \"isExpired\": false, \"assignedBrokerID\": 0, \"includeAllVersions\": false}",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"items\":[],\"totalRecordCount\":0}}"
+        }
+      ],
+      "case_ref": "CS-161226-B111486-V2",
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": ""
+    },
+    {
+      "n": 2,
+      "broker": "Annual Limit Custom E2E",
+      "attached": [],
+      "max": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to? Start typing to see matching categories.",
+      "outcome": "clarify",
+      "action_id": "add_custom_variation",
+      "seconds": 10.1,
+      "cards": [
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Annual Limit",
+          "subtitle": "",
+          "reply": "Category: Annual Limit"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Pre-existing and Chronic Conditions",
+          "subtitle": "",
+          "reply": "Category: Pre-existing and Chronic Conditions"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Network",
+          "subtitle": "",
+          "reply": "Category: Network"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Area of Coverage",
+          "subtitle": "",
+          "reply": "Category: Area of Coverage"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Deductible / Excess on Consultation",
+          "subtitle": "",
+          "reply": "Category: Deductible / Excess on Consultation"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Co-Payment on Out Patient",
+          "subtitle": "",
+          "reply": "Category: Co-Payment on Out Patient"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Co-Payment on In-Patient",
+          "subtitle": "",
+          "reply": "Category: Co-Payment on In-Patient"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Co-Payment on Pharmacy",
+          "subtitle": "",
+          "reply": "Category: Co-Payment on Pharmacy"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Pharmaceuticals/Drugs Sublimit",
+          "subtitle": "",
+          "reply": "Category: Pharmaceuticals/Drugs Sublimit"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Health Check",
+          "subtitle": "",
+          "reply": "Category: Health Check"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Health Check - Co-Payment",
+          "subtitle": "",
+          "reply": "Category: Health Check - Co-Payment"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Dental",
+          "subtitle": "",
+          "reply": "Category: Dental"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Dental - Co-Payment",
+          "subtitle": "",
+          "reply": "Category: Dental - Co-Payment"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Dental - Major",
+          "subtitle": "",
+          "reply": "Category: Dental - Major"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Alternative Medicine",
+          "subtitle": "",
+          "reply": "Category: Alternative Medicine"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Alternative Medicine - Co-Payment",
+          "subtitle": "",
+          "reply": "Category: Alternative Medicine - Co-Payment"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Maternity Limit",
+          "subtitle": "",
+          "reply": "Category: Maternity Limit"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Maternity Co-Pay OP",
+          "subtitle": "",
+          "reply": "Category: Maternity Co-Pay OP"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Maternity Co-Pay IP",
+          "subtitle": "",
+          "reply": "Category: Maternity Co-Pay IP"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Psychiatry",
+          "subtitle": "",
+          "reply": "Category: Psychiatry"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Psychiatry - Co-Payment",
+          "subtitle": "",
+          "reply": "Category: Psychiatry - Co-Payment"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Out-Patient Psychiatry",
+          "subtitle": "",
+          "reply": "Category: Out-Patient Psychiatry"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Optical",
+          "subtitle": "",
+          "reply": "Category: Optical"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Optical - Lenses",
+          "subtitle": "",
+          "reply": "Category: Optical - Lenses"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Optical - Frames & Contact Lenses",
+          "subtitle": "",
+          "reply": "Category: Optical - Frames & Contact Lenses"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Optical - Co-Payment",
+          "subtitle": "",
+          "reply": "Category: Optical - Co-Payment"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Outpatient Physiotherapy",
+          "subtitle": "",
+          "reply": "Category: Outpatient Physiotherapy"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Other",
+          "subtitle": "",
+          "reply": "Category: Other"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Special",
+          "subtitle": "",
+          "reply": "Category: Special"
+        }
+      ],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Add custom variation\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_jWhFj481HYaWOVza9qcfCfo2",
+          "label": "Add custom variation",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_jWhFj481HYaWOVza9qcfCfo2",
+          "label": "Add custom variation",
+          "status": "waiting",
+          "kind": "write",
+          "detail": "Waiting for you to pick"
+        }
+      ],
+      "portal_http": [
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/variation/get-variation-categories",
+          "as": "admin@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 240,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":[{\"sequence\":0,\"value\":\"1\",\"title\":\"Annual Limit\",\"other\":\"1\",\"optional\":null,\"selected\":false,\"variationCategory\":0},{\"sequence\":0,\"value\":\"26\",\"title\":\"Pre-existing and Chronic Conditions\",\"other\":\"26\",\"optional\":null,\"selected\":false,\"variationCategory\":0},{\"sequence\":0,\"value\":\"39\",\"title\":\"Network\",\"other\":\"39\",\"optional\":null,\"selected\":false,\"variationCategory\":0},{\"sequence\":0,\"value\":\"38\",\"title\":\"Area of Coverage\",\"other\":\"38\u2026 (+3379 chars)"
+        },
+        {
+          "method": "POST",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/gets",
+          "as": "admin@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 119,
+          "request": "{\"isAscending\": true, \"orderBy\": \"\", \"keyword\": \"CS-161226-B111486-V2\", \"caseNumber\": \"CS-161226-B111486-V2\", \"brokerCompanyName\": \"\", \"brokerName\": \"\", \"clientName\": \"\", \"clientStateName\": \"\", \"status\": 0, \"clientStatus\": 0, \"censusVolume\": 0, \"networkName\": \"\", \"censusVolumeStart\": 0, \"censusVolumeEnd\": 0, \"premiumStart\": 0, \"premiumEnd\": 0, \"pageSize\": 20, \"pageNo\": 1, \"searchForArchived\": false, \"policyHolderType\": -1, \"productID\": 0, \"isExpired\": false, \"assignedBrokerID\": 0, \"includeAllVersions\": false}",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"items\":[],\"totalRecordCount\":0}}"
+        },
+        {
+          "method": "POST",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/gets",
+          "as": "admin@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 126,
+          "request": "{\"isAscending\": true, \"orderBy\": \"\", \"keyword\": \"CS-161226-B111486-V2\", \"caseNumber\": \"CS-161226-B111486-V2\", \"brokerCompanyName\": \"\", \"brokerName\": \"\", \"clientName\": \"\", \"clientStateName\": \"\", \"status\": 0, \"clientStatus\": 0, \"censusVolume\": 0, \"networkName\": \"\", \"censusVolumeStart\": 0, \"censusVolumeEnd\": 0, \"premiumStart\": 0, \"premiumEnd\": 0, \"pageSize\": 20, \"pageNo\": 1, \"searchForArchived\": false, \"policyHolderType\": -1, \"productID\": 0, \"isExpired\": false, \"assignedBrokerID\": 0, \"includeAllVersions\": false}",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"items\":[],\"totalRecordCount\":0}}"
+        }
+      ],
+      "case_ref": null,
+      "actions": [
+        {
+          "label": "Browse cases",
+          "to": "/intake/cases"
+        }
+      ],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": ""
+    },
+    {
+      "n": 3,
+      "broker": "Category: Annual Limit",
+      "attached": [],
+      "max": "What is the coverage amount for the \"Annual Limit Custom E2E\" variation?",
+      "outcome": "answered",
+      "action_id": "chat",
+      "seconds": 6.1,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        }
+      ],
+      "portal_http": [
+        {
+          "method": "POST",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/gets",
+          "as": "admin@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 780,
+          "request": "{\"isAscending\": true, \"orderBy\": \"\", \"keyword\": \"CS-161226-B111486-V2\", \"caseNumber\": \"CS-161226-B111486-V2\", \"brokerCompanyName\": \"\", \"brokerName\": \"\", \"clientName\": \"\", \"clientStateName\": \"\", \"status\": 0, \"clientStatus\": 0, \"censusVolume\": 0, \"networkName\": \"\", \"censusVolumeStart\": 0, \"censusVolumeEnd\": 0, \"premiumStart\": 0, \"premiumEnd\": 0, \"pageSize\": 20, \"pageNo\": 1, \"searchForArchived\": false, \"policyHolderType\": -1, \"productID\": 0, \"isExpired\": false, \"assignedBrokerID\": 0, \"includeAllVersions\": false}",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"items\":[],\"totalRecordCount\":0}}"
+        }
+      ],
+      "case_ref": "CS-161226-B111486-V2",
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": ""
+    },
+    {
+      "n": 4,
+      "broker": "AED 2,000,000",
+      "attached": [],
+      "max": "I'll proceed to add the custom variation \"Annual Limit Custom E2E\" with a coverage of AED 2,000,000. Let's start with the additional premium. What additional premium should be applied for this custom variation?",
+      "outcome": "answered",
+      "action_id": "chat",
+      "seconds": 8.3,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        }
+      ],
+      "portal_http": [
+        {
+          "method": "POST",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/gets",
+          "as": "admin@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 348,
+          "request": "{\"isAscending\": true, \"orderBy\": \"\", \"keyword\": \"CS-161226-B111486-V2\", \"caseNumber\": \"CS-161226-B111486-V2\", \"brokerCompanyName\": \"\", \"brokerName\": \"\", \"clientName\": \"\", \"clientStateName\": \"\", \"status\": 0, \"clientStatus\": 0, \"censusVolume\": 0, \"networkName\": \"\", \"censusVolumeStart\": 0, \"censusVolumeEnd\": 0, \"premiumStart\": 0, \"premiumEnd\": 0, \"pageSize\": 20, \"pageNo\": 1, \"searchForArchived\": false, \"policyHolderType\": -1, \"productID\": 0, \"isExpired\": false, \"assignedBrokerID\": 0, \"includeAllVersions\": false}",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"items\":[],\"totalRecordCount\":0}}"
+        }
+      ],
+      "case_ref": "CS-161226-B111486-V2",
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": ""
+    },
+    {
+      "n": 5,
+      "broker": "250 AED",
+      "attached": [],
+      "max": "Which case should I use? Include a CS number (for example CS-080926-R109750-V3), or open the case first and ask again.",
+      "outcome": null,
+      "action_id": "add_custom_variation",
+      "seconds": 8.3,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Add custom variation\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_V0t3mtFig4HqhNRf4inskZlS",
+          "label": "Add custom variation",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_V0t3mtFig4HqhNRf4inskZlS",
+          "label": "Add custom variation",
+          "status": "done",
+          "kind": "write"
+        }
+      ],
+      "portal_http": [
+        {
+          "method": "POST",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/gets",
+          "as": "admin@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 283,
+          "request": "{\"isAscending\": true, \"orderBy\": \"\", \"keyword\": \"CS-161226-B111486-V2\", \"caseNumber\": \"CS-161226-B111486-V2\", \"brokerCompanyName\": \"\", \"brokerName\": \"\", \"clientName\": \"\", \"clientStateName\": \"\", \"status\": 0, \"clientStatus\": 0, \"censusVolume\": 0, \"networkName\": \"\", \"censusVolumeStart\": 0, \"censusVolumeEnd\": 0, \"premiumStart\": 0, \"premiumEnd\": 0, \"pageSize\": 20, \"pageNo\": 1, \"searchForArchived\": false, \"policyHolderType\": -1, \"productID\": 0, \"isExpired\": false, \"assignedBrokerID\": 0, \"includeAllVersions\": false}",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"items\":[],\"totalRecordCount\":0}}"
+        },
+        {
+          "method": "POST",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/gets",
+          "as": "admin@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 109,
+          "request": "{\"isAscending\": true, \"orderBy\": \"\", \"keyword\": \"CS-161226-B111486-V2\", \"caseNumber\": \"CS-161226-B111486-V2\", \"brokerCompanyName\": \"\", \"brokerName\": \"\", \"clientName\": \"\", \"clientStateName\": \"\", \"status\": 0, \"clientStatus\": 0, \"censusVolume\": 0, \"networkName\": \"\", \"censusVolumeStart\": 0, \"censusVolumeEnd\": 0, \"premiumStart\": 0, \"premiumEnd\": 0, \"pageSize\": 20, \"pageNo\": 1, \"searchForArchived\": false, \"policyHolderType\": -1, \"productID\": 0, \"isExpired\": false, \"assignedBrokerID\": 0, \"includeAllVersions\": false}",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"items\":[],\"totalRecordCount\":0}}"
+        }
+      ],
+      "case_ref": null,
+      "actions": [
+        {
+          "label": "Browse cases",
+          "to": "/intake/cases"
+        }
+      ],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": ""
+    },
+    {
+      "n": 6,
+      "broker": "CS-161226-B111486-V2",
+      "attached": [],
+      "max": "Which case should I use? Include a CS number (for example CS-080926-R109750-V3), or open the case first and ask again.",
+      "outcome": null,
+      "action_id": "add_custom_variation",
+      "seconds": 5.9,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Add custom variation\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_pahjgvhUVqGCClqliomIcohm",
+          "label": "Add custom variation",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_pahjgvhUVqGCClqliomIcohm",
+          "label": "Add custom variation",
+          "status": "done",
+          "kind": "write"
+        }
+      ],
+      "portal_http": [
+        {
+          "method": "POST",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/gets",
+          "as": "admin@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 312,
+          "request": "{\"isAscending\": true, \"orderBy\": \"\", \"keyword\": \"CS-161226-B111486-V2\", \"caseNumber\": \"CS-161226-B111486-V2\", \"brokerCompanyName\": \"\", \"brokerName\": \"\", \"clientName\": \"\", \"clientStateName\": \"\", \"status\": 0, \"clientStatus\": 0, \"censusVolume\": 0, \"networkName\": \"\", \"censusVolumeStart\": 0, \"censusVolumeEnd\": 0, \"premiumStart\": 0, \"premiumEnd\": 0, \"pageSize\": 20, \"pageNo\": 1, \"searchForArchived\": false, \"policyHolderType\": -1, \"productID\": 0, \"isExpired\": false, \"assignedBrokerID\": 0, \"includeAllVersions\": false}",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"items\":[],\"totalRecordCount\":0}}"
+        },
+        {
+          "method": "POST",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/gets",
+          "as": "admin@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 146,
+          "request": "{\"isAscending\": true, \"orderBy\": \"\", \"keyword\": \"CS-161226-B111486-V2\", \"caseNumber\": \"CS-161226-B111486-V2\", \"brokerCompanyName\": \"\", \"brokerName\": \"\", \"clientName\": \"\", \"clientStateName\": \"\", \"status\": 0, \"clientStatus\": 0, \"censusVolume\": 0, \"networkName\": \"\", \"censusVolumeStart\": 0, \"censusVolumeEnd\": 0, \"premiumStart\": 0, \"premiumEnd\": 0, \"pageSize\": 20, \"pageNo\": 1, \"searchForArchived\": false, \"policyHolderType\": -1, \"productID\": 0, \"isExpired\": false, \"assignedBrokerID\": 0, \"includeAllVersions\": false}",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"items\":[],\"totalRecordCount\":0}}"
+        }
+      ],
+      "case_ref": null,
+      "actions": [
+        {
+          "label": "Browse cases",
+          "to": "/intake/cases"
+        }
+      ],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "Max seems to be repeating the request for the case number, which has already been provided."
+    },
+    {
+      "n": 7,
+      "broker": "CS-161226-B111486-V2",
+      "attached": [],
+      "max": "Which case should I use? Include a CS number (for example CS-080926-R109750-V3), or open the case first and ask again.",
+      "outcome": null,
+      "action_id": "add_custom_variation",
+      "seconds": 7.6,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Add custom variation\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_H7sq89d0b28hFH7LilgX9eML",
+          "label": "Add custom variation",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_H7sq89d0b28hFH7LilgX9eML",
+          "label": "Add custom variation",
+          "status": "done",
+          "kind": "write"
+        }
+      ],
+      "portal_http": [
+        {
+          "method": "POST",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/gets",
+          "as": "admin@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 263,
+          "request": "{\"isAscending\": true, \"orderBy\": \"\", \"keyword\": \"CS-161226-B111486-V2\", \"caseNumber\": \"CS-161226-B111486-V2\", \"brokerCompanyName\": \"\", \"brokerName\": \"\", \"clientName\": \"\", \"clientStateName\": \"\", \"status\": 0, \"clientStatus\": 0, \"censusVolume\": 0, \"networkName\": \"\", \"censusVolumeStart\": 0, \"censusVolumeEnd\": 0, \"premiumStart\": 0, \"premiumEnd\": 0, \"pageSize\": 20, \"pageNo\": 1, \"searchForArchived\": false, \"policyHolderType\": -1, \"productID\": 0, \"isExpired\": false, \"assignedBrokerID\": 0, \"includeAllVersions\": false}",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"items\":[],\"totalRecordCount\":0}}"
+        },
+        {
+          "method": "POST",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/gets",
+          "as": "admin@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 109,
+          "request": "{\"isAscending\": true, \"orderBy\": \"\", \"keyword\": \"CS-161226-B111486-V2\", \"caseNumber\": \"CS-161226-B111486-V2\", \"brokerCompanyName\": \"\", \"brokerName\": \"\", \"clientName\": \"\", \"clientStateName\": \"\", \"status\": 0, \"clientStatus\": 0, \"censusVolume\": 0, \"networkName\": \"\", \"censusVolumeStart\": 0, \"censusVolumeEnd\": 0, \"premiumStart\": 0, \"premiumEnd\": 0, \"pageSize\": 20, \"pageNo\": 1, \"searchForArchived\": false, \"policyHolderType\": -1, \"productID\": 0, \"isExpired\": false, \"assignedBrokerID\": 0, \"includeAllVersions\": false}",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"items\":[],\"totalRecordCount\":0}}"
+        }
+      ],
+      "case_ref": null,
+      "actions": [
+        {
+          "label": "Browse cases",
+          "to": "/intake/cases"
+        }
+      ],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "Max seems to be having trouble recognizing the case number. Repeating the input as requested."
+    },
+    {
+      "n": 8,
+      "broker": "CS-161226-B111486-V2",
+      "attached": [],
+      "max": "Which case should I use? Include a CS number (for example CS-080926-R109750-V3), or open the case first and ask again.",
+      "outcome": null,
+      "action_id": "add_custom_variation",
+      "seconds": 6.1,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Add custom variation\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_pwb8T2EEtvrc2Bkseb4e8MKG",
+          "label": "Add custom variation",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_pwb8T2EEtvrc2Bkseb4e8MKG",
+          "label": "Add custom variation",
+          "status": "done",
+          "kind": "write"
+        }
+      ],
+      "portal_http": [
+        {
+          "method": "POST",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/gets",
+          "as": "admin@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 277,
+          "request": "{\"isAscending\": true, \"orderBy\": \"\", \"keyword\": \"CS-161226-B111486-V2\", \"caseNumber\": \"CS-161226-B111486-V2\", \"brokerCompanyName\": \"\", \"brokerName\": \"\", \"clientName\": \"\", \"clientStateName\": \"\", \"status\": 0, \"clientStatus\": 0, \"censusVolume\": 0, \"networkName\": \"\", \"censusVolumeStart\": 0, \"censusVolumeEnd\": 0, \"premiumStart\": 0, \"premiumEnd\": 0, \"pageSize\": 20, \"pageNo\": 1, \"searchForArchived\": false, \"policyHolderType\": -1, \"productID\": 0, \"isExpired\": false, \"assignedBrokerID\": 0, \"includeAllVersions\": false}",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"items\":[],\"totalRecordCount\":0}}"
+        },
+        {
+          "method": "POST",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/gets",
+          "as": "admin@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 110,
+          "request": "{\"isAscending\": true, \"orderBy\": \"\", \"keyword\": \"CS-161226-B111486-V2\", \"caseNumber\": \"CS-161226-B111486-V2\", \"brokerCompanyName\": \"\", \"brokerName\": \"\", \"clientName\": \"\", \"clientStateName\": \"\", \"status\": 0, \"clientStatus\": 0, \"censusVolume\": 0, \"networkName\": \"\", \"censusVolumeStart\": 0, \"censusVolumeEnd\": 0, \"premiumStart\": 0, \"premiumEnd\": 0, \"pageSize\": 20, \"pageNo\": 1, \"searchForArchived\": false, \"policyHolderType\": -1, \"productID\": 0, \"isExpired\": false, \"assignedBrokerID\": 0, \"includeAllVersions\": false}",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"items\":[],\"totalRecordCount\":0}}"
+        }
+      ],
+      "case_ref": null,
+      "actions": [
+        {
+          "label": "Browse cases",
+          "to": "/intake/cases"
+        }
+      ],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "Max seems to be having trouble recognizing the case number. Repeating the input."
+    },
+    {
+      "n": 9,
+      "broker": "CS-161226-B111486-V2",
+      "attached": [],
+      "max": "Which case should I use? Include a CS number (for example CS-080926-R109750-V3), or open the case first and ask again.",
+      "outcome": null,
+      "action_id": "add_custom_variation",
+      "seconds": 9.8,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Add custom variation\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_E0OmuxQrDDSnYlVaxyyhJK2x",
+          "label": "Add custom variation",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_E0OmuxQrDDSnYlVaxyyhJK2x",
+          "label": "Add custom variation",
+          "status": "done",
+          "kind": "write"
+        }
+      ],
+      "portal_http": [
+        {
+          "method": "POST",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/gets",
+          "as": "admin@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 273,
+          "request": "{\"isAscending\": true, \"orderBy\": \"\", \"keyword\": \"CS-161226-B111486-V2\", \"caseNumber\": \"CS-161226-B111486-V2\", \"brokerCompanyName\": \"\", \"brokerName\": \"\", \"clientName\": \"\", \"clientStateName\": \"\", \"status\": 0, \"clientStatus\": 0, \"censusVolume\": 0, \"networkName\": \"\", \"censusVolumeStart\": 0, \"censusVolumeEnd\": 0, \"premiumStart\": 0, \"premiumEnd\": 0, \"pageSize\": 20, \"pageNo\": 1, \"searchForArchived\": false, \"policyHolderType\": -1, \"productID\": 0, \"isExpired\": false, \"assignedBrokerID\": 0, \"includeAllVersions\": false}",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"items\":[],\"totalRecordCount\":0}}"
+        },
+        {
+          "method": "POST",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/gets",
+          "as": "admin@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 112,
+          "request": "{\"isAscending\": true, \"orderBy\": \"\", \"keyword\": \"CS-161226-B111486-V2\", \"caseNumber\": \"CS-161226-B111486-V2\", \"brokerCompanyName\": \"\", \"brokerName\": \"\", \"clientName\": \"\", \"clientStateName\": \"\", \"status\": 0, \"clientStatus\": 0, \"censusVolume\": 0, \"networkName\": \"\", \"censusVolumeStart\": 0, \"censusVolumeEnd\": 0, \"premiumStart\": 0, \"premiumEnd\": 0, \"pageSize\": 20, \"pageNo\": 1, \"searchForArchived\": false, \"policyHolderType\": -1, \"productID\": 0, \"isExpired\": false, \"assignedBrokerID\": 0, \"includeAllVersions\": false}",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"items\":[],\"totalRecordCount\":0}}"
+        }
+      ],
+      "case_ref": null,
+      "actions": [
+        {
+          "label": "Browse cases",
+          "to": "/intake/cases"
+        }
+      ],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "Repeated attempts to provide the CS number have not been acknowledged by Max. This may indicate a system issue."
+    },
+    {
+      "n": 10,
+      "broker": "CS-161226-B111486-V2",
+      "attached": [],
+      "max": "Which case should I use? Include a CS number (for example CS-080926-R109750-V3), or open the case first and ask again.",
+      "outcome": null,
+      "action_id": "add_custom_variation",
+      "seconds": 9.3,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Add custom variation\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_47CV5j8bWSsFBPAwNmUsdT7X",
+          "label": "Add custom variation",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_47CV5j8bWSsFBPAwNmUsdT7X",
+          "label": "Add custom variation",
+          "status": "done",
+          "kind": "write"
+        }
+      ],
+      "portal_http": [
+        {
+          "method": "POST",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/gets",
+          "as": "admin@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 322,
+          "request": "{\"isAscending\": true, \"orderBy\": \"\", \"keyword\": \"CS-161226-B111486-V2\", \"caseNumber\": \"CS-161226-B111486-V2\", \"brokerCompanyName\": \"\", \"brokerName\": \"\", \"clientName\": \"\", \"clientStateName\": \"\", \"status\": 0, \"clientStatus\": 0, \"censusVolume\": 0, \"networkName\": \"\", \"censusVolumeStart\": 0, \"censusVolumeEnd\": 0, \"premiumStart\": 0, \"premiumEnd\": 0, \"pageSize\": 20, \"pageNo\": 1, \"searchForArchived\": false, \"policyHolderType\": -1, \"productID\": 0, \"isExpired\": false, \"assignedBrokerID\": 0, \"includeAllVersions\": false}",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"items\":[],\"totalRecordCount\":0}}"
+        },
+        {
+          "method": "POST",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/gets",
+          "as": "admin@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 144,
+          "request": "{\"isAscending\": true, \"orderBy\": \"\", \"keyword\": \"CS-161226-B111486-V2\", \"caseNumber\": \"CS-161226-B111486-V2\", \"brokerCompanyName\": \"\", \"brokerName\": \"\", \"clientName\": \"\", \"clientStateName\": \"\", \"status\": 0, \"clientStatus\": 0, \"censusVolume\": 0, \"networkName\": \"\", \"censusVolumeStart\": 0, \"censusVolumeEnd\": 0, \"premiumStart\": 0, \"premiumEnd\": 0, \"pageSize\": 20, \"pageNo\": 1, \"searchForArchived\": false, \"policyHolderType\": -1, \"productID\": 0, \"isExpired\": false, \"assignedBrokerID\": 0, \"includeAllVersions\": false}",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"items\":[],\"totalRecordCount\":0}}"
+        }
+      ],
+      "case_ref": null,
+      "actions": [
+        {
+          "label": "Browse cases",
+          "to": "/intake/cases"
+        }
+      ],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "Repeated attempts to provide the CS number have not been successful. Max may not be processing the input correctly."
+    }
+  ],
+  "end_reason": "hit 10 turns",
+  "case_ref_final": "CS-161226-B111486-V2",
+  "ledger": [],
+  "finished": "2026-12-21T12:55:59.967088+00:00"
+}

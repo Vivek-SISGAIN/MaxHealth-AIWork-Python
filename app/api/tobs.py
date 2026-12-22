@@ -2205,8 +2205,8 @@ def _create_upload_file_from_bytes(file_bytes: bytes, filename: str) -> UploadFi
 
 
 def _get_external_plan_api_url() -> str:
-    """Get external plan API URL from settings"""
-    return getattr(settings, "EXTERNAL_PLAN_API_URL", "")
+    """Get external plan API URL from environment/settings (no hardcoded default)."""
+    return (getattr(settings, "EXTERNAL_PLAN_API_URL", None) or "").strip()
 
 
 async def _call_external_plan_api(claim_handler_id: int, product_id: int) -> Dict[str, Any]:
@@ -2215,7 +2215,7 @@ async def _call_external_plan_api(claim_handler_id: int, product_id: int) -> Dic
     if not url:
         raise HTTPException(
             status_code=500,
-            detail="EXTERNAL_PLAN_API_URL not configured in settings"
+            detail="EXTERNAL_PLAN_API_URL is not set (configure via environment)",
         )
     headers = {"Content-Type": "application/json"}
     payload = {"NetworkID": claim_handler_id, "ProductID": product_id}

@@ -1,0 +1,112 @@
+{
+  "scenario": "09b_rate_sheet",
+  "goal": "Download the detailed rate sheet of the case.",
+  "facts": "Just the detailed rate sheet.",
+  "user": "maxai@maxhealth.ae",
+  "case_ref": "CS-161226-B111486-V1",
+  "started": "2026-12-21T12:30:47.488872+00:00",
+  "turns": [
+    {
+      "n": 1,
+      "broker": "Download the detailed rate sheet for CS-161226-B111486-V1",
+      "attached": [],
+      "max": "The detailed rate sheet for CS-161226-B111486-V1 is ready. You can download it [here](detail_ratesheet_cs-161226-b111486-v1_111486.xlsx). A copy has also been saved in Max's Documents for this case.",
+      "outcome": null,
+      "action_id": "get_detail_rate_sheet",
+      "seconds": 15.9,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Detailed rate sheet\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_yhBnuUsIjVxXOmRXoqndyrgE",
+          "label": "Detailed rate sheet",
+          "status": "running",
+          "kind": "read"
+        },
+        {
+          "type": "step",
+          "id": "call_yhBnuUsIjVxXOmRXoqndyrgE",
+          "label": "Detailed rate sheet",
+          "status": "done",
+          "kind": "read"
+        }
+      ],
+      "portal_http": [
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/get/111486",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 297,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"caseID\":111486,\"caseNumber\":\"CS-161226-B111486-V1\",\"quotationPreparedBy\":\"MaxAI .\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"accountHandingPersonEmail\":\"maxai@maxhealth.ae\",\"accountHandlingPersonName\":\"MaxAI  .\",\"clientHandlingMobileNumber\":\"050\",\"clientID\":46322,\"clientName\":\"TEST 16-DEC-2026\",\"clientContactPersonEmail\":\"\",\"clientStatusID\":10,\"targetGroupID\":6,\"networkID\":4,\"productID\":28,\"quotationFrom\":\u2026 (+868 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/get-detail-rate-sheet/111486",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 4419,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":null,\"additionalMessage\":null,\"data\":{\"fileName\":\"detail_ratesheet_cs-161226-b111486-v1_111486.xlsx\",\"fileUrl\":\"https://brokercalculatorblob.blob.core.windows.net/maxhealth/cases/CS-161226-B111486-V1/detailratesheet/detail_ratesheet_cs-161226-b111486-v1_111486.xlsx?sv=2018-03-28&sr=b&sig=SDtnzxtTVA0aC3EEhyzLeUEg9LWXrCUg2osaByN%2FYGk%3D&st=2026-12-21T12%3A29%3A56Z&se=2026-12-21T13%3A30%3A56Z&sp=r\",\"filePath\":\"\"}}"
+        },
+        {
+          "method": "GET",
+          "host": "brokercalculatorblob.blob.core.windows.net",
+          "path": "/maxhealth/cases/CS-161226-B111486-V1/detailratesheet/detail_ratesheet_cs-161226-b111486-v1_111486.xlsx",
+          "as": "maxai@maxhealth.ae",
+          "query": "sv=2018-03-28&sr=b&sig=SDtnzxtTVA0aC3EEhyzLeUEg9LWXrCUg2osaByN%2FYGk%3D&st=2026-12-21T12%3A29%3A56Z&se=2026-12-21T13%3A30%3A56Z&sp=r",
+          "status": 400,
+          "ms": 412,
+          "request": "",
+          "response": "<application/xml, 297 bytes>"
+        },
+        {
+          "method": "GET",
+          "host": "brokercalculatorblob.blob.core.windows.net",
+          "path": "/maxhealth/cases/CS-161226-B111486-V1/detailratesheet/detail_ratesheet_cs-161226-b111486-v1_111486.xlsx",
+          "as": "-",
+          "query": "sv=2018-03-28&sr=b&sig=SDtnzxtTVA0aC3EEhyzLeUEg9LWXrCUg2osaByN%2FYGk%3D&st=2026-12-21T12%3A29%3A56Z&se=2026-12-21T13%3A30%3A56Z&sp=r",
+          "status": 200,
+          "ms": 57,
+          "request": "",
+          "response": "<application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, 4299 bytes>"
+        }
+      ],
+      "case_ref": "CS-161226-B111486-V1",
+      "actions": [
+        {
+          "label": "Open detail_ratesheet_cs-161226-b111486-v1_111486.xlsx",
+          "to": "https://brokercalculatorblob.blob.core.windows.net/maxhealth/cases/CS-161226-B111486-V1/detailratesheet/detail_ratesheet_cs-161226-b111486-v1_111486.xlsx?sv=2018-03-28&sr=b&sig=SDtnzxtTVA0aC3EEhyzLeUEg9LWXrCUg2osaByN%2FYGk%3D&st=2026-12-21T12%3A29%3A56Z&se=2026-12-21T13%3A30%3A56Z&sp=r"
+        },
+        {
+          "label": "Open in Documents",
+          "to": "/intake/cases/CS-161226-B111486-V1?tab=documents"
+        },
+        {
+          "label": "Open case",
+          "to": "/intake/cases/CS-161226-B111486-V1"
+        }
+      ],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": ""
+    }
+  ],
+  "end_reason": "goal reached / stopped by simulator: ",
+  "case_ref_final": "CS-161226-B111486-V1",
+  "ledger": [],
+  "finished": "2026-12-21T12:31:04.902924+00:00"
+}

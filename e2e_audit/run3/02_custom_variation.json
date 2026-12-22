@@ -1,0 +1,951 @@
+{
+  "scenario": "02_custom_variation",
+  "goal": "Add a custom variation to the case.",
+  "facts": "Name: Annual Limit Custom E2E. Variation category: Annual Limit. Coverage: AED 2,000,000. Additional premium: 250 AED, a fixed amount, added to the premium (not a reduction). Plan category: Category A (or the only one).",
+  "user": "maxai@maxhealth.ae",
+  "case_ref": "CS-161226-B111486-V1",
+  "started": "2026-12-21T12:07:11.127244+00:00",
+  "turns": [
+    {
+      "n": 1,
+      "broker": "I want to add a custom variation on CS-161226-B111486-V1",
+      "attached": [],
+      "max": "Please provide the name of the custom variation you'd like to add to case CS-161226-B111486-V1.",
+      "outcome": "answered",
+      "action_id": "chat",
+      "seconds": 10.0,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        }
+      ],
+      "portal_http": [],
+      "case_ref": "CS-161226-B111486-V1",
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": ""
+    },
+    {
+      "n": 2,
+      "broker": "Annual Limit Custom E2E",
+      "attached": [],
+      "max": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to? Start typing to see matching categories.",
+      "outcome": "clarify",
+      "action_id": "add_custom_variation",
+      "seconds": 8.3,
+      "cards": [
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Annual Limit",
+          "subtitle": "",
+          "reply": "Category: Annual Limit"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Pre-existing and Chronic Conditions",
+          "subtitle": "",
+          "reply": "Category: Pre-existing and Chronic Conditions"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Network",
+          "subtitle": "",
+          "reply": "Category: Network"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Area of Coverage",
+          "subtitle": "",
+          "reply": "Category: Area of Coverage"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Deductible / Excess on Consultation",
+          "subtitle": "",
+          "reply": "Category: Deductible / Excess on Consultation"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Co-Payment on Out Patient",
+          "subtitle": "",
+          "reply": "Category: Co-Payment on Out Patient"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Co-Payment on In-Patient",
+          "subtitle": "",
+          "reply": "Category: Co-Payment on In-Patient"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Co-Payment on Pharmacy",
+          "subtitle": "",
+          "reply": "Category: Co-Payment on Pharmacy"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Pharmaceuticals/Drugs Sublimit",
+          "subtitle": "",
+          "reply": "Category: Pharmaceuticals/Drugs Sublimit"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Health Check",
+          "subtitle": "",
+          "reply": "Category: Health Check"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Health Check - Co-Payment",
+          "subtitle": "",
+          "reply": "Category: Health Check - Co-Payment"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Dental",
+          "subtitle": "",
+          "reply": "Category: Dental"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Dental - Co-Payment",
+          "subtitle": "",
+          "reply": "Category: Dental - Co-Payment"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Dental - Major",
+          "subtitle": "",
+          "reply": "Category: Dental - Major"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Alternative Medicine",
+          "subtitle": "",
+          "reply": "Category: Alternative Medicine"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Alternative Medicine - Co-Payment",
+          "subtitle": "",
+          "reply": "Category: Alternative Medicine - Co-Payment"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Maternity Limit",
+          "subtitle": "",
+          "reply": "Category: Maternity Limit"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Maternity Co-Pay OP",
+          "subtitle": "",
+          "reply": "Category: Maternity Co-Pay OP"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Maternity Co-Pay IP",
+          "subtitle": "",
+          "reply": "Category: Maternity Co-Pay IP"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Psychiatry",
+          "subtitle": "",
+          "reply": "Category: Psychiatry"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Psychiatry - Co-Payment",
+          "subtitle": "",
+          "reply": "Category: Psychiatry - Co-Payment"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Out-Patient Psychiatry",
+          "subtitle": "",
+          "reply": "Category: Out-Patient Psychiatry"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Optical",
+          "subtitle": "",
+          "reply": "Category: Optical"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Optical - Lenses",
+          "subtitle": "",
+          "reply": "Category: Optical - Lenses"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Optical - Frames & Contact Lenses",
+          "subtitle": "",
+          "reply": "Category: Optical - Frames & Contact Lenses"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Optical - Co-Payment",
+          "subtitle": "",
+          "reply": "Category: Optical - Co-Payment"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Outpatient Physiotherapy",
+          "subtitle": "",
+          "reply": "Category: Outpatient Physiotherapy"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Other",
+          "subtitle": "",
+          "reply": "Category: Other"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Special",
+          "subtitle": "",
+          "reply": "Category: Special"
+        }
+      ],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Add custom variation\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_dCEH5LP8oRCV2ScuzMCcD083",
+          "label": "Add custom variation",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_dCEH5LP8oRCV2ScuzMCcD083",
+          "label": "Add custom variation",
+          "status": "waiting",
+          "kind": "write",
+          "detail": "Waiting for you to pick"
+        }
+      ],
+      "portal_http": [
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/variation/get-variation-categories",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 255,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":[{\"sequence\":0,\"value\":\"1\",\"title\":\"Annual Limit\",\"other\":\"1\",\"optional\":null,\"selected\":false,\"variationCategory\":0},{\"sequence\":0,\"value\":\"26\",\"title\":\"Pre-existing and Chronic Conditions\",\"other\":\"26\",\"optional\":null,\"selected\":false,\"variationCategory\":0},{\"sequence\":0,\"value\":\"39\",\"title\":\"Network\",\"other\":\"39\",\"optional\":null,\"selected\":false,\"variationCategory\":0},{\"sequence\":0,\"value\":\"38\",\"title\":\"Area of Coverage\",\"other\":\"38\u2026 (+3379 chars)"
+        }
+      ],
+      "case_ref": "CS-161226-B111486-V1",
+      "actions": [
+        {
+          "label": "Open case",
+          "to": "/intake/cases/CS-161226-B111486-V1"
+        }
+      ],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": ""
+    },
+    {
+      "n": 3,
+      "broker": "Category: Annual Limit",
+      "attached": [],
+      "max": "What is the coverage amount for the \"Annual Limit Custom E2E\" variation?",
+      "outcome": "answered",
+      "action_id": "chat",
+      "seconds": 5.1,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        }
+      ],
+      "portal_http": [],
+      "case_ref": "CS-161226-B111486-V1",
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": ""
+    },
+    {
+      "n": 4,
+      "broker": "AED 2,000,000",
+      "attached": [],
+      "max": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to? Start typing to see matching categories.",
+      "outcome": "clarify",
+      "action_id": "add_custom_variation",
+      "seconds": 9.4,
+      "cards": [
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Annual Limit",
+          "subtitle": "",
+          "reply": "Category: Annual Limit"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Pre-existing and Chronic Conditions",
+          "subtitle": "",
+          "reply": "Category: Pre-existing and Chronic Conditions"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Network",
+          "subtitle": "",
+          "reply": "Category: Network"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Area of Coverage",
+          "subtitle": "",
+          "reply": "Category: Area of Coverage"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Deductible / Excess on Consultation",
+          "subtitle": "",
+          "reply": "Category: Deductible / Excess on Consultation"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Co-Payment on Out Patient",
+          "subtitle": "",
+          "reply": "Category: Co-Payment on Out Patient"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Co-Payment on In-Patient",
+          "subtitle": "",
+          "reply": "Category: Co-Payment on In-Patient"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Co-Payment on Pharmacy",
+          "subtitle": "",
+          "reply": "Category: Co-Payment on Pharmacy"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Pharmaceuticals/Drugs Sublimit",
+          "subtitle": "",
+          "reply": "Category: Pharmaceuticals/Drugs Sublimit"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Health Check",
+          "subtitle": "",
+          "reply": "Category: Health Check"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Health Check - Co-Payment",
+          "subtitle": "",
+          "reply": "Category: Health Check - Co-Payment"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Dental",
+          "subtitle": "",
+          "reply": "Category: Dental"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Dental - Co-Payment",
+          "subtitle": "",
+          "reply": "Category: Dental - Co-Payment"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Dental - Major",
+          "subtitle": "",
+          "reply": "Category: Dental - Major"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Alternative Medicine",
+          "subtitle": "",
+          "reply": "Category: Alternative Medicine"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Alternative Medicine - Co-Payment",
+          "subtitle": "",
+          "reply": "Category: Alternative Medicine - Co-Payment"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Maternity Limit",
+          "subtitle": "",
+          "reply": "Category: Maternity Limit"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Maternity Co-Pay OP",
+          "subtitle": "",
+          "reply": "Category: Maternity Co-Pay OP"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Maternity Co-Pay IP",
+          "subtitle": "",
+          "reply": "Category: Maternity Co-Pay IP"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Psychiatry",
+          "subtitle": "",
+          "reply": "Category: Psychiatry"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Psychiatry - Co-Payment",
+          "subtitle": "",
+          "reply": "Category: Psychiatry - Co-Payment"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Out-Patient Psychiatry",
+          "subtitle": "",
+          "reply": "Category: Out-Patient Psychiatry"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Optical",
+          "subtitle": "",
+          "reply": "Category: Optical"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Optical - Lenses",
+          "subtitle": "",
+          "reply": "Category: Optical - Lenses"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Optical - Frames & Contact Lenses",
+          "subtitle": "",
+          "reply": "Category: Optical - Frames & Contact Lenses"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Optical - Co-Payment",
+          "subtitle": "",
+          "reply": "Category: Optical - Co-Payment"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Outpatient Physiotherapy",
+          "subtitle": "",
+          "reply": "Category: Outpatient Physiotherapy"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Other",
+          "subtitle": "",
+          "reply": "Category: Other"
+        },
+        {
+          "question": "Which variation category does \u201cAnnual Limit Custom E2E\u201d belong to?",
+          "title": "Special",
+          "subtitle": "",
+          "reply": "Category: Special"
+        }
+      ],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Add custom variation\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_n4LJ7uPuyTlDgSl2gpOluzOZ",
+          "label": "Add custom variation",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_n4LJ7uPuyTlDgSl2gpOluzOZ",
+          "label": "Add custom variation",
+          "status": "waiting",
+          "kind": "write",
+          "detail": "Waiting for you to pick"
+        }
+      ],
+      "portal_http": [],
+      "case_ref": "CS-161226-B111486-V1",
+      "actions": [
+        {
+          "label": "Open case",
+          "to": "/intake/cases/CS-161226-B111486-V1"
+        }
+      ],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": ""
+    },
+    {
+      "n": 5,
+      "broker": "Category: Annual Limit",
+      "attached": [],
+      "max": "What is the additional premium (a number above 0)?",
+      "outcome": "clarify",
+      "action_id": "add_custom_variation",
+      "seconds": 7.9,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Add custom variation\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_6GMbpEKRJWxtzVY6f9rPpxny",
+          "label": "Add custom variation",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_6GMbpEKRJWxtzVY6f9rPpxny",
+          "label": "Add custom variation",
+          "status": "waiting",
+          "kind": "write",
+          "detail": "Needs a detail from you"
+        }
+      ],
+      "portal_http": [],
+      "case_ref": "CS-161226-B111486-V1",
+      "actions": [
+        {
+          "label": "Open case",
+          "to": "/intake/cases/CS-161226-B111486-V1"
+        }
+      ],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": ""
+    },
+    {
+      "n": 6,
+      "broker": "250",
+      "attached": [],
+      "max": "Tell me whether that premium is a percentage or a fixed AED amount.",
+      "outcome": "clarify",
+      "action_id": "add_custom_variation",
+      "seconds": 6.7,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Add custom variation\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_Ugl3CO9EnexUe2QBm9RNb6ON",
+          "label": "Add custom variation",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_Ugl3CO9EnexUe2QBm9RNb6ON",
+          "label": "Add custom variation",
+          "status": "waiting",
+          "kind": "write",
+          "detail": "Needs a detail from you"
+        }
+      ],
+      "portal_http": [],
+      "case_ref": "CS-161226-B111486-V1",
+      "actions": [
+        {
+          "label": "Open case",
+          "to": "/intake/cases/CS-161226-B111486-V1"
+        }
+      ],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": ""
+    },
+    {
+      "n": 7,
+      "broker": "fixed AED amount",
+      "attached": [],
+      "max": "Tell me whether it reduces the premium (a reduction) or adds to it.",
+      "outcome": "clarify",
+      "action_id": "add_custom_variation",
+      "seconds": 7.0,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Add custom variation\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_RyTZI2tF27uk0b5uCQ9NRXQn",
+          "label": "Add custom variation",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_RyTZI2tF27uk0b5uCQ9NRXQn",
+          "label": "Add custom variation",
+          "status": "waiting",
+          "kind": "write",
+          "detail": "Needs a detail from you"
+        }
+      ],
+      "portal_http": [],
+      "case_ref": "CS-161226-B111486-V1",
+      "actions": [
+        {
+          "label": "Open case",
+          "to": "/intake/cases/CS-161226-B111486-V1"
+        }
+      ],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": ""
+    },
+    {
+      "n": 8,
+      "broker": "adds to it",
+      "attached": [],
+      "max": "Which plan category should this apply to?",
+      "outcome": "clarify",
+      "action_id": "add_custom_variation",
+      "seconds": 11.2,
+      "cards": [
+        {
+          "question": "Which plan category should this apply to?",
+          "title": "Category A",
+          "subtitle": "NEURON MAXGLOBAL PREMIUM PLUS_SME",
+          "reply": "Category A"
+        },
+        {
+          "question": "Which plan category should this apply to?",
+          "title": "Category B",
+          "subtitle": "NEURON_MAXGLOBAL PREMIUM PLUS_SME",
+          "reply": "Category B"
+        },
+        {
+          "question": "Which plan category should this apply to?",
+          "title": "Category C",
+          "subtitle": "NEURON MAXGLOBAL PREMIUM_SME",
+          "reply": "Category C"
+        }
+      ],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Add custom variation\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_JZguCymNCYp7VJlnfYGvIQGE",
+          "label": "Add custom variation",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_JZguCymNCYp7VJlnfYGvIQGE",
+          "label": "Add custom variation",
+          "status": "waiting",
+          "kind": "write",
+          "detail": "Waiting for you to pick"
+        }
+      ],
+      "portal_http": [
+        {
+          "method": "POST",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/gets",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 495,
+          "request": "{\"isAscending\": true, \"orderBy\": \"\", \"keyword\": \"CS-161226-B111486-V1\", \"caseNumber\": \"CS-161226-B111486-V1\", \"brokerCompanyName\": \"\", \"brokerName\": \"\", \"clientName\": \"\", \"clientStateName\": \"\", \"status\": 0, \"clientStatus\": 0, \"censusVolume\": 0, \"networkName\": \"\", \"censusVolumeStart\": 0, \"censusVolumeEnd\": 0, \"premiumStart\": 0, \"premiumEnd\": 0, \"pageSize\": 20, \"pageNo\": 1, \"searchForArchived\": false, \"policyHolderType\": -1, \"productID\": 0, \"isExpired\": false, \"assignedBrokerID\": 0, \"includeAllVersions\": false}",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"items\":[{\"id\":111486,\"brmDealStatus\":null,\"caseNumber\":\"CS-161226-B111486-V1\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerName\":\"MaxAI .\",\"clientName\":\"TEST 16-DEC-2026\",\"clientStateName\":\"Dubai\",\"networkName\":\"Neuron\",\"issuanceDate\":\"0001-01-01T00:00:00\",\"policyStartDate\":\"0001-01-01T00:00:00\",\"status\":0,\"censusVolume\":58,\"totalPremium\":943401,\"userCompanyID\":43904,\"createdByUserID\":0,\"productID\":28,\"planNames\":null,\"clientStatus\":0,\"v\u2026 (+375 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111486/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1693,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111486,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-161226-B111486-V1\",\"referenceNumber\":\"B111486\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"050\",\"targetGroupCategory\":6,\"targetGroupCategoryName\":\"SME\u2026 (+208842 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/get/111486",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 122,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"caseID\":111486,\"caseNumber\":\"CS-161226-B111486-V1\",\"quotationPreparedBy\":\"MaxAI .\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"accountHandingPersonEmail\":\"maxai@maxhealth.ae\",\"accountHandlingPersonName\":\"MaxAI  .\",\"clientHandlingMobileNumber\":\"050\",\"clientID\":46322,\"clientName\":\"TEST 16-DEC-2026\",\"clientContactPersonEmail\":\"\",\"clientStatusID\":10,\"targetGroupID\":6,\"networkID\":4,\"productID\":28,\"quotationFrom\":\u2026 (+868 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111486/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1030,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111486,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-161226-B111486-V1\",\"referenceNumber\":\"B111486\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"050\",\"targetGroupCategory\":6,\"targetGroupCategoryName\":\"SME\u2026 (+208834 chars)"
+        }
+      ],
+      "case_ref": "CS-161226-B111486-V1",
+      "actions": [
+        {
+          "label": "Open case",
+          "to": "/intake/cases/CS-161226-B111486-V1"
+        }
+      ],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": ""
+    },
+    {
+      "n": 9,
+      "broker": "Category A",
+      "attached": [],
+      "max": "Ready to add custom variation:\n\u2022 Case: CS-161226-B111486-V1\n\u2022 Plan category: A\n\u2022 Name: Annual Limit Custom E2E\n\u2022 Variation category: Annual Limit\n\u2022 Coverage: AED 2,000,000\n\u2022 Additional premium: +250 AED (fixed amount, addition)\n\u2022 Private, on the case's assigned plan only\nShall I go ahead?",
+      "outcome": "needs_confirmation",
+      "action_id": "add_custom_variation",
+      "seconds": 4.7,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Add custom variation\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_UBDgAq6V5CgSqldjCiMYyRrN",
+          "label": "Add custom variation",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_UBDgAq6V5CgSqldjCiMYyRrN",
+          "label": "Add custom variation",
+          "status": "waiting",
+          "kind": "write",
+          "detail": "Waiting for your OK"
+        }
+      ],
+      "portal_http": [],
+      "case_ref": null,
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": ""
+    },
+    {
+      "n": 10,
+      "broker": "yes",
+      "attached": [],
+      "max": "I could not complete \u201cAdd custom variation\u201d: Your Broker Portal session has expired. Please sign out and sign in to Max again, then retry.",
+      "outcome": "failed",
+      "action_id": "add_custom_variation",
+      "seconds": 16.5,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Add custom variation\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_WArSIq2uIIrLuLaNYGJgQOtJ",
+          "label": "Add custom variation",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_WArSIq2uIIrLuLaNYGJgQOtJ",
+          "label": "Add custom variation",
+          "status": "failed",
+          "kind": "write",
+          "detail": "I could not complete \u201cAdd custom variation\u201d: Your Broker Portal session has expired. Please sign out and sign in to Max again, then retry."
+        }
+      ],
+      "portal_http": [
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/get/111486",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 279,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"caseID\":111486,\"caseNumber\":\"CS-161226-B111486-V1\",\"quotationPreparedBy\":\"MaxAI .\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"accountHandingPersonEmail\":\"maxai@maxhealth.ae\",\"accountHandlingPersonName\":\"MaxAI  .\",\"clientHandlingMobileNumber\":\"050\",\"clientID\":46322,\"clientName\":\"TEST 16-DEC-2026\",\"clientContactPersonEmail\":\"\",\"clientStatusID\":10,\"targetGroupID\":6,\"networkID\":4,\"productID\":28,\"quotationFrom\":\u2026 (+868 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111486/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1185,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111486,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-161226-B111486-V1\",\"referenceNumber\":\"B111486\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"050\",\"targetGroupCategory\":6,\"targetGroupCategoryName\":\"SME\u2026 (+208842 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111486/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1109,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111486,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-161226-B111486-V1\",\"referenceNumber\":\"B111486\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"050\",\"targetGroupCategory\":6,\"targetGroupCategoryName\":\"SME\u2026 (+208828 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111486/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1089,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111486,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-161226-B111486-V1\",\"referenceNumber\":\"B111486\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"050\",\"targetGroupCategory\":6,\"targetGroupCategoryName\":\"SME\u2026 (+208840 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111486/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1177,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111486,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-161226-B111486-V1\",\"referenceNumber\":\"B111486\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"050\",\"targetGroupCategory\":6,\"targetGroupCategoryName\":\"SME\u2026 (+208836 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111486/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1126,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111486,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-161226-B111486-V1\",\"referenceNumber\":\"B111486\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"050\",\"targetGroupCategory\":6,\"targetGroupCategoryName\":\"SME\u2026 (+208842 chars)"
+        },
+        {
+          "method": "POST",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/add-custom-variation",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 111,
+          "request": "{\"categoryID\": 1, \"name\": \"Annual Limit Custom E2E\", \"coverage\": \"AED 2,000,000\", \"description\": \"AED 2,000,000\", \"additionalPremium\": 250.0, \"isPercentage\": false, \"isReduction\": false, \"benefitName\": \"Annual Limit Custom E2E\", \"benefitNote\": \"AED 2,000,000\", \"accessCategory\": \"Private\", \"accessCategoryID\": 1, \"groupCategoryID\": 0, \"group\": \"UnDefined\", \"isPrivate\": true, \"isCustom\": true, \"caseID\": 111486, \"memberIDs\": [5151459, 5151460, 5151461, 5151462, 5151463, 5151464, 5151465, 5151466, 5151467, 5151468, 5151469, 5151470, 5151471, 5151472, 5151473, 5151474, 5151475, 5151476, 5151477, 5151478, 5151479, 5151480], \"planLevelCategoryID\": 1, \"planID\": 928}",
+          "response": "{\"isSuccess\":false,\"message\":\"The token you are sending has expired, please call the API for new JWT\",\"additionalMessage\":null,\"data\":null}"
+        }
+      ],
+      "case_ref": "CS-161226-B111486-V1",
+      "actions": [
+        {
+          "label": "Open case",
+          "to": "/intake/cases/CS-161226-B111486-V1"
+        }
+      ],
+      "files": null,
+      "new_case_form": null
+    }
+  ],
+  "end_reason": "STOPPED: the broker's portal session expired (sign in to Max again)",
+  "ledger": [
+    {
+      "id": 899,
+      "action": "add_custom_variation",
+      "status": "failed",
+      "case": "CS-161226-B111486-V1",
+      "portal_id": "111486",
+      "summary": "Add custom variation on CS-161226-B111486-V1",
+      "error": "Your Broker Portal session has expired. Please sign out and sign in to Max again, then retry.",
+      "verification": null,
+      "new_version": null,
+      "undo_available": false,
+      "slots": {
+        "member_names": [
+          "all"
+        ],
+        "custom_variation": {
+          "name": "Annual Limit Custom E2E",
+          "premium": 250,
+          "category": "Annual Limit",
+          "coverage": "AED 2,000,000",
+          "categoryID": 1,
+          "is_reduction": false,
+          "is_percentage": false
+        },
+        "plan_category_id": 1,
+        "case_ref_or_portal_id": "CS-161226-B111486-V1"
+      }
+    }
+  ]
+}

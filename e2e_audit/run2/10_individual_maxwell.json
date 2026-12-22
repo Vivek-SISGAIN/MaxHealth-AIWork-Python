@@ -1,0 +1,266 @@
+{
+  "scenario": "10_individual_maxwell",
+  "goal": "See which special variations the individual MaxWell case can take and add one.",
+  "facts": "First ask which special variations are available for this MaxWell individual case. Then add the first suitable one (e.g. a maternity or dental option); if Max asks to pick, pick the first card.",
+  "user": "maxai@maxhealth.ae",
+  "case_ref": "CS-181226-B111497-V1",
+  "started": "2026-12-21T11:59:52.912343+00:00",
+  "turns": [
+    {
+      "n": 1,
+      "broker": "Which special variations are available for the MaxWell individual case CS-181226-B111497-V1?",
+      "attached": [],
+      "max": "I couldn't list the special variations because the Broker Portal session has expired. Please sign in to Max again, and then we can proceed with the request.",
+      "outcome": "failed",
+      "action_id": "list_plan_variations",
+      "seconds": 8.9,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Browse plan variation catalog\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_7ebJwD5TXgPsC7dWOJaMnMSd",
+          "label": "Browse plan variation catalog",
+          "status": "running",
+          "kind": "read"
+        },
+        {
+          "type": "step",
+          "id": "call_7ebJwD5TXgPsC7dWOJaMnMSd",
+          "label": "Browse plan variation catalog",
+          "status": "failed",
+          "kind": "read",
+          "detail": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again."
+        }
+      ],
+      "portal_http": [],
+      "case_ref": null,
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "The session expired, so I need to sign in again to proceed."
+    },
+    {
+      "n": 2,
+      "broker": "I'll sign in again and then ask about the special variations.",
+      "attached": [],
+      "max": "Great! Once you're signed in, feel free to ask about the special variations, and I'll assist you with that.",
+      "outcome": "answered",
+      "action_id": "chat",
+      "seconds": 5.5,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        }
+      ],
+      "portal_http": [],
+      "case_ref": "CS-181226-B111497-V1",
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": ""
+    },
+    {
+      "n": 3,
+      "broker": "Which special variations are available for the MaxWell individual case CS-181226-B111497-V1?",
+      "attached": [],
+      "max": "I still can't list the special variations because the Broker Portal session has expired again. Please sign in to Max once more, and then we can try again.",
+      "outcome": "failed",
+      "action_id": "list_plan_variations",
+      "seconds": 6.7,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Browse plan variation catalog\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_43jGzecJXkMHbhVaRhBsDvde",
+          "label": "Browse plan variation catalog",
+          "status": "running",
+          "kind": "read"
+        },
+        {
+          "type": "step",
+          "id": "call_43jGzecJXkMHbhVaRhBsDvde",
+          "label": "Browse plan variation catalog",
+          "status": "failed",
+          "kind": "read",
+          "detail": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again."
+        }
+      ],
+      "portal_http": [],
+      "case_ref": null,
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "The session keeps expiring, so the broker needs to sign in again."
+    },
+    {
+      "n": 4,
+      "broker": "I'll sign in again and then ask about the special variations.",
+      "attached": [],
+      "max": "Once you're signed in, please let me know, and I'll assist you with the special variations for the case.",
+      "outcome": "answered",
+      "action_id": "chat",
+      "seconds": 8.4,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        }
+      ],
+      "portal_http": [],
+      "case_ref": "CS-181226-B111497-V1",
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": ""
+    },
+    {
+      "n": 5,
+      "broker": "I'm signed in now. Which special variations are available for the MaxWell individual case CS-181226-B111497-V1?",
+      "attached": [],
+      "max": "I still can't list the special variations because the Broker Portal session has expired again. Please sign in to Max once more, and then we can try again.",
+      "outcome": "failed",
+      "action_id": "list_plan_variations",
+      "seconds": 11.9,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Browse plan variation catalog\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_XB42FfGAzcJ4CmIo4i5zd83T",
+          "label": "Browse plan variation catalog",
+          "status": "running",
+          "kind": "read"
+        },
+        {
+          "type": "step",
+          "id": "call_XB42FfGAzcJ4CmIo4i5zd83T",
+          "label": "Browse plan variation catalog",
+          "status": "failed",
+          "kind": "read",
+          "detail": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again."
+        }
+      ],
+      "portal_http": [],
+      "case_ref": null,
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "The session keeps expiring, preventing progress."
+    },
+    {
+      "n": 6,
+      "broker": "I'll sign in again and then ask about the special variations.",
+      "attached": [],
+      "max": "Once you're signed in, please let me know, and I'll assist you with the special variations for the case.",
+      "outcome": "answered",
+      "action_id": "chat",
+      "seconds": 6.7,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        }
+      ],
+      "portal_http": [],
+      "case_ref": "CS-181226-B111497-V1",
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "The session keeps expiring, but I'll attempt to proceed as if signed in again."
+    },
+    {
+      "n": 7,
+      "broker": "I'm signed in now. Which special variations are available for the MaxWell individual case CS-181226-B111497-V1?",
+      "attached": [],
+      "max": "I still can't list the special variations because the Broker Portal session has expired again. Please sign in to Max once more, and then we can try again.",
+      "outcome": "failed",
+      "action_id": "list_plan_variations",
+      "seconds": 6.2,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Browse plan variation catalog\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_vM2ZU96KDmYbMogtOgTgglYH",
+          "label": "Browse plan variation catalog",
+          "status": "running",
+          "kind": "read"
+        },
+        {
+          "type": "step",
+          "id": "call_vM2ZU96KDmYbMogtOgTgglYH",
+          "label": "Browse plan variation catalog",
+          "status": "failed",
+          "kind": "read",
+          "detail": "I could not complete that step: Broker Portal session for maxai@maxhealth.ae has expired. Sign in to Max again."
+        }
+      ],
+      "portal_http": [],
+      "case_ref": null,
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "The session keeps expiring, preventing progress."
+    },
+    {
+      "n": 8,
+      "broker": "I'll sign in again and then ask about the special variations.",
+      "attached": [],
+      "max": "Once you're signed in, please let me know, and I'll assist you with the special variations for the case.",
+      "outcome": "answered",
+      "action_id": "chat",
+      "seconds": 5.1,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        }
+      ],
+      "portal_http": [],
+      "case_ref": "CS-181226-B111497-V1",
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "The session keeps expiring, but I will attempt to ask again after signing in."
+    }
+  ],
+  "end_reason": "hit 8 turns",
+  "case_ref_final": "CS-181226-B111497-V1",
+  "ledger": [],
+  "finished": "2026-12-21T12:01:05.600946+00:00"
+}

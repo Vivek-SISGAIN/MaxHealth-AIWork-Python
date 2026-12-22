@@ -1,0 +1,759 @@
+{
+  "scenario": "07b_tob_update_all",
+  "goal": "Update the TOB for all plan categories.",
+  "facts": "On all categories, set the Optical benefit limit to AED 1,000.",
+  "user": "maxai@maxhealth.ae",
+  "case_ref": "CS-161226-B111486-V1",
+  "started": "2026-12-21T12:14:20.283300+00:00",
+  "turns": [
+    {
+      "n": 1,
+      "broker": "On CS-161226-B111486-V1, update the TOB for all categories: optical limit AED 1,000",
+      "attached": [],
+      "max": "Updated the TOB. Updated the optical limit to AED 1,000 as per broker's instruction. replaced \u201cPrescribed Lenses, Frames, Contact lenses and Annual Eye Exam | AED 1,500\u201d \u2192 \u201cPrescribed Lenses, Frames, Contact lenses and Annual Eye Exam | AED 1,000\u201d (table cell, 1\u00d7)\nAccepted by the portal (no read-back check exists for this change).\n\nUpdated the TOB. Updated optical limit to AED 1,000 as per broker's instruction. replaced \u201cPrescribed Lenses, Frames, Contact lenses and Annual Eye Exam | AED 1,500\u201d \u2192 \u201cPrescribed Lenses, Frames, Contact lenses and Annual Eye Exam | AED 1,000\u201d (table cell, 1\u00d7)\nAccepted by the portal (no read-back check exists for this change).\n\nI could not complete \u201cEdit TOB (natural language)\u201d: I couldn't apply that TOB edit (Updated the optical limit to AED 1,000 as per broker's instruction.). Missed: missed: \u201cPrescribed Lenses, Frames, Contact lenses and Annual Eye Exam | AED 1,000\u201d",
+      "outcome": "failed",
+      "action_id": "edit_tob_nl",
+      "seconds": 59.1,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Edit TOB (natural language)\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_3afI6YHLmosCgM9bSaE2vFbc",
+          "label": "Edit TOB (natural language)",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_3afI6YHLmosCgM9bSaE2vFbc",
+          "label": "Edit TOB (natural language)",
+          "status": "done",
+          "kind": "write"
+        },
+        {
+          "type": "status",
+          "text": "Working: Edit TOB (natural language)\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_hCDFXYlV612u8VO7yPDjufDd",
+          "label": "Edit TOB (natural language)",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_hCDFXYlV612u8VO7yPDjufDd",
+          "label": "Edit TOB (natural language)",
+          "status": "done",
+          "kind": "write"
+        },
+        {
+          "type": "status",
+          "text": "Working: Edit TOB (natural language)\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_GoXZLya3uR66wVInfDIpWgU5",
+          "label": "Edit TOB (natural language)",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_GoXZLya3uR66wVInfDIpWgU5",
+          "label": "Edit TOB (natural language)",
+          "status": "failed",
+          "kind": "write",
+          "detail": "I could not complete \u201cEdit TOB (natural language)\u201d: I couldn't apply that TOB edit (Updated the optical limit to AED 1,000 as per broker's instruction.). Missed"
+        }
+      ],
+      "portal_http": [
+        {
+          "method": "POST",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/gets",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 381,
+          "request": "{\"isAscending\": true, \"orderBy\": \"\", \"keyword\": \"CS-161226-B111486-V1\", \"caseNumber\": \"CS-161226-B111486-V1\", \"brokerCompanyName\": \"\", \"brokerName\": \"\", \"clientName\": \"\", \"clientStateName\": \"\", \"status\": 0, \"clientStatus\": 0, \"censusVolume\": 0, \"networkName\": \"\", \"censusVolumeStart\": 0, \"censusVolumeEnd\": 0, \"premiumStart\": 0, \"premiumEnd\": 0, \"pageSize\": 20, \"pageNo\": 1, \"searchForArchived\": false, \"policyHolderType\": -1, \"productID\": 0, \"isExpired\": false, \"assignedBrokerID\": 0, \"includeAllVersions\": false}",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"items\":[{\"id\":111486,\"brmDealStatus\":null,\"caseNumber\":\"CS-161226-B111486-V1\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerName\":\"MaxAI .\",\"clientName\":\"TEST 16-DEC-2026\",\"clientStateName\":\"Dubai\",\"networkName\":\"Neuron\",\"issuanceDate\":\"0001-01-01T00:00:00\",\"policyStartDate\":\"0001-01-01T00:00:00\",\"status\":0,\"censusVolume\":58,\"totalPremium\":938332,\"userCompanyID\":43904,\"createdByUserID\":0,\"productID\":28,\"planNames\":null,\"clientStatus\":0,\"v\u2026 (+375 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111486/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1203,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111486,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-161226-B111486-V1\",\"referenceNumber\":\"B111486\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"050\",\"targetGroupCategory\":6,\"targetGroupCategoryName\":\"SME\u2026 (+214078 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/get/111486",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 108,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"caseID\":111486,\"caseNumber\":\"CS-161226-B111486-V1\",\"quotationPreparedBy\":\"MaxAI .\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"accountHandingPersonEmail\":\"maxai@maxhealth.ae\",\"accountHandlingPersonName\":\"MaxAI  .\",\"clientHandlingMobileNumber\":\"050\",\"clientID\":46322,\"clientName\":\"TEST 16-DEC-2026\",\"clientContactPersonEmail\":\"\",\"clientStatusID\":10,\"targetGroupID\":6,\"networkID\":4,\"productID\":28,\"quotationFrom\":\u2026 (+868 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111486/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1006,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111486,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-161226-B111486-V1\",\"referenceNumber\":\"B111486\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"050\",\"targetGroupCategory\":6,\"targetGroupCategoryName\":\"SME\u2026 (+214084 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111486/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1078,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111486,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-161226-B111486-V1\",\"referenceNumber\":\"B111486\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"050\",\"targetGroupCategory\":6,\"targetGroupCategoryName\":\"SME\u2026 (+214086 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111486/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1047,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111486,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-161226-B111486-V1\",\"referenceNumber\":\"B111486\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"050\",\"targetGroupCategory\":6,\"targetGroupCategoryName\":\"SME\u2026 (+214084 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/tob/edit-tob-case/111486/1",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 452,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"caseID\":111486,\"planID\":0,\"category\":1,\"name\":\"NEURON MAXGLOBAL PREMIUM PLUS_SME TOB Category A.pdf\",\"filePath\":\"C:\\\\inetpub\\\\wwwroot\\\\broker-uat\\\\wwwroot\\\\tob\\\\cs-161226-b111486-v1\\\\NEURON MAXGLOBAL PREMIUM PLUS_SME TOB Category A.pdf\",\"content\":\"<div style='font-family:Arial; width:715px; margin-top:30px;color:#083872;'><div style='width:100%; text-align:center;'>\\n                    <div style='padding-top:5px; color:#083872; fon\u2026 (+98870 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/tob/edit-tob-case/111486/1",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 481,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"caseID\":111486,\"planID\":0,\"category\":1,\"name\":\"NEURON MAXGLOBAL PREMIUM PLUS_SME TOB Category A.pdf\",\"filePath\":\"C:\\\\inetpub\\\\wwwroot\\\\broker-uat\\\\wwwroot\\\\tob\\\\cs-161226-b111486-v1\\\\NEURON MAXGLOBAL PREMIUM PLUS_SME TOB Category A.pdf\",\"content\":\"<div style='font-family:Arial; width:715px; margin-top:30px;color:#083872;'><div style='width:100%; text-align:center;'>\\n                    <div style='padding-top:5px; color:#083872; fon\u2026 (+98870 chars)"
+        },
+        {
+          "method": "POST",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/tob/save-tob-case",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 4099,
+          "request": "{\"caseID\": 111486, \"category\": 1, \"planID\": 0, \"name\": \"NEURON MAXGLOBAL PREMIUM PLUS_SME TOB Category A.pdf\", \"filePath\": \"C:\\\\inetpub\\\\wwwroot\\\\broker-uat\\\\wwwroot\\\\tob\\\\cs-161226-b111486-v1\\\\NEURON MAXGLOBAL PREMIUM PLUS_SME TOB Category A.pdf\", \"fileUrl\": \"https://broker-uat.maxhealth.ae/api/tob/CS-161226-B111486-V1/NEURON MAXGLOBAL PREMIUM PLUS_SME TOB Category A.pdf\", \"networkListUrl\": \"\", \"content\": \"<div style='font-family:Arial; width:715px; margin-top:30px;color:#083872;'><div style='width:100%; text-align:center;'>\\n                    <div style='padding-top:5px; color:#083872; font-weight:900; font-size:20pt;'>TABLE OF BENEFITS</div>\\n                    <div style='padding-top:\u2026 (+98748 chars)",
+          "response": "{\"isSuccess\":true,\"message\":\"The Table of Benefit is saved successfully\",\"additionalMessage\":\"\",\"data\":{\"caseID\":111486,\"planID\":0,\"category\":1,\"name\":\"NEURON MAXGLOBAL PREMIUM PLUS_SME TOB Category A.pdf\",\"filePath\":\"C:\\\\inetpub\\\\wwwroot\\\\broker-uat\\\\wwwroot\\\\tob\\\\cs-161226-b111486-v1\\\\NEURON MAXGLOBAL PREMIUM PLUS_SME TOB Category A.pdf\",\"content\":\"<div style='font-family:Arial; width:715px; margin-top:30px;color:#083872;'><div style='width:100%; text-align:center;'>\\n                    <div \u2026 (+98912 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111486/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1226,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111486,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-161226-B111486-V1\",\"referenceNumber\":\"B111486\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"050\",\"targetGroupCategory\":6,\"targetGroupCategoryName\":\"SME\u2026 (+214096 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/get/111486",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 82,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"caseID\":111486,\"caseNumber\":\"CS-161226-B111486-V1\",\"quotationPreparedBy\":\"MaxAI .\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"accountHandingPersonEmail\":\"maxai@maxhealth.ae\",\"accountHandlingPersonName\":\"MaxAI  .\",\"clientHandlingMobileNumber\":\"050\",\"clientID\":46322,\"clientName\":\"TEST 16-DEC-2026\",\"clientContactPersonEmail\":\"\",\"clientStatusID\":10,\"targetGroupID\":6,\"networkID\":4,\"productID\":28,\"quotationFrom\":\u2026 (+868 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111486/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1009,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111486,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-161226-B111486-V1\",\"referenceNumber\":\"B111486\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"050\",\"targetGroupCategory\":6,\"targetGroupCategoryName\":\"SME\u2026 (+214082 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111486/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1126,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111486,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-161226-B111486-V1\",\"referenceNumber\":\"B111486\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"050\",\"targetGroupCategory\":6,\"targetGroupCategoryName\":\"SME\u2026 (+214096 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111486/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1179,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111486,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-161226-B111486-V1\",\"referenceNumber\":\"B111486\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"050\",\"targetGroupCategory\":6,\"targetGroupCategoryName\":\"SME\u2026 (+214096 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/tob/edit-tob-case/111486/2",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 393,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"caseID\":111486,\"planID\":1091,\"category\":2,\"name\":\"NEURON_MAXGLOBAL PREMIUM PLUS_SME TOB Category B.pdf\",\"filePath\":\"C:\\\\inetpub\\\\wwwroot\\\\broker-uat\\\\wwwroot\\\\tob\\\\cs-161226-b111486-v1\\\\NEURON_MAXGLOBAL PREMIUM PLUS_SME TOB Category B.pdf\",\"content\":\"<div style='font-family:Arial; width:715px; margin-top:30px;color:#083872;'><div style='width:100%; text-align:center;'>\\n                    <div style='padding-top:5px; color:#083872; \u2026 (+99208 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/tob/edit-tob-case/111486/2",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 642,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"caseID\":111486,\"planID\":1091,\"category\":2,\"name\":\"NEURON_MAXGLOBAL PREMIUM PLUS_SME TOB Category B.pdf\",\"filePath\":\"C:\\\\inetpub\\\\wwwroot\\\\broker-uat\\\\wwwroot\\\\tob\\\\cs-161226-b111486-v1\\\\NEURON_MAXGLOBAL PREMIUM PLUS_SME TOB Category B.pdf\",\"content\":\"<div style='font-family:Arial; width:715px; margin-top:30px;color:#083872;'><div style='width:100%; text-align:center;'>\\n                    <div style='padding-top:5px; color:#083872; \u2026 (+99202 chars)"
+        },
+        {
+          "method": "POST",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/tob/save-tob-case",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 4279,
+          "request": "{\"caseID\": 111486, \"category\": 2, \"planID\": 1091, \"name\": \"NEURON_MAXGLOBAL PREMIUM PLUS_SME TOB Category B.pdf\", \"filePath\": \"C:\\\\inetpub\\\\wwwroot\\\\broker-uat\\\\wwwroot\\\\tob\\\\cs-161226-b111486-v1\\\\NEURON_MAXGLOBAL PREMIUM PLUS_SME TOB Category B.pdf\", \"fileUrl\": \"https://broker-uat.maxhealth.ae/api/tob/CS-161226-B111486-V1/NEURON_MAXGLOBAL PREMIUM PLUS_SME TOB Category B.pdf\", \"networkListUrl\": \"https://brokercalculatorblob.blob.core.windows.net/maxhealth/Network_List/61b89b9b-1171-4bb3-9339-ab8708768672.xlsx?sv=2018-03-28&sr=b&sig=qAWHHxTLRAbL4M8ssJzehTdwqxUXiJgGBKNLBkLLsUI%3D&st=2026-12-21T12%3A13%3A51Z&se=2026-12-22T12%3A14%3A51Z&sp=r\", \"content\": \"<div style='font-family:Arial; width:715\u2026 (+99020 chars)",
+          "response": "{\"isSuccess\":true,\"message\":\"The Table of Benefit is saved successfully\",\"additionalMessage\":\"\",\"data\":{\"caseID\":111486,\"planID\":0,\"category\":2,\"name\":\"NEURON_MAXGLOBAL PREMIUM PLUS_SME TOB Category B.pdf\",\"filePath\":\"C:\\\\inetpub\\\\wwwroot\\\\broker-uat\\\\wwwroot\\\\tob\\\\cs-161226-b111486-v1\\\\NEURON_MAXGLOBAL PREMIUM PLUS_SME TOB Category B.pdf\",\"content\":\"<div style='font-family:Arial; width:715px; margin-top:30px;color:#083872;'><div style='width:100%; text-align:center;'>\\n                    <div \u2026 (+98995 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111486/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1053,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111486,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-161226-B111486-V1\",\"referenceNumber\":\"B111486\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"050\",\"targetGroupCategory\":6,\"targetGroupCategoryName\":\"SME\u2026 (+214086 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/get/111486",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 86,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"caseID\":111486,\"caseNumber\":\"CS-161226-B111486-V1\",\"quotationPreparedBy\":\"MaxAI .\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"accountHandingPersonEmail\":\"maxai@maxhealth.ae\",\"accountHandlingPersonName\":\"MaxAI  .\",\"clientHandlingMobileNumber\":\"050\",\"clientID\":46322,\"clientName\":\"TEST 16-DEC-2026\",\"clientContactPersonEmail\":\"\",\"clientStatusID\":10,\"targetGroupID\":6,\"networkID\":4,\"productID\":28,\"quotationFrom\":\u2026 (+868 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111486/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1087,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111486,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-161226-B111486-V1\",\"referenceNumber\":\"B111486\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"050\",\"targetGroupCategory\":6,\"targetGroupCategoryName\":\"SME\u2026 (+214078 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111486/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1826,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111486,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-161226-B111486-V1\",\"referenceNumber\":\"B111486\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"050\",\"targetGroupCategory\":6,\"targetGroupCategoryName\":\"SME\u2026 (+214080 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111486/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1384,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111486,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-161226-B111486-V1\",\"referenceNumber\":\"B111486\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"050\",\"targetGroupCategory\":6,\"targetGroupCategoryName\":\"SME\u2026 (+214082 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/tob/edit-tob-case/111486/3",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 339,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"caseID\":111486,\"planID\":929,\"category\":3,\"name\":\"NEURON MAXGLOBAL PREMIUM_SME TOB Category C.pdf\",\"filePath\":\"C:\\\\inetpub\\\\wwwroot\\\\broker-uat\\\\wwwroot\\\\tob\\\\cs-161226-b111486-v1\\\\NEURON MAXGLOBAL PREMIUM_SME TOB Category C.pdf\",\"content\":\"<div style='font-family:Arial; width:715px; margin-top:30px;color:#083872;'><div style='width:100%; text-align:center;'>\\n                    <div style='padding-top:5px; color:#083872; font-weight\u2026 (+100050 chars)"
+        }
+      ],
+      "case_ref": "CS-161226-B111486-V1",
+      "actions": [
+        {
+          "label": "Open case",
+          "to": "/intake/cases/CS-161226-B111486-V1"
+        },
+        {
+          "label": "Portal actions",
+          "to": "/intake/cases/CS-161226-B111486-V1?tab=runs"
+        }
+      ],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "Max reported an error in applying the update, so requesting a retry is reasonable."
+    },
+    {
+      "n": 2,
+      "broker": "Please try updating the optical limit to AED 1,000 again for all categories.",
+      "attached": [],
+      "max": "I could not complete \u201cEdit TOB (natural language)\u201d: I couldn't apply that TOB edit (Updated the optical limit to AED 1,000 as per broker's instruction.). Missed: missed: \u201cPrescribed Lenses, Frames, Contact lenses and Annual Eye Exam | AED 1,000\u201d\n\nI could not complete \u201cEdit TOB (natural language)\u201d: I couldn't apply that TOB edit (Updated the optical limit to AED 1,000 as per broker's instruction.). Missed: missed: \u201cPrescribed Lenses, Frames, Contact lenses and Annual Eye Exam | AED 1,000\u201d\n\nI could not complete \u201cEdit TOB (natural language)\u201d: I couldn't apply that TOB edit (Updated the optical limit to AED 1,000 as per broker's instruction.). Missed: missed: \u201cPrescribed Lenses, Frames, Contact lenses and Annual Eye Exam | AED 1,000\u201d",
+      "outcome": "failed",
+      "action_id": "edit_tob_nl",
+      "seconds": 39.9,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        },
+        {
+          "type": "status",
+          "text": "Working: Edit TOB (natural language)\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_Vw2vFpcbSoBr8uozzjkUaJR0",
+          "label": "Edit TOB (natural language)",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_Vw2vFpcbSoBr8uozzjkUaJR0",
+          "label": "Edit TOB (natural language)",
+          "status": "failed",
+          "kind": "write",
+          "detail": "I could not complete \u201cEdit TOB (natural language)\u201d: I couldn't apply that TOB edit (Updated the optical limit to AED 1,000 as per broker's instruction.). Missed"
+        },
+        {
+          "type": "status",
+          "text": "Working: Edit TOB (natural language)\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_8BiRRt4gHAJzLS2jZPIytUYI",
+          "label": "Edit TOB (natural language)",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_8BiRRt4gHAJzLS2jZPIytUYI",
+          "label": "Edit TOB (natural language)",
+          "status": "failed",
+          "kind": "write",
+          "detail": "I could not complete \u201cEdit TOB (natural language)\u201d: I couldn't apply that TOB edit (Updated the optical limit to AED 1,000 as per broker's instruction.). Missed"
+        },
+        {
+          "type": "status",
+          "text": "Working: Edit TOB (natural language)\u2026"
+        },
+        {
+          "type": "step",
+          "id": "call_MdP7AY7csLHsqvrvLjKnZYdq",
+          "label": "Edit TOB (natural language)",
+          "status": "running",
+          "kind": "write"
+        },
+        {
+          "type": "step",
+          "id": "call_MdP7AY7csLHsqvrvLjKnZYdq",
+          "label": "Edit TOB (natural language)",
+          "status": "failed",
+          "kind": "write",
+          "detail": "I could not complete \u201cEdit TOB (natural language)\u201d: I couldn't apply that TOB edit (Updated the optical limit to AED 1,000 as per broker's instruction.). Missed"
+        }
+      ],
+      "portal_http": [
+        {
+          "method": "POST",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/gets",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 403,
+          "request": "{\"isAscending\": true, \"orderBy\": \"\", \"keyword\": \"CS-161226-B111486-V1\", \"caseNumber\": \"CS-161226-B111486-V1\", \"brokerCompanyName\": \"\", \"brokerName\": \"\", \"clientName\": \"\", \"clientStateName\": \"\", \"status\": 0, \"clientStatus\": 0, \"censusVolume\": 0, \"networkName\": \"\", \"censusVolumeStart\": 0, \"censusVolumeEnd\": 0, \"premiumStart\": 0, \"premiumEnd\": 0, \"pageSize\": 20, \"pageNo\": 1, \"searchForArchived\": false, \"policyHolderType\": -1, \"productID\": 0, \"isExpired\": false, \"assignedBrokerID\": 0, \"includeAllVersions\": false}",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"items\":[{\"id\":111486,\"brmDealStatus\":null,\"caseNumber\":\"CS-161226-B111486-V1\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerName\":\"MaxAI .\",\"clientName\":\"TEST 16-DEC-2026\",\"clientStateName\":\"Dubai\",\"networkName\":\"Neuron\",\"issuanceDate\":\"0001-01-01T00:00:00\",\"policyStartDate\":\"0001-01-01T00:00:00\",\"status\":0,\"censusVolume\":58,\"totalPremium\":938332,\"userCompanyID\":43904,\"createdByUserID\":0,\"productID\":28,\"planNames\":null,\"clientStatus\":0,\"v\u2026 (+375 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111486/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1227,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111486,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-161226-B111486-V1\",\"referenceNumber\":\"B111486\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"050\",\"targetGroupCategory\":6,\"targetGroupCategoryName\":\"SME\u2026 (+214092 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/get/111486",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 116,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"caseID\":111486,\"caseNumber\":\"CS-161226-B111486-V1\",\"quotationPreparedBy\":\"MaxAI .\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"accountHandingPersonEmail\":\"maxai@maxhealth.ae\",\"accountHandlingPersonName\":\"MaxAI  .\",\"clientHandlingMobileNumber\":\"050\",\"clientID\":46322,\"clientName\":\"TEST 16-DEC-2026\",\"clientContactPersonEmail\":\"\",\"clientStatusID\":10,\"targetGroupID\":6,\"networkID\":4,\"productID\":28,\"quotationFrom\":\u2026 (+868 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111486/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1024,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111486,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-161226-B111486-V1\",\"referenceNumber\":\"B111486\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"050\",\"targetGroupCategory\":6,\"targetGroupCategoryName\":\"SME\u2026 (+214082 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111486/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1020,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111486,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-161226-B111486-V1\",\"referenceNumber\":\"B111486\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"050\",\"targetGroupCategory\":6,\"targetGroupCategoryName\":\"SME\u2026 (+214086 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111486/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1006,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111486,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-161226-B111486-V1\",\"referenceNumber\":\"B111486\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"050\",\"targetGroupCategory\":6,\"targetGroupCategoryName\":\"SME\u2026 (+214092 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/tob/edit-tob-case/111486/1",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 407,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"caseID\":111486,\"planID\":0,\"category\":1,\"name\":\"NEURON MAXGLOBAL PREMIUM PLUS_SME TOB Category A.pdf\",\"filePath\":\"C:\\\\inetpub\\\\wwwroot\\\\broker-uat\\\\wwwroot\\\\tob\\\\cs-161226-b111486-v1\\\\NEURON MAXGLOBAL PREMIUM PLUS_SME TOB Category A.pdf\",\"content\":\"<div style='font-family:Arial; width:715px; margin-top:30px;color:#083872;'><div style='width:100%; text-align:center;'>\\n                    <div style='padding-top:5px; color:#083872; fon\u2026 (+98870 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/get/111486",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 79,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"caseID\":111486,\"caseNumber\":\"CS-161226-B111486-V1\",\"quotationPreparedBy\":\"MaxAI .\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"accountHandingPersonEmail\":\"maxai@maxhealth.ae\",\"accountHandlingPersonName\":\"MaxAI  .\",\"clientHandlingMobileNumber\":\"050\",\"clientID\":46322,\"clientName\":\"TEST 16-DEC-2026\",\"clientContactPersonEmail\":\"\",\"clientStatusID\":10,\"targetGroupID\":6,\"networkID\":4,\"productID\":28,\"quotationFrom\":\u2026 (+868 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111486/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1056,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111486,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-161226-B111486-V1\",\"referenceNumber\":\"B111486\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"050\",\"targetGroupCategory\":6,\"targetGroupCategoryName\":\"SME\u2026 (+214106 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111486/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1032,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111486,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-161226-B111486-V1\",\"referenceNumber\":\"B111486\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"050\",\"targetGroupCategory\":6,\"targetGroupCategoryName\":\"SME\u2026 (+214096 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111486/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1069,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111486,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-161226-B111486-V1\",\"referenceNumber\":\"B111486\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"050\",\"targetGroupCategory\":6,\"targetGroupCategoryName\":\"SME\u2026 (+214080 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/tob/edit-tob-case/111486/2",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 369,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"caseID\":111486,\"planID\":0,\"category\":2,\"name\":\"NEURON_MAXGLOBAL PREMIUM PLUS_SME TOB Category B.pdf\",\"filePath\":\"C:\\\\inetpub\\\\wwwroot\\\\broker-uat\\\\wwwroot\\\\tob\\\\cs-161226-b111486-v1\\\\NEURON_MAXGLOBAL PREMIUM PLUS_SME TOB Category B.pdf\",\"content\":\"<div style='font-family:Arial; width:715px; margin-top:30px;color:#083872;'><div style='width:100%; text-align:center;'>\\n                    <div style='padding-top:5px; color:#083872; fon\u2026 (+98953 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/get/111486",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 85,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"caseID\":111486,\"caseNumber\":\"CS-161226-B111486-V1\",\"quotationPreparedBy\":\"MaxAI .\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"accountHandingPersonEmail\":\"maxai@maxhealth.ae\",\"accountHandlingPersonName\":\"MaxAI  .\",\"clientHandlingMobileNumber\":\"050\",\"clientID\":46322,\"clientName\":\"TEST 16-DEC-2026\",\"clientContactPersonEmail\":\"\",\"clientStatusID\":10,\"targetGroupID\":6,\"networkID\":4,\"productID\":28,\"quotationFrom\":\u2026 (+868 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111486/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1039,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111486,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-161226-B111486-V1\",\"referenceNumber\":\"B111486\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"050\",\"targetGroupCategory\":6,\"targetGroupCategoryName\":\"SME\u2026 (+214078 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111486/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 1207,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111486,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-161226-B111486-V1\",\"referenceNumber\":\"B111486\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"050\",\"targetGroupCategory\":6,\"targetGroupCategoryName\":\"SME\u2026 (+214096 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/case/overview/111486/0/0",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 997,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"id\":111486,\"dealID\":null,\"isFromOldSystem\":false,\"isBOREnabled\":false,\"parentID\":0,\"dealNumber\":null,\"caseNumber\":\"CS-161226-B111486-V1\",\"referenceNumber\":\"B111486\",\"caseStatusID\":1,\"caseStatusName\":\"Draft\",\"brokerCompanyName\":\"DEMO BROKER\",\"brokerUserID\":935,\"brokerName\":\"MaxAI .\",\"brokerEmail\":\"maxai@maxhealth.ae\",\"brokerSecondaryEmail\":\"maxai@maxhealth.ae\",\"brokerMobile\":\"050\",\"targetGroupCategory\":6,\"targetGroupCategoryName\":\"SME\u2026 (+214090 chars)"
+        },
+        {
+          "method": "GET",
+          "host": "broker-uat.maxhealth.ae",
+          "path": "/api/tob/edit-tob-case/111486/3",
+          "as": "maxai@maxhealth.ae",
+          "query": "",
+          "status": 200,
+          "ms": 228,
+          "request": "",
+          "response": "{\"isSuccess\":true,\"message\":\"\",\"additionalMessage\":\"\",\"data\":{\"caseID\":111486,\"planID\":929,\"category\":3,\"name\":\"NEURON MAXGLOBAL PREMIUM_SME TOB Category C.pdf\",\"filePath\":\"C:\\\\inetpub\\\\wwwroot\\\\broker-uat\\\\wwwroot\\\\tob\\\\cs-161226-b111486-v1\\\\NEURON MAXGLOBAL PREMIUM_SME TOB Category C.pdf\",\"content\":\"<div style='font-family:Arial; width:715px; margin-top:30px;color:#083872;'><div style='width:100%; text-align:center;'>\\n                    <div style='padding-top:5px; color:#083872; font-weight\u2026 (+100052 chars)"
+        }
+      ],
+      "case_ref": "CS-161226-B111486-V1",
+      "actions": [
+        {
+          "label": "Open case",
+          "to": "/intake/cases/CS-161226-B111486-V1"
+        }
+      ],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "Max is unable to complete the requested update due to repeated errors."
+    },
+    {
+      "n": 3,
+      "broker": "Please escalate this issue to technical support for resolution.",
+      "attached": [],
+      "max": "I recommend contacting technical support directly through the MaxHealth support portal or your usual support contact method. They will be able to assist you with this issue. If there's anything else I can help with, please let me know!",
+      "outcome": "answered",
+      "action_id": "chat",
+      "seconds": 5.3,
+      "cards": [],
+      "steps": [
+        {
+          "type": "status",
+          "text": "Thinking\u2026"
+        }
+      ],
+      "portal_http": [],
+      "case_ref": "CS-161226-B111486-V1",
+      "actions": [],
+      "files": null,
+      "new_case_form": null,
+      "simulator_note": "Max cannot complete the update, and escalation to technical support is recommended."
+    }
+  ],
+  "end_reason": "goal reached / stopped by simulator: Max cannot complete the update, and escalation to technical support is recommended.",
+  "case_ref_final": "CS-161226-B111486-V1",
+  "ledger": [
+    {
+      "id": 902,
+      "action": "edit_tob_nl",
+      "status": "executed",
+      "case": "CS-161226-B111486-V1",
+      "portal_id": "111486",
+      "summary": "Edit TOB (natural language) on CS-161226-B111486-V1",
+      "error": null,
+      "verification": {
+        "text": "Accepted by the portal (no read-back check exists for this change).",
+        "checks": [],
+        "verified": null
+      },
+      "new_version": null,
+      "undo_available": false,
+      "slots": {
+        "tob_instruction": "set optical limit to AED 1,000",
+        "plan_category_id": "A",
+        "case_ref_or_portal_id": "CS-161226-B111486-V1"
+      }
+    },
+    {
+      "id": 903,
+      "action": "edit_tob_nl",
+      "status": "executed",
+      "case": "CS-161226-B111486-V1",
+      "portal_id": "111486",
+      "summary": "Edit TOB (natural language) on CS-161226-B111486-V1",
+      "error": null,
+      "verification": {
+        "text": "Accepted by the portal (no read-back check exists for this change).",
+        "checks": [],
+        "verified": null
+      },
+      "new_version": null,
+      "undo_available": false,
+      "slots": {
+        "tob_instruction": "set optical limit to AED 1,000",
+        "plan_category_id": "B",
+        "case_ref_or_portal_id": "CS-161226-B111486-V1"
+      }
+    },
+    {
+      "id": 904,
+      "action": "edit_tob_nl",
+      "status": "failed",
+      "case": "CS-161226-B111486-V1",
+      "portal_id": "111486",
+      "summary": "Edit TOB (natural language) on CS-161226-B111486-V1",
+      "error": "I couldn't apply that TOB edit (Updated the optical limit to AED 1,000 as per broker's instruction.). Missed: missed: \u201cPrescribed Lenses, Frames, Contact lenses and Annual Eye Exam | AED 1,000\u201d",
+      "verification": null,
+      "new_version": null,
+      "undo_available": false,
+      "slots": {
+        "tob_instruction": "set optical limit to AED 1,000",
+        "plan_category_id": "C",
+        "case_ref_or_portal_id": "CS-161226-B111486-V1"
+      }
+    },
+    {
+      "id": 905,
+      "action": "edit_tob_nl",
+      "status": "failed",
+      "case": "CS-161226-B111486-V1",
+      "portal_id": "111486",
+      "summary": "Edit TOB (natural language) on CS-161226-B111486-V1",
+      "error": "I couldn't apply that TOB edit (Updated the optical limit to AED 1,000 as per broker's instruction.). Missed: missed: \u201cPrescribed Lenses, Frames, Contact lenses and Annual Eye Exam | AED 1,000\u201d",
+      "verification": null,
+      "new_version": null,
+      "undo_available": false,
+      "slots": {
+        "tob_instruction": "update the optical limit to AED 1,000",
+        "plan_category_id": "A",
+        "case_ref_or_portal_id": "CS-161226-B111486-V1"
+      }
+    },
+    {
+      "id": 906,
+      "action": "edit_tob_nl",
+      "status": "failed",
+      "case": "CS-161226-B111486-V1",
+      "portal_id": "111486",
+      "summary": "Edit TOB (natural language) on CS-161226-B111486-V1",
+      "error": "I couldn't apply that TOB edit (Updated the optical limit to AED 1,000 as per broker's instruction.). Missed: missed: \u201cPrescribed Lenses, Frames, Contact lenses and Annual Eye Exam | AED 1,000\u201d",
+      "verification": null,
+      "new_version": null,
+      "undo_available": false,
+      "slots": {
+        "tob_instruction": "update the optical limit to AED 1,000",
+        "plan_category_id": "B",
+        "case_ref_or_portal_id": "CS-161226-B111486-V1"
+      }
+    },
+    {
+      "id": 907,
+      "action": "edit_tob_nl",
+      "status": "failed",
+      "case": "CS-161226-B111486-V1",
+      "portal_id": "111486",
+      "summary": "Edit TOB (natural language) on CS-161226-B111486-V1",
+      "error": "I couldn't apply that TOB edit (Updated the optical limit to AED 1,000 as per broker's instruction.). Missed: missed: \u201cPrescribed Lenses, Frames, Contact lenses and Annual Eye Exam | AED 1,000\u201d",
+      "verification": null,
+      "new_version": null,
+      "undo_available": false,
+      "slots": {
+        "tob_instruction": "update the optical limit to AED 1,000",
+        "plan_category_id": "C",
+        "case_ref_or_portal_id": "CS-161226-B111486-V1"
+      }
+    }
+  ],
+  "finished": "2026-12-21T12:16:09.425767+00:00"
+}

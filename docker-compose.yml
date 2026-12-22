@@ -5,11 +5,57 @@ services:
     container_name: maxhealth-ai
     ports:
     - "8000:8000"
+    env_file:
+    - .env
     environment:
-    - PYTHONUNBUFFERED=1
+    # Shared UAT Postgres (DB_Maxhealth_Combined_uat). Override only via .env AGENT_DB_URL.
+    - AGENT_DB_URL=${AGENT_DB_URL}
+    - AGENT_DB_SCHEMA=${AGENT_DB_SCHEMA:-ai_agent}
+    - AGENT_STORAGE_DIR=/app/intake-files
+    # Override via .env; keep in sync with OPS_API_URL (ngrok or host.docker.internal)
+    # - OPS_API_URL=${OPS_API_URL:-https://dramatic-rewind-panorama.ngrok-free.dev}
+    - OPS_API_URL=${OPS_API_URL:-}
+    # Mount local app code so detection fixes apply without rebuilding the image
+    volumes:
+    - ./app:/app/app
+    # Shared with the intake worker: portal uploads and email attachments
+    - ./intake-files:/app/intake-files
+    # Heavy TOB jobs (multi-category + Textract) need a long timeout and fewer workers
+    # to avoid WORKER TIMEOUT / OOM kills under parallel category processing.
+    command:
+      [
+        "gunicorn",
+        "-k", "uvicorn.workers.UvicornWorker",
+        "app.main:app",
+        "-w", "2",
+        "-b", "0.0.0.0:8000",
+        "--timeout", "600",
+        "--graceful-timeout", "60",
+      ]
     restart: unless-stopped
     networks:
     - maxhealth-ai
+
+  # Intake agent worker: email/portal processing, reminders, Graph subscription renewal.
+  maxhealth-intake-worker:
+    image: sisgain3009/maxhealth-ai:latest
+    container_name: maxhealth-intake-worker
+    env_file:
+    - .env
+    environment:
+    - AGENT_DB_URL=${AGENT_DB_URL}
+    - AGENT_DB_SCHEMA=${AGENT_DB_SCHEMA:-ai_agent}
+    - AGENT_STORAGE_DIR=/app/intake-files
+    # - OPS_API_URL=${OPS_API_URL:-https://dramatic-rewind-panorama.ngrok-free.dev}
+    - OPS_API_URL=${OPS_API_URL:-}
+    volumes:
+    - ./app:/app/app
+    - ./intake-files:/app/intake-files
+    command: ["sh", "-c", "alembic -c app/agents/alembic.ini upgrade head && python -m app.agents.worker"]
+    restart: unless-stopped
+    networks:
+    - maxhealth-ai
+
 networks:
   maxhealth-ai:
     driver: bridge

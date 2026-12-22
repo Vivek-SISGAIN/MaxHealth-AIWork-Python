@@ -1,0 +1,19 @@
+﻿{
+    "tobFiles":  [
+                     {
+                         "path":  "CIGNA SC.pdf",
+                         "category":  "A",
+                         "base64_data":  "data:application/pdf;base64,"
+                     },
+                     {
+                         "path":  "CIGNA SC.pdf",
+                         "category":  "B",
+                         "base64_data":  "data:application/pdf;base64,"
+                     },
+                     {
+                         "path":  "CIGNA SC.pdf",
+                         "category":  "C",
+                         "base64_data":  "data:application/pdf;base64,"
+                     }
+                 ]
+}
