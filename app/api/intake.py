@@ -475,9 +475,9 @@ def list_cases(
     """Fast list from intake DB. Origin is filtered in SQL so Source filter is correct."""
     from sqlalchemy import or_, text
 
-    from app.integrations.portal_case_sync import ORIGIN_AGENT, ORIGIN_BROKER_PORTAL
+    from app.integrations.portal_case_sync import ORIGIN_AGENT, ORIGIN_BROKER_PORTAL, individual_case_clause
 
-    query = db.query(IntakeCase)
+    query = db.query(IntakeCase).filter(individual_case_clause())
     if status:
         query = query.filter(IntakeCase.status == status)
     if channel:
@@ -543,12 +543,19 @@ def list_active_portal_cases(
     Read-only (fast). Agent-created cases on this page are tagged via intake DB lookup.
     """
     from app.integrations.broker_case_create import BrokerCaseCreateError, BrokerCaseCreator
-    from app.integrations.portal_case_sync import ORIGIN_AGENT, SOURCE_LABELS, _filter_payload, case_origin, case_source
+    from app.integrations.portal_case_sync import (
+        ORIGIN_AGENT,
+        SOURCE_LABELS,
+        _filter_payload,
+        case_origin,
+        case_source,
+        tag_individual,
+    )
 
     try:
         creator = BrokerCaseCreator()
         creator.ensure_auth()
-        payload = _filter_payload(page, page_size, include_archived=False)
+        payload = _filter_payload(page, page_size, include_archived=False, individual_only=True)
         if keyword.strip():
             payload["keyword"] = keyword.strip()
         resp = creator.http.post(
@@ -558,7 +565,7 @@ def list_active_portal_cases(
         )
         body = creator._unwrap(resp, expect_success=True)
         data = body.get("data") if isinstance(body, dict) else {}
-        items = (data or {}).get("items") or []
+        items = tag_individual([i for i in ((data or {}).get("items") or []) if isinstance(i, dict)])
         total = int((data or {}).get("totalRecordCount") or 0)
     except BrokerCaseCreateError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
@@ -1243,13 +1250,13 @@ def _live_catchup_confirmations(
 
     key = (x_user_id or "_anon_").strip().lower()
     now_m = _time.monotonic()
-    if not force and now_m - _CONFIRM_SYNC_LAST.get(key, 0.0) < 30.0:
+    if not force and now_m - _CONFIRM_SYNC_LAST.get(key, 0.0) < 90.0:
         return
     _CONFIRM_SYNC_LAST[key] = now_m
     try:
         from app.agents.intake import confirmation
         from app.integrations.broker_case_create import BrokerCaseCreator
-        from app.integrations.portal_case_sync import _filter_payload, fetch_portal_cases_page, upsert_portal_case
+        from app.integrations.portal_case_sync import _filter_payload, fetch_portal_cases_page, tag_individual, upsert_portal_case
 
         if not confirmation.enabled(db):
             return
@@ -1257,12 +1264,12 @@ def _live_catchup_confirmations(
         creator.ensure_auth()
         rows, _total = fetch_portal_cases_page(creator, page_no=1, page_size=25, include_archived=False)
         try:
-            ep = _filter_payload(1, 15, include_archived=False)
+            ep = _filter_payload(1, 15, include_archived=False, individual_only=True)
             ep["status"] = 5  # Emailed anywhere in Active Cases (even older pages)
             eresp = creator.http.post(f"{creator.broker_base}/api/case/gets", headers=creator._headers(), json=ep, timeout=8.0)
             ebody = creator._unwrap(eresp, expect_success=True)
             edata = ebody.get("data") if isinstance(ebody, dict) else ebody
-            erows = (edata.get("items") if isinstance(edata, dict) else None) or []
+            erows = tag_individual([r for r in ((edata.get("items") if isinstance(edata, dict) else None) or []) if isinstance(r, dict)])
             seen_ids = {r.get("id") for r in rows if isinstance(r, dict)}
             for er in erows:
                 if isinstance(er, dict) and er.get("id") not in seen_ids:
@@ -1347,7 +1354,10 @@ def list_confirmations(
     stage = cast(IntakeCase.details, JSONB)["confirmation"]["stage"].astext
     has_items = func.jsonb_array_length(func.coalesce(cast(IntakeCase.details, JSONB)["confirmation"]["items"], cast("[]", JSONB))) > 0
 
+    from app.integrations.portal_case_sync import individual_case_clause
+
     def _scoped(qry):
+        qry = qry.filter(individual_case_clause())
         return qry.filter(scope_clause) if scope_clause is not None else qry
 
     counts = {

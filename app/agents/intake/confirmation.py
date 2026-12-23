@@ -266,7 +266,7 @@ def portal_offer_sent(nid: Optional[str]) -> bool:
             found = bool(_extract_file_payload(body).get("file_url"))
     except Exception:
         return False  # transient auth/network failure: don't cache False
-    ttl = 1800.0 if found else 45.0
+    ttl = 1800.0 if found else 600.0
     with _OFFER_SENT_LOCK:
         _OFFER_SENT_CACHE[key] = (now_m + ttl, found)
     return found
@@ -1622,6 +1622,8 @@ def _unstarted_emailed(db: Session, limit: int) -> List[IntakeCase]:
     """Emailed / Offered cases (agent or Broker Portal) that have no confirmation checklist yet, newest first."""
     from sqlalchemy import or_
 
+    from app.integrations.portal_case_sync import individual_case_clause
+
     status = _portal_status_col()
     return (
         db.query(IntakeCase)
@@ -1629,6 +1631,7 @@ def _unstarted_emailed(db: Session, limit: int) -> List[IntakeCase]:
             _stage_col().is_(None),
             IntakeCase.status != CaseStatus.CLOSED,
             or_(status.ilike("%emailed%"), status.ilike("%offered%")),
+            individual_case_clause(),
         )
         .order_by(_newest_first())
         .limit(limit)
@@ -1664,6 +1667,8 @@ def watch_recent_draft_offers(
         return 0
     since = _now() - timedelta(days=max(days, 1))
     if cases is None:
+        from app.integrations.portal_case_sync import individual_case_clause
+
         status = _portal_status_col()
         pool = (
             db.query(IntakeCase)
@@ -1671,6 +1676,7 @@ def watch_recent_draft_offers(
                 _stage_col().is_(None),
                 IntakeCase.status != CaseStatus.CLOSED,
                 status.ilike("%draft%"),
+                individual_case_clause(),
             )
             .order_by(_newest_first())
             .limit(max_checks * 3)

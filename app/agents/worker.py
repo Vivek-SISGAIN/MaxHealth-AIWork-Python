@@ -40,11 +40,12 @@ def _sync_portal_cases_job(db: Session, _payload: Dict[str, Any]) -> None:
     from app.integrations.portal_case_context import sync_recent_portal_cases
 
     try:
-        result = sync_recent_portal_cases(db, pages=5, page_size=200)
+        result = sync_recent_portal_cases(db, pages=2, page_size=200)
     except BrokerCaseCreateError as exc:
         print(f"WARNING: portal sync skipped, cannot sign in to the Broker Portal: {exc}")
         return
     print(f"DEBUG: portal sync job {result}")
+    _tag_individual_cases_once(db)
     # Cases that just turned Emailed: work out the missing confirmation documents (nothing is emailed from here).
     try:
         from app.agents.intake import confirmation
@@ -65,6 +66,28 @@ def _sync_portal_cases_job(db: Session, _payload: Dict[str, Any]) -> None:
     except Exception as exc:
         db.rollback()
         print(f"DEBUG: broker directory refresh failed: {exc}")
+
+
+_INDIVIDUAL_BACKFILL_STATE = "portal_individual_backfill_v1"
+
+
+def _tag_individual_cases_once(db: Session) -> None:
+    """Cases synced before the Individual filter carry no policy type: read every Individual case once to tag them."""
+    from app.agents.settings_store import get_state, set_state
+    from app.integrations.portal_case_context import upsert_portal_rows
+    from app.integrations.portal_case_sync import fetch_portal_cases
+
+    if get_state(db, _INDIVIDUAL_BACKFILL_STATE):
+        return
+    try:
+        rows = fetch_portal_cases(page_size=200, individual_only=True)
+        result = upsert_portal_rows(db, rows)
+        set_state(db, _INDIVIDUAL_BACKFILL_STATE, {"rows": len(rows)})
+        db.commit()
+        print(f"DEBUG: tagged Individual cases from the Broker Portal: {result}")
+    except Exception as exc:
+        db.rollback()
+        print(f"DEBUG: Individual case tagging failed (retried next sync): {exc}")
 
 
 def _upsert_portal_rows_job(db: Session, payload: Dict[str, Any]) -> None:

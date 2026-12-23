@@ -177,7 +177,22 @@ def _case_ref_for(display: str, numeric_id: str) -> str:
     return "CS-UNKNOWN"
 
 
-def _filter_payload(page_no: int, page_size: int, include_archived: bool = False) -> Dict[str, Any]:
+INDIVIDUAL_POLICY_HOLDER_TYPE = 1  # .NET PolicyHolderType.Individual; list rows carry no type, only the filter knows
+
+
+def individual_case_clause():
+    """SQL filter: cases MaxAI works on. Broker Portal cases count only once a sync tagged them Individual."""
+    from sqlalchemy import text
+
+    return text(
+        "(coalesce((details->>'synced_from_portal')::boolean, false) IS NOT TRUE "
+        "OR (details->'portal_sync'->>'individual')::boolean IS TRUE)"
+    )
+
+
+def _filter_payload(
+    page_no: int, page_size: int, include_archived: bool = False, *, individual_only: bool = False
+) -> Dict[str, Any]:
     """
     Exact Active Cases filter from BrokerPortal-Frontend `filterParam` + getCases().
     Frontend stores pageNo 0-based and posts pageNo+1 to /api/case/gets.
@@ -202,7 +217,7 @@ def _filter_payload(page_no: int, page_size: int, include_archived: bool = False
         "pageSize": page_size,
         "pageNo": page_no,  # 1-based (Active list sends filter.pageNo + 1)
         "searchForArchived": include_archived,
-        "policyHolderType": -1,
+        "policyHolderType": INDIVIDUAL_POLICY_HOLDER_TYPE if individual_only else -1,
         "productID": 0,
         "isExpired": False,
         "assignedBrokerID": 0,
@@ -216,9 +231,10 @@ def fetch_portal_cases_page(
     page_no: int,
     page_size: int,
     include_archived: bool = False,
+    individual_only: bool = True,
 ) -> Tuple[List[Dict[str, Any]], int]:
-    """One Active Cases page → (items, totalRecordCount)."""
-    payload = _filter_payload(page_no, page_size, include_archived=include_archived)
+    """One Active Cases page → (items, totalRecordCount). Individual cases only unless asked otherwise."""
+    payload = _filter_payload(page_no, page_size, include_archived=include_archived, individual_only=individual_only)
     resp = creator.http.post(
         f"{creator.broker_base}/api/case/gets",
         headers=creator._headers(),
@@ -232,7 +248,18 @@ def fetch_portal_cases_page(
     if not isinstance(items, list):
         items = []
     total = int(data.get("totalRecordCount") or data.get("TotalRecordCount") or 0)
-    return [i for i in items if isinstance(i, dict)], total
+    rows = [i for i in items if isinstance(i, dict)]
+    if individual_only:
+        tag_individual(rows)
+    return rows, total
+
+
+def tag_individual(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Mark rows fetched with the Individual filter, so the sync records the policy type on the case."""
+    for row in rows:
+        if isinstance(row, dict):
+            row["_individual"] = True
+    return rows
 
 
 def fetch_portal_cases(
@@ -241,6 +268,7 @@ def fetch_portal_cases(
     page_size: int = 200,
     max_pages: int = 500,
     include_archived: bool = False,
+    individual_only: bool = True,
 ) -> List[Dict[str, Any]]:
     """Fetch all Active Cases pages (follows totalRecordCount; no silent 5k cap)."""
     creator = creator or BrokerCaseCreator()
@@ -252,7 +280,7 @@ def fetch_portal_cases(
     total = 0
     for page in range(1, max_pages + 1):
         items, total = fetch_portal_cases_page(
-            creator, page_no=page, page_size=page_size, include_archived=include_archived
+            creator, page_no=page, page_size=page_size, include_archived=include_archived, individual_only=individual_only
         )
         if not items:
             break
@@ -313,6 +341,7 @@ def _sync_meta(row: Dict[str, Any], census: Any, network: Any, version: Any, pol
         "assigned_to": row.get("assignedTo"),
         "assigned_to_agent": row.get("assignedToAgent"),
         "brm_deal_status": row.get("brmDealStatus"),
+        **({"individual": True} if row.get("_individual") else {}),
         "synced_at": datetime.now(timezone.utc).isoformat(),
     }
 
@@ -341,8 +370,11 @@ def _apply_portal_fields(
         details["synced_from_portal"] = True
     if numeric_id:
         details["portal_numeric_id"] = numeric_id
-    previous_display = str((details.get("portal_sync") or {}).get("display_status") or "").strip().lower()
+    previous_sync = details.get("portal_sync") or {}
+    previous_display = str(previous_sync.get("display_status") or "").strip().lower()
     details["portal_sync"] = _sync_meta(row, census, network, version, policy_start)
+    if previous_sync.get("individual"):
+        details["portal_sync"]["individual"] = True
     # The sync saw the case turn Emailed (it was something else a moment ago): the confirmation-document
     # request can start from this when "confirm_docs_on_portal_emailed" is on (see intake/confirmation.py).
     if previous_display and "emailed" not in previous_display and "emailed" in str(row.get("displayStatus") or "").lower():
@@ -370,6 +402,8 @@ def _portal_unchanged(case: IntakeCase, fields: Dict[str, Any]) -> bool:
     old = {k: v for k, v in (details.get("portal_sync") or {}).items() if k != "synced_at"}
     new = _sync_meta(fields["row"], fields["census"], fields["network"], fields["version"], fields["policy_start"])
     new.pop("synced_at", None)
+    if "individual" not in new:
+        old.pop("individual", None)
     if old != new:
         return False
     if fields["numeric_id"] and str(details.get("portal_numeric_id") or "") != fields["numeric_id"]:
