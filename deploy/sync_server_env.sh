@@ -24,6 +24,13 @@ for compose in "$DEPLOY_DIR"/docker-compose.yml "$DEPLOY_DIR"/docker-compose.yam
 done
 [ -n "$ENV_FILE" ] || ENV_FILE="$DEPLOY_DIR/.env"
 echo "env file: $ENV_FILE"
+# Layout of the deployment (values masked) so the log shows how settings reach the container.
+echo "--- files:"; ls -la "$DEPLOY_DIR" | awk '{print $1, $3, $NF}'
+for f in "$DEPLOY_DIR"/docker-compose.yml "$DEPLOY_DIR"/deploy.sh; do
+  [ -f "$f" ] || continue
+  echo "--- $f (values masked):"
+  sed -E -e 's/(=).+$/\1…/' -e 's/((KEY|SECRET|PASSWORD|TOKEN)[A-Z_]*:[[:space:]]*).+$/\1…/I' "$f"
+done
 
 touch "$ENV_FILE"
 cp -p "$ENV_FILE" "$ENV_FILE.bak-$(date +%Y%m%d%H%M%S)"
