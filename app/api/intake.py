@@ -1276,37 +1276,20 @@ def _confirmation_scope_clause(db: Session, x_user_id: Optional[str]):
 
 def _small_lookup(db: Session, rows: List[Dict[str, Any]]) -> Dict[str, IntakeCase]:
     """Targeted lookup for a small batch of portal rows (avoids scanning all 25k intake_cases)."""
-    from sqlalchemy import cast, or_
-    from sqlalchemy.dialects.postgresql import JSONB
-    from app.integrations.portal_case_sync import _display_id
+    from app.integrations.portal_case_sync import lookup_for_rows
 
-    displays = {d for r in rows if isinstance(r, dict) for d in [_display_id(r)] if d}
-    num_ids = {str(r.get("id")).strip() for r in rows if isinstance(r, dict) and r.get("id") is not None}
-    clauses = []
-    if displays:
-        clauses.extend([IntakeCase.case_ref.in_(displays), IntakeCase.portal_case_id.in_(displays)])
-    if num_ids:
-        clauses.append(cast(IntakeCase.details, JSONB)["portal_numeric_id"].astext.in_(num_ids))
-    if not clauses:
-        return {}
-    index: Dict[str, IntakeCase] = {}
-    for row in db.query(IntakeCase).filter(or_(*clauses)).all():
-        if row.case_ref:
-            index[f"ref:{row.case_ref.upper()}"] = row
-        if row.portal_case_id:
-            pid = str(row.portal_case_id).strip().upper()
-            index[f"portal:{pid}"] = row
-        numeric = str((row.details or {}).get("portal_numeric_id") or "").strip()
-        if numeric:
-            index[f"num:{numeric}"] = row
-    return index
+    return lookup_for_rows(db, rows)
 
 
 def _live_catchup_confirmations(
     db: Session, x_user_id: Optional[str], *, force: bool = False, max_analyse: int = 2
 ) -> None:
-    """Pull the newest Active Cases using the viewer's own portal session and analyse any newly Emailed ones."""
+    """Pull the newest Active Cases using the viewer's own portal session and analyse any newly Emailed ones.
+    UAT Drafts with an offer letter are left to the worker: that portal check takes seconds per case."""
     import time as _time
+    from datetime import datetime, timedelta, timezone
+
+    from app.agents.settings_store import get_setting
 
     key = (x_user_id or "_anon_").strip().lower()
     now_m = _time.monotonic()
@@ -1348,6 +1331,11 @@ def _live_catchup_confirmations(
             if c is not None:
                 touched_cases.append(c)
         db.commit()
+        try:
+            window_days = int(get_setting(db, "confirm_watch_days") or 60)
+        except (TypeError, ValueError):
+            window_days = 60
+        since = datetime.now(timezone.utc) - timedelta(days=max(window_days, 1))
         analysed_emailed = 0
         for c in touched_cases:
             if analysed_emailed >= max_analyse:
@@ -1355,6 +1343,9 @@ def _live_catchup_confirmations(
             disp = str(((c.details or {}).get("portal_sync") or {}).get("display_status") or "").lower()
             blk = confirmation.block_of(c)
             needs_repair = blk.get("stage") == confirmation.STAGE_ANALYSED and not blk.get("portal_status")
+            issued = confirmation._issued_on(c)
+            if not needs_repair and issued is not None and issued < since:
+                continue
             if needs_repair or (confirmation.stage_of(c) is None and ("emailed" in disp or "offered" in disp)):
                 try:
                     confirmation.analyse(
@@ -1368,8 +1359,6 @@ def _live_catchup_confirmations(
                     print(f"DEBUG: live confirmation analyse failed for {c.case_ref}: {exc}")
         if analysed_emailed:
             db.commit()
-        if analysed_emailed < max_analyse:
-            confirmation.watch_recent_draft_offers(db, cases=touched_cases, days=7, max_checks=6)
     except Exception as exc:
         try:
             db.rollback()

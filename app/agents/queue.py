@@ -27,6 +27,7 @@ class JobType:
     SYNC_PORTAL_CASES = "sync_portal_cases"  # pull recent Active Cases into intake for MaxAI
     UPSERT_PORTAL_ROWS = "upsert_portal_rows"  # upsert a page of Active Cases rows
     PORTAL_WATCH = "portal_watch"  # flag stalled portal cases (Emailed / Draft) into the review queue
+    WATCH_OFFER_LETTERS = "watch_offer_letters"  # newest Drafts with an offer letter (UAT emailed) -> document collection
     IMPORT_OUTLOOK_PUSH = "import_outlook_push"  # new mail in a user's connected inbox -> Max
     RENEW_OUTLOOK_PUSH = "renew_outlook_push"  # keep per-user Graph subscriptions alive
 

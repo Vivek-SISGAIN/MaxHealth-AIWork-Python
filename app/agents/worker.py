@@ -25,6 +25,7 @@ DELTA_POLL_MINUTES = 5
 REMINDER_MINUTES = 60
 SUBSCRIPTION_RENEW_HOURS = 12
 PORTAL_SYNC_MINUTES = 5
+OFFER_WATCH_MINUTES = 2
 
 _running = True
 
@@ -66,6 +67,34 @@ def _sync_portal_cases_job(db: Session, _payload: Dict[str, Any]) -> None:
     except Exception as exc:
         db.rollback()
         print(f"DEBUG: broker directory refresh failed: {exc}")
+
+
+def _watch_offer_letters_job(db: Session, _payload: Dict[str, Any]) -> None:
+    """Newest Active Cases page, then a few Draft cases checked for an offer letter (UAT reverts emailed cases to Draft)."""
+    from app.agents.intake import confirmation
+    from app.integrations.broker_case_create import BrokerCaseCreateError, BrokerCaseCreator
+    from app.integrations.portal_case_sync import fetch_portal_cases_page, lookup_for_rows, upsert_portal_case
+
+    if not confirmation.enabled(db):
+        return
+    try:
+        creator = BrokerCaseCreator()
+        creator.ensure_auth()
+        rows, _total = fetch_portal_cases_page(creator, page_no=1, page_size=25)
+        index = lookup_for_rows(db, rows)
+        for row in rows:
+            if isinstance(row, dict):
+                upsert_portal_case(db, row, index=index)
+        db.commit()
+    except BrokerCaseCreateError as exc:
+        print(f"WARNING: offer-letter watch skipped, cannot sign in to the Broker Portal: {exc}")
+        return
+    except Exception as exc:
+        db.rollback()
+        print(f"WARNING: offer-letter watch could not refresh the newest cases: {exc}")
+    found = confirmation.watch_recent_draft_offers(db, days=7, max_checks=3)
+    if found:
+        print(f"DEBUG: offer-letter watch added {found} case(s) to document collection")
 
 
 _INDIVIDUAL_BACKFILL_STATE = "portal_individual_backfill_v1"
@@ -113,6 +142,7 @@ def _handlers() -> Dict[str, Callable[[Session, Dict[str, Any]], None]]:
         JobType.SYNC_PORTAL_CASES: _sync_portal_cases_job,
         JobType.UPSERT_PORTAL_ROWS: _upsert_portal_rows_job,
         JobType.PORTAL_WATCH: lambda db, _p: _portal_watch_job(db),
+        JobType.WATCH_OFFER_LETTERS: _watch_offer_letters_job,
         JobType.IMPORT_OUTLOOK_PUSH: _import_outlook_push_job,
         JobType.RENEW_OUTLOOK_PUSH: _renew_outlook_push_job,
     }
@@ -181,6 +211,7 @@ def schedule_periodic(db: Session) -> None:
         dedupe_key=f"portal_sync:{_bucket(PORTAL_SYNC_MINUTES)}",
         max_attempts=2,
     )
+    enqueue(db, JobType.WATCH_OFFER_LETTERS, dedupe_key=f"offer_watch:{_bucket(OFFER_WATCH_MINUTES)}", max_attempts=1)
     # Stalled-case watch: a few times a day, reads synced data only
     enqueue(db, JobType.PORTAL_WATCH, dedupe_key=f"portal_watch:{_bucket(6 * 60)}", max_attempts=2)
 

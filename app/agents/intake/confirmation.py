@@ -225,6 +225,18 @@ import time as _time
 _OFFER_SENT_LOCK = threading.Lock()
 # portal numeric id -> (expires_monotonic, has_offer_pdf)
 _OFFER_SENT_CACHE: Dict[str, Tuple[float, bool]] = {}
+# get-offer-letter rebuilds the PDF on every call (~5s on UAT) and the portal serves those calls one at a time,
+# so parallel checks time out: check sequentially, with a generous timeout, and remember a found letter.
+_OFFER_CHECK_TIMEOUT_SECONDS = 25.0
+_OFFER_FOUND_TTL_SECONDS = 24 * 3600.0
+_OFFER_MISSING_TTL_SECONDS = 4 * 60.0
+
+
+def offer_check_expiry(nid: Optional[str]) -> Optional[float]:
+    """Monotonic time the cached offer-letter answer for this case expires; None when never checked."""
+    with _OFFER_SENT_LOCK:
+        hit = _OFFER_SENT_CACHE.get(str(nid or "").strip())
+    return hit[0] if hit else None
 
 
 def _status_id(ov: Optional[Dict[str, Any]]) -> Optional[int]:
@@ -259,14 +271,15 @@ def portal_offer_sent(nid: Optional[str]) -> bool:
         resp = creator.http.get(
             f"{creator.broker_base}/api/case/get-offer-letter/{key}",
             headers=creator._headers(),
-            timeout=8.0,
+            timeout=_OFFER_CHECK_TIMEOUT_SECONDS,
         )
         body = resp.json() if resp.content else {}
         if resp.status_code < 400 and isinstance(body, dict) and body.get("isSuccess") is not False:
             found = bool(_extract_file_payload(body).get("file_url"))
-    except Exception:
+    except Exception as exc:
+        print(f"WARNING: offer-letter check failed for portal case {key}: {type(exc).__name__}: {exc}")
         return False  # transient auth/network failure: don't cache False
-    ttl = 1800.0 if found else 600.0
+    ttl = _OFFER_FOUND_TTL_SECONDS if found else _OFFER_MISSING_TTL_SECONDS
     with _OFFER_SENT_LOCK:
         _OFFER_SENT_CACHE[key] = (now_m + ttl, found)
     return found
@@ -1657,12 +1670,12 @@ def watch_recent_draft_offers(
     *,
     cases: Optional[List[IntakeCase]] = None,
     days: int = 3,
-    max_checks: int = 12,
+    max_checks: int = 3,
 ) -> int:
-    """Catch UAT cases where an offer letter was generated/emailed and UAT's failed mailer reverted status to Draft."""
-    from concurrent.futures import ThreadPoolExecutor
-    from contextvars import copy_context
+    """Catch UAT cases where an offer letter was generated/emailed and UAT's failed mailer reverted status to Draft.
 
+    Checks run one at a time (the portal queues get-offer-letter calls): cases never checked come first, then the
+    ones whose last "no offer letter yet" answer is oldest; cases with a fresh answer are skipped."""
     if not enabled(db):
         return 0
     since = _now() - timedelta(days=max(days, 1))
@@ -1679,7 +1692,7 @@ def watch_recent_draft_offers(
                 individual_case_clause(),
             )
             .order_by(_newest_first())
-            .limit(max_checks * 3)
+            .limit(60)
             .all()
         )
     else:
@@ -1690,30 +1703,27 @@ def watch_recent_draft_offers(
             and c.status != CaseStatus.CLOSED
             and "draft" in str(((c.details or {}).get("portal_sync") or {}).get("display_status") or "").lower()
         ]
-    candidates: List[Tuple[IntakeCase, str]] = []
-    for c in pool:
-        if len(candidates) >= max_checks:
-            break
+    now_m = _time.monotonic()
+    due: List[Tuple[float, int, IntakeCase, str]] = []
+    for rank, c in enumerate(pool):
         nid = numeric_id(c)
         if not nid or not nid.isdigit():
             continue
         issued = _issued_on(c)
         if issued is not None and issued < since and cases is None:
             continue
-        candidates.append((c, nid))
+        expiry = offer_check_expiry(nid)
+        if expiry is not None and expiry > now_m:
+            continue
+        due.append((expiry if expiry is not None else float("-inf"), rank, c, nid))
+    due.sort(key=lambda d: (d[0], d[1]))
+    candidates = [(c, nid) for _exp, _rank, c, nid in due[: max(max_checks, 0)]]
     if not candidates:
         return 0
 
-    def _probe(nid: str) -> Tuple[str, bool]:
-        return nid, portal_offer_sent(nid)
-
-    with ThreadPoolExecutor(max_workers=min(4, len(candidates))) as ex:
-        futures = [ex.submit(copy_context().run, _probe, nid) for _c, nid in candidates]
-        hits = {nid for fut in futures for nid, ok in [fut.result()] if ok}
-
     done = 0
     for case, nid in candidates:
-        if nid not in hits:
+        if not portal_offer_sent(nid):
             continue
         try:
             analyse(
@@ -1736,7 +1746,6 @@ def watch_recent_draft_offers(
             )
             print(f"DEBUG: confirmation UAT-draft analysis failed for {case.case_ref}: {exc}")
             done += 1
-    if done:
         db.commit()
     return done
 
@@ -1768,8 +1777,6 @@ def watch(db: Session, limit: int = ANALYSE_PER_TICK) -> int:
         done += 1
     if done:
         db.commit()
-    if done < limit:
-        done += watch_recent_draft_offers(db, days=7, max_checks=min(12, limit - done))
     return done
 
 

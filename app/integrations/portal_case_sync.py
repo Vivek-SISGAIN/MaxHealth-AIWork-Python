@@ -312,6 +312,35 @@ def _build_lookup(db: Session) -> Dict[str, IntakeCase]:
     return index
 
 
+def lookup_for_rows(db: Session, rows: List[Dict[str, Any]]) -> Dict[str, IntakeCase]:
+    """Same index as _build_lookup, limited to the cases matching a small batch of portal rows."""
+    from sqlalchemy import cast, or_
+    from sqlalchemy.dialects.postgresql import JSONB
+
+    displays = {d for r in rows if isinstance(r, dict) for d in [_display_id(r)] if d}
+    num_ids = {str(r.get("id")).strip() for r in rows if isinstance(r, dict) and r.get("id") is not None}
+    clauses = []
+    if displays:
+        clauses.extend([IntakeCase.case_ref.in_(displays), IntakeCase.portal_case_id.in_(displays)])
+    if num_ids:
+        clauses.append(cast(IntakeCase.details, JSONB)["portal_numeric_id"].astext.in_(num_ids))
+    if not clauses:
+        return {}
+    index: Dict[str, IntakeCase] = {}
+    for row in db.query(IntakeCase).filter(or_(*clauses)).all():
+        if row.case_ref:
+            index[f"ref:{row.case_ref.upper()}"] = row
+        if row.portal_case_id:
+            pid = str(row.portal_case_id).strip().upper()
+            index[f"portal:{pid}"] = row
+            if pid.isdigit():
+                index[f"num:{pid}"] = row
+        numeric = str((row.details or {}).get("portal_numeric_id") or "").strip()
+        if numeric:
+            index[f"num:{numeric}"] = row
+    return index
+
+
 def _find_existing(index: Dict[str, IntakeCase], display: str, numeric_id: str) -> Optional[IntakeCase]:
     if display:
         hit = index.get(f"portal:{display}") or index.get(f"ref:{display}")
