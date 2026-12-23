@@ -61,6 +61,38 @@ if [ -f "$COMPOSE" ] && ! grep -q 'env_file' "$COMPOSE"; then
   rm -f "$COMPOSE.tmp"
   echo "compose: added env_file .env, intake files volume and the maxhealth-intake-worker service"
 fi
+# The API's own `environment:` list carries settings that are not in .env (the SQL Server ones among them) and the
+# worker fails its startup check without them. Give the worker every entry the API has that it lacks (idempotent).
+if [ -f "$COMPOSE" ] && grep -q '^  maxhealth-intake-worker:' "$COMPOSE"; then
+  awk '
+    function key(l) { sub(/^[[:space:]]*-[[:space:]]*/, "", l); sub(/=.*/, "", l); return l }
+    function svc_of(l) { sub(/^[[:space:]]+/, "", l); sub(/:.*/, "", l); return l }
+    FNR == 1 { pass++ }
+    pass == 1 {
+      if ($0 ~ /^  [A-Za-z0-9_-]+:[[:space:]]*$/) { svc = svc_of($0); inenv = 0 }
+      else if ($0 ~ /^    environment:[[:space:]]*$/) { inenv = 1; next }
+      else if (inenv && $0 ~ /^    -[[:space:]]/) {
+        if (svc == "maxhealth-ai") { api[++n] = $0 } else if (svc == "maxhealth-intake-worker") { have[key($0)] = 1 }
+        next
+      }
+      else if (inenv && $0 !~ /^[[:space:]]*(#.*)?$/) { inenv = 0 }
+      next
+    }
+    pass == 2 {
+      print
+      if ($0 ~ /^  [A-Za-z0-9_-]+:[[:space:]]*$/) svc2 = svc_of($0)
+      if (svc2 == "maxhealth-intake-worker" && $0 ~ /^    environment:[[:space:]]*$/) {
+        for (i = 1; i <= n; i++) if (!(key(api[i]) in have)) print api[i]
+      }
+    }
+  ' "$COMPOSE" "$COMPOSE" > "$COMPOSE.tmp"
+  if ! cmp -s "$COMPOSE.tmp" "$COMPOSE"; then
+    cp -p "$COMPOSE" "$COMPOSE.bak-$(date +%Y%m%d%H%M%S)"
+    cat "$COMPOSE.tmp" > "$COMPOSE"
+    echo "compose: the intake worker now has the API's environment entries"
+  fi
+  rm -f "$COMPOSE.tmp"
+fi
 if [ -f "$COMPOSE" ] && ! grep -qE '^\s*- OPENAI_API_KEY=\$\{OPENAI_API_KEY\}' "$COMPOSE"; then
   sed -i -E 's/^(\s*- OPENAI_API_KEY=).*/\1${OPENAI_API_KEY}/' "$COMPOSE"
   echo "compose: OPENAI_API_KEY now comes from .env"
