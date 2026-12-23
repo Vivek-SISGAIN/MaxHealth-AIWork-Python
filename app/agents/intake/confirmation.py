@@ -909,9 +909,14 @@ def start_collecting(
     if send:
         lines = pending_lines(db, case, block, with_link=True)
         if lines:
-            broker_comms.request_confirmation_documents(db, case, cfg, lines, reply_to=reply_to, verified=status_lines(block)["verified"])
+            sent_req = broker_comms.request_confirmation_documents(
+                db, case, cfg, lines, reply_to=reply_to, verified=status_lines(block)["verified"]
+            )
             block = block_of(case)
-            block["sent_at"] = _now().isoformat()
+            if sent_req is not None and sent_req.status == "sent":
+                block["sent_at"] = _now().isoformat()
+            elif sent_req is not None and trigger == "manual":
+                block["stage"] = STAGE_ANALYSED
             save_block(case, block)
         elif ready(case):
             return block
@@ -958,10 +963,8 @@ def _sender_owner(db: Session, case: IntakeCase, sender_email: Optional[str]) ->
     for candidate in (me, current):
         if not candidate or "@" not in candidate:
             continue
-        try:
-            ol.access_token(db, candidate, "outbound")
-        except Exception:
-            continue  # this person has not connected Outlook (or the token is gone): try the next
+        if not any(ol.get_token(db, candidate, slot) for slot in ("outbound", "inbox")):
+            continue  # this person has not connected Outlook: try the next
         if details.get("owner_user_id") != candidate:
             details["owner_user_id"] = candidate
             case.details = details
@@ -1023,24 +1026,43 @@ def send_request(
     reply_to = _reply_message(db, case)
     if reply_to is not None and (reply_to.sender_email or "").strip().lower() != email:
         reply_to = None  # a different recipient than the last mail on the thread: start a new email
+    was_active = is_active(case)
+    sent_req = None
     with acting_as(acting_user(db, case)):
-        if is_active(case):
+        if was_active:
             block = block_of(case)
             refresh_from_case(db, case, block)
             save_block(case, block)
             lines = pending_lines(db, case, block, with_link=True)
             if not lines:
                 raise ValueError("Nothing is missing for this case; it is waiting for our team or for approval.")
-            broker_comms.request_confirmation_documents(db, case, cfg, lines, reply_to=reply_to, verified=status_lines(block)["verified"])
+            sent_req = broker_comms.request_confirmation_documents(
+                db, case, cfg, lines, reply_to=reply_to, verified=status_lines(block)["verified"]
+            )
         else:
             start_collecting(db, case, cfg, trigger="manual", reply_to=reply_to, send=True)
+            from app.agents.models import OutboundRequest
+
+            sent_req = (
+                db.query(OutboundRequest)
+                .filter(OutboundRequest.case_id == case.id, OutboundRequest.request_type == "confirmation_docs")
+                .order_by(OutboundRequest.id.desc())
+                .first()
+            )
     block = block_of(case)
-    block["sent_at"] = _now().isoformat()
-    block["sent_by"] = by
-    _event(block, f"Document request emailed to {email}" + (f" by {by}" if by else ""))
-    save_block(case, block)
-    audit(db, "confirmation_request_sent", "case", case.case_ref, case_id=case.id, actor=f"user:{by}" if by else "agent",
-          details={"to": email, "missing": [i["key"] for i in _blocking(block)]})
+    if sent_req is None or sent_req.status == "sent":
+        block["sent_at"] = _now().isoformat()
+        block["sent_by"] = by
+        _event(block, f"Document request emailed to {email}" + (f" by {by}" if by else ""))
+        save_block(case, block)
+        audit(db, "confirmation_request_sent", "case", case.case_ref, case_id=case.id, actor=f"user:{by}" if by else "agent",
+              details={"to": email, "missing": [i["key"] for i in _blocking(block)]})
+    else:
+        if not was_active:
+            block["stage"] = STAGE_ANALYSED
+            block.pop("sent_at", None)
+        _event(block, f"Document request could not be emailed to {email}: {str(sent_req.error or sent_req.status)[:160]}")
+        save_block(case, block)
     return block
 
 

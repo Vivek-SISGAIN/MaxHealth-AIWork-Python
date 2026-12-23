@@ -1150,6 +1150,7 @@ def _deliver(db: Session, request: OutboundRequest, case: IntakeCase) -> Dict[st
                 body_html,
                 reply_to_message_id=request.reply_to_graph_message_id,
                 attachments=file_attachments or None,
+                db=db,
             )
             result["email"] = "ops_user_outlook_reply" if request.reply_to_graph_message_id else "ops_user_outlook"
             result["from_mailbox"] = sent.get("mailbox")
@@ -1179,37 +1180,44 @@ def _deliver(db: Session, request: OutboundRequest, case: IntakeCase) -> Dict[st
             "or configure AGENT_OUTBOUND_MAILBOX / enable DEMO_SIMULATE_EMAIL for local tests."
         )
 
-    if request.reply_to_graph_message_id and not graph.uses_separate_outbound:
-        graph.reply_in_thread(
-            request.reply_to_graph_message_id,
-            request.subject,
-            body_html,
-            attachments=file_attachments or None,
-        )
-        result["email"] = "reply_in_thread"
-        result["from_mailbox"] = graph.mailbox
-        result["branded"] = True
-    elif request.to_email:
-        graph.send_mail(
-            [request.to_email],
-            request.subject,
-            body_html,
-            attachments=file_attachments or None,
-        )
-        result["email"] = "new_message_from_outbound" if graph.uses_separate_outbound else "new_message"
-        result["from_mailbox"] = graph.mailbox
-        result["branded"] = True
-    else:
-        inbound = GraphMailClient.for_inbound()
-        inbound.reply_in_thread(
-            request.reply_to_graph_message_id,
-            request.subject,
-            body_html,
-            attachments=file_attachments or None,
-        )
-        result["email"] = "reply_in_thread_inbound_fallback"
-        result["from_mailbox"] = inbound.mailbox
-        result["branded"] = True
+    try:
+        if request.reply_to_graph_message_id and not graph.uses_separate_outbound:
+            graph.reply_in_thread(
+                request.reply_to_graph_message_id,
+                request.subject,
+                body_html,
+                attachments=file_attachments or None,
+            )
+            result["email"] = "reply_in_thread"
+            result["from_mailbox"] = graph.mailbox
+            result["branded"] = True
+        elif request.to_email:
+            graph.send_mail(
+                [request.to_email],
+                request.subject,
+                body_html,
+                attachments=file_attachments or None,
+            )
+            result["email"] = "new_message_from_outbound" if graph.uses_separate_outbound else "new_message"
+            result["from_mailbox"] = graph.mailbox
+            result["branded"] = True
+        else:
+            inbound = GraphMailClient.for_inbound()
+            inbound.reply_in_thread(
+                request.reply_to_graph_message_id,
+                request.subject,
+                body_html,
+                attachments=file_attachments or None,
+            )
+            result["email"] = "reply_in_thread_inbound_fallback"
+            result["from_mailbox"] = inbound.mailbox
+            result["branded"] = True
+    except Exception as exc:
+        if result.get("ops_send_error"):
+            raise OpsOutlookSendError(
+                f"Outlook send failed ({result['ops_send_error']}); shared mailbox fallback also failed: {exc}"
+            ) from exc
+        raise
     return result
 
 

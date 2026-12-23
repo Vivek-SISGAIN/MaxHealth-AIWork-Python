@@ -7,6 +7,8 @@ not as a shared env mailbox.
 """
 from typing import Any, Dict, List, Optional
 
+from sqlalchemy.orm import Session
+
 from app.config import settings
 
 
@@ -32,6 +34,7 @@ def send_as_user(
     purpose: str = "outbound",
     reply_to_message_id: Optional[str] = None,
     attachments: Optional[List[Dict[str, Any]]] = None,
+    db: Optional[Session] = None,
 ) -> Dict[str, Any]:
     if not local_outlook_configured():
         raise OpsOutlookSendError("Outlook is not configured (OUTLOOK_CLIENT_ID / OUTLOOK_CLIENT_SECRET)")
@@ -42,8 +45,11 @@ def send_as_user(
     from app.integrations.outlook_user import OutlookError, send_mail
 
     try:
-        with agent_session() as db:
+        if db is not None:
             return send_mail(db, user_id, to, subject, html_body, purpose=purpose,
+                             reply_to_message_id=reply_to_message_id, attachments=attachments)
+        with agent_session() as sdb:
+            return send_mail(sdb, user_id, to, subject, html_body, purpose=purpose,
                              reply_to_message_id=reply_to_message_id, attachments=attachments)
     except OutlookError as exc:
         raise OpsOutlookSendError(str(exc)) from exc
