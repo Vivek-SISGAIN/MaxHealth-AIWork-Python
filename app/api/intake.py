@@ -14,7 +14,7 @@ Review queue + Control Center (Phase 1 slice):
   GET/POST /intake/review-queue, GET/PUT /agent-settings
 """
 import json
-from typing import Any, Dict, Iterator, List, Optional
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from pathlib import Path
 
@@ -468,18 +468,28 @@ def list_cases(
     origin: Optional[str] = None,
     source: Optional[str] = Query(default=None, description="max_chat | email (agent cases only)"),
     q: Optional[str] = None,
+    triage: Optional[str] = Query(default=None, description="green | critical | none"),
+    date_from: Optional[str] = Query(default=None, description="Last activity from (yyyy-mm-dd, Dubai)"),
+    date_to: Optional[str] = Query(default=None, description="Last activity to (yyyy-mm-dd, Dubai)"),
+    sort: str = Query(default="activity", description="activity | created"),
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=50, le=2000),
     db: Session = Depends(agent_db),
 ):
     """Fast list from intake DB. Origin is filtered in SQL so Source filter is correct."""
-    from sqlalchemy import or_, text
+    from datetime import datetime, timedelta, timezone
 
+    from sqlalchemy import func, or_, text
+
+    from app.agents.models import CaseStatus
     from app.integrations.portal_case_sync import ORIGIN_AGENT, ORIGIN_BROKER_PORTAL, individual_case_clause
 
     query = db.query(IntakeCase).filter(individual_case_clause())
-    if status:
-        query = query.filter(IntakeCase.status == status)
+    wanted_status = "_".join((status or "").strip().lower().split())
+    if wanted_status == "open":
+        query = query.filter(IntakeCase.status != CaseStatus.CLOSED)
+    elif wanted_status:
+        query = query.filter(IntakeCase.status == wanted_status)
     if channel:
         query = query.filter(IntakeCase.channel == channel)
     want = (origin or "").strip().lower()
@@ -510,19 +520,36 @@ def list_cases(
             "OR (coalesce(details->>'intake_source','') = '' AND coalesce(details->>'source_message_id','') ILIKE '%maxai-%'))"
         )
         query = query.filter(text(from_chat if want_source == "max_chat" else f"NOT {from_chat}"))
+    level = (triage or "").strip().lower()
+    if level in ("green", "critical"):
+        query = query.filter(text("details->'triage'->>'level' = :tl").bindparams(tl=level))
+    elif level == "none":
+        query = query.filter(text("coalesce(details->'triage'->>'level', '') NOT IN ('green', 'critical')"))
+    activity = func.coalesce(IntakeCase.last_activity_at, IntakeCase.updated_at, IntakeCase.created_at)
+    for raw, op in ((date_from, ">="), (date_to, "<")):
+        try:
+            day = datetime.strptime((raw or "").strip(), "%Y-%m-%d").replace(tzinfo=timezone(timedelta(hours=4)))
+        except ValueError:
+            continue
+        query = query.filter(activity >= day if op == ">=" else activity < day + timedelta(days=1))
     if q and q.strip():
-        like = f"%{q.strip()}%"
+        like = f"%{_escape_like(' '.join(q.split()))}%"
         query = query.filter(
             or_(
-                IntakeCase.case_ref.ilike(like),
-                IntakeCase.portal_case_id.ilike(like),
-                IntakeCase.client_name.ilike(like),
-                IntakeCase.broker_name.ilike(like),
-                IntakeCase.broker_email.ilike(like),
+                IntakeCase.case_ref.ilike(like, escape="\\"),
+                IntakeCase.portal_case_id.ilike(like, escape="\\"),
+                IntakeCase.client_name.ilike(like, escape="\\"),
+                IntakeCase.client_email.ilike(like, escape="\\"),
+                IntakeCase.broker_name.ilike(like, escape="\\"),
+                IntakeCase.broker_email.ilike(like, escape="\\"),
+                IntakeCase.status.ilike(like.replace(" ", "_"), escape="\\"),
+                text("details->'portal_sync'->>'display_status' ILIKE :ql ESCAPE '\\'").bindparams(ql=like),
+                text("details->'portal_sync'->>'broker_company' ILIKE :qc ESCAPE '\\'").bindparams(qc=like),
             )
         )
     total = query.count()
-    rows = query.order_by(IntakeCase.id.desc()).offset(offset).limit(limit).all()
+    order = IntakeCase.created_at.desc() if sort == "created" else activity.desc()
+    rows = query.order_by(order, IntakeCase.id.desc()).offset(offset).limit(limit).all()
     return {
         "items": [_case_summary(c, include_members=False) for c in rows],
         "total": total,
@@ -531,17 +558,30 @@ def list_cases(
     }
 
 
+def _escape_like(term: str) -> str:
+    return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+_PORTAL_STATUS_CODES = {"draft": 1, "offered": 2, "confirmed": 3, "lost": 4, "emailed": 5}
+
+
 @router.get("/portal-cases/active", dependencies=[Depends(require_intake_key)])
 def list_active_portal_cases(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=200),
     keyword: str = Query(default=""),
+    status: str = Query(default="", description="Portal status: draft | offered | emailed | confirmed | lost"),
+    date_from: str = Query(default="", description="Issuance date from (yyyy-mm-dd)"),
+    date_to: str = Query(default="", description="Issuance date to (yyyy-mm-dd)"),
     db: Session = Depends(agent_db),
 ):
     """
     Live Active Cases page — same POST /api/case/gets the Broker Portal frontend uses.
     Read-only (fast). Agent-created cases on this page are tagged via intake DB lookup.
+    The portal ignores `keyword`, so the search goes to the field it matches: a case number to caseNumber, otherwise
+    client name, then broker company, then broker name (the first that finds anything).
     """
+    import re as _re
     from app.integrations.broker_case_create import BrokerCaseCreateError, BrokerCaseCreator
     from app.integrations.portal_case_sync import (
         ORIGIN_AGENT,
@@ -555,18 +595,38 @@ def list_active_portal_cases(
     try:
         creator = BrokerCaseCreator()
         creator.ensure_auth()
-        payload = _filter_payload(page, page_size, include_archived=False, individual_only=True)
-        if keyword.strip():
-            payload["keyword"] = keyword.strip()
-        resp = creator.http.post(
-            f"{creator.broker_base}/api/case/gets",
-            headers=creator._headers(),
-            json=payload,
-        )
-        body = creator._unwrap(resp, expect_success=True)
-        data = body.get("data") if isinstance(body, dict) else {}
-        items = tag_individual([i for i in ((data or {}).get("items") or []) if isinstance(i, dict)])
-        total = int((data or {}).get("totalRecordCount") or 0)
+        base_payload = _filter_payload(page, page_size, include_archived=False, individual_only=True)
+        status_code = _PORTAL_STATUS_CODES.get(status.strip().lower())
+        if status_code:
+            base_payload["status"] = status_code
+        if _re.fullmatch(r"\d{4}-\d{2}-\d{2}", date_from.strip()):
+            base_payload["issuanceStartDate"] = date_from.strip()
+        if _re.fullmatch(r"\d{4}-\d{2}-\d{2}", date_to.strip()):
+            base_payload["issuanceEndDate"] = date_to.strip()
+
+        def _fetch(extra: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], int]:
+            resp = creator.http.post(
+                f"{creator.broker_base}/api/case/gets",
+                headers=creator._headers(),
+                json={**base_payload, **extra},
+            )
+            body = creator._unwrap(resp, expect_success=True)
+            data = body.get("data") if isinstance(body, dict) else {}
+            rows = tag_individual([i for i in ((data or {}).get("items") or []) if isinstance(i, dict)])
+            return rows, int((data or {}).get("totalRecordCount") or 0)
+
+        term = " ".join(keyword.split())
+        if not term:
+            attempts: List[Dict[str, Any]] = [{}]
+        elif _re.search(r"\d{3,}", term) or _re.match(r"(?i)^cs[-\s]?\d", term):
+            attempts = [{"caseNumber": term.upper().replace(" ", "")}]
+        else:
+            attempts = [{"clientName": term}, {"brokerCompanyName": term}, {"brokerName": term}]
+        items, total = [], 0
+        for extra in attempts:
+            items, total = _fetch(extra)
+            if total:
+                break
     except BrokerCaseCreateError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except Exception as exc:
@@ -641,7 +701,7 @@ def list_active_portal_cases(
                 db,
                 JobType.UPSERT_PORTAL_ROWS,
                 payload={"rows": raw_rows},
-                dedupe_key=f"portal_page:{page}:{page_size}:{keyword.strip()[:40]}",
+                dedupe_key=f"portal_page:{page}:{page_size}:{status}:{date_from}:{date_to}:{keyword.strip()[:40]}",
                 max_attempts=2,
             )
             db.commit()
@@ -1383,12 +1443,18 @@ def list_confirmations(
     counts["new"] = new_count
     query = _scoped(db.query(IntakeCase).filter(stage.in_(_CONFIRMATION_VIEWS.get(view, _CONFIRMATION_VIEWS["to_send"])), has_items))
     if q and q.strip():
-        like = f"%{q.strip()}%"
-        query = query.filter(or_(
-            IntakeCase.case_ref.ilike(like), IntakeCase.portal_case_id.ilike(like), IntakeCase.client_name.ilike(like),
-            IntakeCase.broker_name.ilike(like), IntakeCase.broker_email.ilike(like),
-            cast(IntakeCase.details, JSONB)["confirmation"]["broker_email"].astext.ilike(like),
-        ))
+        like = f"%{_escape_like(' '.join(q.split()))}%"
+        det = cast(IntakeCase.details, JSONB)
+        query = query.filter(or_(*(
+            col.ilike(like, escape="\\")
+            for col in (
+                IntakeCase.case_ref, IntakeCase.portal_case_id, IntakeCase.client_name, IntakeCase.client_email,
+                IntakeCase.broker_name, IntakeCase.broker_email,
+                det["confirmation"]["broker_email"].astext, det["confirmation"]["broker_company_name"].astext,
+                det["confirmation"]["portal_status"].astext, det["portal_sync"]["display_status"].astext,
+                det["portal_sync"]["broker_company"].astext, det["confirmation_send_to"].astext,
+            )
+        )))
     total = query.count()
     asked = cast(IntakeCase.details, JSONB)["confirmation"]["broker_asked_at"].astext
     rows = query.order_by(asked.desc().nullslast(), IntakeCase.updated_at.desc()).offset(offset).limit(limit).all()
