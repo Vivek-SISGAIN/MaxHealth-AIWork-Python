@@ -145,6 +145,31 @@ def get_session(db: Session, email: Optional[str]) -> Optional[Dict[str, Any]]:
     return record
 
 
+def any_admin_token(db: Session) -> Optional[str]:
+    """Portal JWT of any administrator currently signed in to Max (newest first), for background work."""
+    rows = (
+        db.query(AgentSetting)
+        .filter(AgentSetting.key.like(_KEY + "%"))
+        .order_by(AgentSetting.updated_at.desc())
+        .limit(50)
+        .all()
+    )
+    now = time.time()
+    for row in rows:
+        raw = row.value if isinstance(row.value, dict) else None
+        if not raw or not raw.get("enc"):
+            continue
+        try:
+            record = json.loads(_fernet().decrypt(raw["enc"].encode()))
+        except (InvalidToken, ValueError):
+            continue
+        if float(record.get("expires_at") or 0) - _EXPIRY_MARGIN_SECONDS < now:
+            continue
+        if (record.get("profile") or {}).get("is_admin") and record.get("token"):
+            return str(record["token"])
+    return None
+
+
 def is_admin(db: Session, email: Optional[str]) -> bool:
     session = get_session(db, email)
     return bool(session and (session.get("profile") or {}).get("is_admin"))

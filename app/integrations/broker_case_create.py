@@ -235,16 +235,19 @@ class BrokerCaseCreator:
             with _AUTH_LOCK:
                 _TOKEN_CACHE.pop(key, None)
 
-    def _stored_portal_session_token(self) -> Optional[str]:
-        """Reuse an active MaxAI sign-in JWT for this email before hitting /api/auth/login."""
-        if getattr(self, "_skip_stored_session", False) or not self._email:
+    def _stored_portal_session_token(self, *, any_admin: bool = False) -> Optional[str]:
+        """A real Max sign-in instead of the service password: this email's own session, or (any_admin) the session
+        of any administrator signed in to Max. Admins see every case on the portal, like the service account."""
+        if getattr(self, "_skip_stored_session", False):
             return None
         try:
             from app.agents.db import agent_session
-            from app.integrations.portal_session import get_session
+            from app.integrations.portal_session import any_admin_token, get_session
 
             with agent_session() as sdb:
-                sess = get_session(sdb, self._email)
+                if any_admin:
+                    return any_admin_token(sdb)
+                sess = get_session(sdb, self._email) if self._email else None
             if sess and sess.get("token"):
                 return str(sess["token"])
         except Exception:
@@ -263,7 +266,7 @@ class BrokerCaseCreator:
                 if cached and cached[1] > time.monotonic():
                     self._token = cached[0]
                     return self._token
-        stored = self._stored_portal_session_token()
+        stored = self._stored_portal_session_token() or self._stored_portal_session_token(any_admin=True)
         if stored:
             self._token = stored
             if key:
@@ -272,11 +275,14 @@ class BrokerCaseCreator:
             return stored
         if not self._email or not self._password:
             raise BrokerCaseCreateError(
-                "Broker portal auth missing: set BROKER_PORTAL_API_TOKEN or "
-                "BROKER_PORTAL_EMAIL + BROKER_PORTAL_PASSWORD"
+                "Broker portal auth missing: no administrator is signed in to Max, and "
+                "BROKER_PORTAL_EMAIL + BROKER_PORTAL_PASSWORD are not set"
             )
         if not self.broker_base:
             raise BrokerCaseCreateError("BROKER_PORTAL_API_URL is not set")
+        return self._password_login(key)
+
+    def _password_login(self, key: Optional[Tuple[str, str]]) -> str:
         with _AUTH_LOCK:
             # Double-check after acquiring lock so concurrent requests share one login
             if key:

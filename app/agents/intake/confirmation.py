@@ -430,6 +430,11 @@ def build_checklist(db: Session, case: IntakeCase, *, trigger: str = "offer_emai
         "portal_status": effective_pstatus,
         "portal_case_number": (ov or {}).get("caseNumber"),
         "broker_email": str((ov or {}).get("brokerEmail") or previous.get("broker_email") or "").strip() or None,
+        "client_email": next(
+            (str((ov or {}).get(k)).strip() for k in ("clientEmail", "clientEmailAddress", "contactPersonEmail", "contactEmail")
+             if "@" in str((ov or {}).get(k) or "")),
+            previous.get("client_email") or case.client_email or None,
+        ),
         "broker_name": (ov or {}).get("brokerName") or previous.get("broker_name"),
         "broker_company": (ov or {}).get("brokerCompanyName") or previous.get("broker_company"),
         "client_name": (ov or {}).get("clientName") or (ov or {}).get("companyName") or previous.get("client_name"),
@@ -981,11 +986,24 @@ def send_request(
     if not emailed_ok:
         name = {1: "Draft (no offer letter generated yet)", 3: "Confirmed", 4: "Lost"}.get(status_id or 0, "not Emailed")
         raise ValueError(f"The case is {name} on the Broker Portal; the request can only be sent once the offer letter is generated/emailed.")
-    email = (to_email or "").strip().lower() or (case.broker_email or "").strip() or str(block_of(case).get("broker_email") or "").strip()
+    me = (sender_email or "").strip().lower()
+    if to_email:
+        email = to_email.strip().lower()
+    else:
+        # The person pressing Send is often the case's own broker: then the request goes to the client instead.
+        current = block_of(case)
+        candidates = (case.broker_email, current.get("broker_email"), case.client_email, current.get("client_email"))
+        email = next((c.strip().lower() for c in (str(x or "") for x in candidates) if "@" in c and c.strip().lower() != me), "")
+    if email and me and email == me:
+        raise ValueError(
+            "You are the broker on this case, so Max will not email the document request to you. "
+            "Enter the client's email address to ask them for the documents."
+        )
     if not email or "@" not in email:
-        raise ValueError("No broker email address for this case. Enter the address to send to.")
-    if to_email or not (case.broker_email or "").strip():
+        raise ValueError("No email address for this case other than yours. Enter the client's email address to send to.")
+    if to_email and email != (case.client_email or "").strip().lower() and not (case.broker_email or "").strip():
         case.broker_email = email
+    case.details = {**(case.details or {}), "confirmation_send_to": email}
     _sender_owner(db, case, sender_email)
     # The person chose to send: deliver it now even when other agent emails wait for approval.
     cfg = replace(IntakeConfig.load(db), auto_send=True)

@@ -1397,6 +1397,8 @@ def list_confirmations(
             "broker_name": case.broker_name or conf.get("broker_name"),
             "broker_company": conf.get("broker_company") or summary.get("broker_company_name"),
             "broker_email": (case.broker_email or conf.get("broker_email") or None),
+            "client_email": (case.client_email or (block_of_case(case) or {}).get("client_email") or None),
+            "send_to": (case.details or {}).get("confirmation_send_to"),
             "portal_status": effective_st,
             "confirmation": conf,
         })

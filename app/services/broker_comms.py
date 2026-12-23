@@ -694,6 +694,9 @@ def acknowledge_maf_received(db: Session, case: IntakeCase, cfg: Any, *, source:
 def _confirmation_recipient(case: IntakeCase, reply_to: Optional[InboundMessage]) -> Optional[str]:
     if reply_to is not None and (reply_to.sender_email or "").strip():
         return reply_to.sender_email
+    chosen = str((case.details or {}).get("confirmation_send_to") or "").strip()
+    if "@" in chosen:
+        return chosen
     return outbound_contact(case.broker_email, case.client_email)
 
 
