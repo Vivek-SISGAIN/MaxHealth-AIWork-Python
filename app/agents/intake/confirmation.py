@@ -292,12 +292,19 @@ def fetch_lookup(nid: str) -> Dict[str, Any]:
 
 
 def acting_user(db: Session, case: IntakeCase) -> Optional[str]:
-    from app.integrations.portal_session import known_user
+    from app.integrations.portal_session import acting_user as current_actor, get_session
 
     details = case.details or {}
-    for candidate in (details.get("broker_user_id"), details.get("owner_user_id"), case.broker_id, case.broker_email, details.get("portal_broker_email")):
+    for candidate in (
+        details.get("broker_user_id"),
+        details.get("owner_user_id"),
+        case.broker_id,
+        case.broker_email,
+        details.get("portal_broker_email"),
+        current_actor(),
+    ):
         email = str(candidate or "").strip().lower()
-        if email and "@" in email and known_user(db, email):
+        if email and "@" in email and get_session(db, email) is not None:
             return email
     return None
 
@@ -334,6 +341,8 @@ def build_checklist(db: Session, case: IntakeCase, *, trigger: str = "offer_emai
     if not nid:
         raise RuntimeError("This case has no Broker Portal id yet, so the confirmation documents cannot be listed.")
     ov = portal_overview(nid)
+    if not ov:
+        raise RuntimeError(f"Could not read case {nid} from the Broker Portal.")
     look = fetch_lookup(nid)
     previous = block_of(case)
     old = {i["key"]: i for i in _items(previous)} if previous else {}

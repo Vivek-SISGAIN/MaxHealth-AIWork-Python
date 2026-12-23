@@ -1219,13 +1219,27 @@ def _live_catchup_confirmations(db: Session, x_user_id: Optional[str], *, force:
     try:
         from app.agents.intake import confirmation
         from app.integrations.broker_case_create import BrokerCaseCreator
-        from app.integrations.portal_case_sync import _build_lookup, fetch_portal_cases_page, upsert_portal_case
+        from app.integrations.portal_case_sync import _build_lookup, _filter_payload, fetch_portal_cases_page, upsert_portal_case
 
         if not confirmation.enabled(db):
             return
         creator = BrokerCaseCreator()
         creator.ensure_auth()
-        rows, _total = fetch_portal_cases_page(creator, page_no=1, page_size=25, include_archived=False)
+        rows, _total = fetch_portal_cases_page(creator, page_no=1, page_size=35, include_archived=False)
+        try:
+            ep = _filter_payload(1, 25, include_archived=False)
+            ep["status"] = 5  # Emailed anywhere in Active Cases (even older pages)
+            eresp = creator.http.post(f"{creator.broker_base}/api/case/gets", headers=creator._headers(), json=ep, timeout=15.0)
+            ebody = creator._unwrap(eresp, expect_success=True)
+            edata = ebody.get("data") if isinstance(ebody, dict) else ebody
+            erows = (edata.get("items") if isinstance(edata, dict) else None) or []
+            seen_ids = {r.get("id") for r in rows if isinstance(r, dict)}
+            for er in erows:
+                if isinstance(er, dict) and er.get("id") not in seen_ids:
+                    rows.append(er)
+                    seen_ids.add(er.get("id"))
+        except Exception:
+            pass
         if not rows:
             return
         index = _build_lookup(db)
@@ -1240,7 +1254,9 @@ def _live_catchup_confirmations(db: Session, x_user_id: Optional[str], *, force:
         analysed_emailed = 0
         for c in touched_cases:
             disp = str(((c.details or {}).get("portal_sync") or {}).get("display_status") or "").lower()
-            if confirmation.stage_of(c) is None and ("emailed" in disp or "offered" in disp):
+            blk = confirmation.block_of(c)
+            needs_repair = blk.get("stage") == confirmation.STAGE_ANALYSED and not blk.get("portal_status")
+            if needs_repair or (confirmation.stage_of(c) is None and ("emailed" in disp or "offered" in disp)):
                 try:
                     confirmation.analyse(
                         db,
