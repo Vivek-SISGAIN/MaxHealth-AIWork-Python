@@ -24,13 +24,50 @@ for compose in "$DEPLOY_DIR"/docker-compose.yml "$DEPLOY_DIR"/docker-compose.yam
 done
 [ -n "$ENV_FILE" ] || ENV_FILE="$DEPLOY_DIR/.env"
 echo "env file: $ENV_FILE"
-# Layout of the deployment (values masked) so the log shows how settings reach the container.
-echo "--- files:"; ls -la "$DEPLOY_DIR" | awk '{print $1, $3, $NF}'
-for f in "$DEPLOY_DIR"/docker-compose.yml "$DEPLOY_DIR"/deploy.sh; do
-  [ -f "$f" ] || continue
-  echo "--- $f (values masked):"
-  sed -E -e 's/(=).+$/\1…/' -e 's/((KEY|SECRET|PASSWORD|TOKEN)[A-Z_]*:[[:space:]]*).+$/\1…/I' "$f"
-done
+
+# The server compose file lists a fixed set of variables, so nothing else in .env reached the container,
+# and it ran no intake worker. Once: pass .env to the API, add the worker, share the intake files folder.
+COMPOSE="$DEPLOY_DIR/docker-compose.yml"
+if [ -f "$COMPOSE" ] && ! grep -q 'env_file' "$COMPOSE"; then
+  cp -p "$COMPOSE" "$COMPOSE.bak-$(date +%Y%m%d%H%M%S)"
+  IMAGE_LINE=$(grep -m1 -E '^    image:' "$COMPOSE")
+  awk -v img="$IMAGE_LINE" '
+    /^networks:/ && !worker {
+      print "  maxhealth-intake-worker:"
+      print img
+      print "    env_file:"
+      print "    - .env"
+      print "    environment:"
+      print "    - AGENT_STORAGE_DIR=/app/intake-files"
+      print "    volumes:"
+      print "    - ./intake-files:/app/intake-files"
+      print "    command: [\"sh\", \"-c\", \"alembic -c app/agents/alembic.ini upgrade head && python -m app.agents.worker\"]"
+      print "    restart: unless-stopped"
+      print "    networks:"
+      print "    - maxhealth-ai"
+      worker = 1
+    }
+    { print }
+    /^    image:/ && !api {
+      print "    env_file:"
+      print "    - .env"
+      print "    volumes:"
+      print "    - ./intake-files:/app/intake-files"
+      api = 1
+    }
+    /^    environment:/ && !storage { print "    - AGENT_STORAGE_DIR=/app/intake-files"; storage = 1 }
+  ' "$COMPOSE" > "$COMPOSE.tmp"
+  cat "$COMPOSE.tmp" > "$COMPOSE"
+  rm -f "$COMPOSE.tmp"
+  echo "compose: added env_file .env, intake files volume and the maxhealth-intake-worker service"
+fi
+if [ -f "$COMPOSE" ] && ! grep -qE '^\s*- OPENAI_API_KEY=\$\{OPENAI_API_KEY\}' "$COMPOSE"; then
+  sed -i -E 's/^(\s*- OPENAI_API_KEY=).*/\1${OPENAI_API_KEY}/' "$COMPOSE"
+  echo "compose: OPENAI_API_KEY now comes from .env"
+fi
+# The containers run as appuser (uid 1000).
+mkdir -p "$DEPLOY_DIR/intake-files"
+chown 1000:1000 "$DEPLOY_DIR/intake-files"
 
 touch "$ENV_FILE"
 cp -p "$ENV_FILE" "$ENV_FILE.bak-$(date +%Y%m%d%H%M%S)"
