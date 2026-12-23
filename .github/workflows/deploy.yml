@@ -108,7 +108,7 @@ jobs:
           done
           SSH_OPTS="-i $HOME/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
           scp $SSH_OPTS new.env "${USER}@${HOST}:/tmp/maxai-new.env"
-          ssh $SSH_OPTS "${USER}@${HOST}" 'bash -s' < deploy/sync_server_env.sh
+          ssh $SSH_OPTS "${USER}@${HOST}" 'sudo -n bash -s' < deploy/sync_server_env.sh
           rm -f new.env
 
       - name: Deploy to server

@@ -1,17 +1,32 @@
 #!/bin/bash
-# Runs on the server (piped through ssh by .github/workflows/deploy.yml).
-# Reads KEY=VALUE lines from /tmp/maxai-new.env and updates /home/ubuntu/deployments/.env:
-#   - a key that is not in .env yet is appended
+# Runs on the server as root (piped through `ssh ... sudo -n bash -s` by .github/workflows/deploy.yml).
+# Reads KEY=VALUE lines from /tmp/maxai-new.env and updates the .env the deployment's compose file uses:
+#   - a key that is not in that .env yet is appended
 #   - a key that is already there is left exactly as it is
 #   - OPENAI_API_KEY is the one exception: it is replaced with the new value
 set -e
 
-ENV_FILE="/home/ubuntu/deployments/.env"
+DEPLOY_DIR="/home/ubuntu/deployments"
 NEW="/tmp/maxai-new.env"
 
 [ -f "$NEW" ] || { echo "nothing to sync"; exit 0; }
+
+# The env file named by the compose file's env_file (relative to the deployment folder), else .env there.
+ENV_FILE=""
+for compose in "$DEPLOY_DIR"/docker-compose.yml "$DEPLOY_DIR"/docker-compose.yaml "$DEPLOY_DIR"/compose.yml "$DEPLOY_DIR"/compose.yaml; do
+  [ -f "$compose" ] || continue
+  echo "compose file: $compose"
+  ref=$(awk '/env_file:/{f=1; sub(/.*env_file:[[:space:]]*/,""); if ($0!="") {print; exit} next} f && /^[[:space:]]*-/{sub(/^[[:space:]]*-[[:space:]]*/,""); print; exit}' "$compose" | tr -d "\"'" | tr -d '[:space:]')
+  if [ -n "$ref" ]; then
+    case "$ref" in /*) ENV_FILE="$ref" ;; *) ENV_FILE="$DEPLOY_DIR/${ref#./}" ;; esac
+  fi
+  break
+done
+[ -n "$ENV_FILE" ] || ENV_FILE="$DEPLOY_DIR/.env"
+echo "env file: $ENV_FILE"
+
 touch "$ENV_FILE"
-cp "$ENV_FILE" "$ENV_FILE.bak-$(date +%Y%m%d%H%M%S)"
+cp -p "$ENV_FILE" "$ENV_FILE.bak-$(date +%Y%m%d%H%M%S)"
 # Make sure the last existing line ends with a newline before appending.
 if [ -s "$ENV_FILE" ] && [ -n "$(tail -c1 "$ENV_FILE")" ]; then echo >> "$ENV_FILE"; fi
 
@@ -22,8 +37,9 @@ while IFS= read -r line || [ -n "$line" ]; do
   key="${line%%=*}"
   if [ "$key" = "OPENAI_API_KEY" ]; then
     grep -v '^OPENAI_API_KEY=' "$ENV_FILE" > "$ENV_FILE.tmp" || true
-    mv "$ENV_FILE.tmp" "$ENV_FILE"
-    printf '%s\n' "$line" >> "$ENV_FILE"
+    printf '%s\n' "$line" >> "$ENV_FILE.tmp"
+    cat "$ENV_FILE.tmp" > "$ENV_FILE"
+    rm -f "$ENV_FILE.tmp"
     replaced="$replaced $key"
   elif ! grep -q "^${key}=" "$ENV_FILE"; then
     printf '%s\n' "$line" >> "$ENV_FILE"
