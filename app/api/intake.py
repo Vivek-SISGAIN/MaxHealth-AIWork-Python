@@ -1317,7 +1317,7 @@ def _bg_catchup_confirmations(user_email: Optional[str]) -> None:
 
     try:
         with acting_as(user_email), agent_session() as bdb:
-            _live_catchup_confirmations(bdb, user_email, force=True, max_analyse=4)
+            _live_catchup_confirmations(bdb, user_email, force=False, max_analyse=4)
     except Exception as exc:
         print(f"DEBUG: bg confirmation catch-up failed: {exc}")
 

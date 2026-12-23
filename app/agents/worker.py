@@ -36,9 +36,14 @@ def _stop(*_args):
 
 
 def _sync_portal_cases_job(db: Session, _payload: Dict[str, Any]) -> None:
+    from app.integrations.broker_case_create import BrokerCaseCreateError
     from app.integrations.portal_case_context import sync_recent_portal_cases
 
-    result = sync_recent_portal_cases(db, pages=5, page_size=200)
+    try:
+        result = sync_recent_portal_cases(db, pages=5, page_size=200)
+    except BrokerCaseCreateError as exc:
+        print(f"WARNING: portal sync skipped, cannot sign in to the Broker Portal: {exc}")
+        return
     print(f"DEBUG: portal sync job {result}")
     # Cases that just turned Emailed: work out the missing confirmation documents (nothing is emailed from here).
     try:
