@@ -2476,8 +2476,9 @@ def _send_green_offer_letter(db: Session, case: IntakeCase, cfg: IntakeConfig) -
         filename=str(result.get("filename") or "OfferLetter.pdf"),
         file_url=str(result.get("file_url") or "") or None,
     )
-    # The case is Emailed on the portal: ask for everything needed to confirm it, straight away.
-    if result.get("emailed"):
+    # The case is Emailed on the portal (or send_ok succeeded on UAT where failed SMTP reverts status to Draft):
+    # ask for / analyse everything needed to confirm it, straight away.
+    if result.get("emailed") or result.get("send_ok"):
         try:
             from app.agents.intake import confirmation
 

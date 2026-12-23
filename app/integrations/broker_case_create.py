@@ -31,6 +31,9 @@ _AUTH_LOCK = threading.Lock()
 # (broker_base, email) -> (token, expires_monotonic)
 _TOKEN_CACHE: Dict[Tuple[str, str], Tuple[str, float]] = {}
 _TOKEN_TTL_SECONDS = 20 * 60.0
+# (broker_base, email) -> (retry_after_monotonic, last_error): prevents hammering /api/auth/login during lockouts.
+_LOGIN_BACKOFF: Dict[Tuple[str, str], Tuple[float, str]] = {}
+_LOGIN_BACKOFF_SECONDS = 15 * 60.0
 from app.config import settings
 from app.integrations.census_xlsx import build_census_xlsx_bytes
 from app.integrations.family_units import (
@@ -226,10 +229,27 @@ class BrokerCaseCreator:
 
     def invalidate_auth(self) -> None:
         self._token = None
+        self._skip_stored_session = True
         key = self._auth_cache_key()
         if key:
             with _AUTH_LOCK:
                 _TOKEN_CACHE.pop(key, None)
+
+    def _stored_portal_session_token(self) -> Optional[str]:
+        """Reuse an active MaxAI sign-in JWT for this email before hitting /api/auth/login."""
+        if getattr(self, "_skip_stored_session", False) or not self._email:
+            return None
+        try:
+            from app.agents.db import agent_session
+            from app.integrations.portal_session import get_session
+
+            with agent_session() as sdb:
+                sess = get_session(sdb, self._email)
+            if sess and sess.get("token"):
+                return str(sess["token"])
+        except Exception:
+            return None
+        return None
 
     def ensure_auth(self) -> str:
         if self._token:
@@ -243,6 +263,13 @@ class BrokerCaseCreator:
                 if cached and cached[1] > time.monotonic():
                     self._token = cached[0]
                     return self._token
+        stored = self._stored_portal_session_token()
+        if stored:
+            self._token = stored
+            if key:
+                with _AUTH_LOCK:
+                    _TOKEN_CACHE[key] = (stored, time.monotonic() + 300.0)
+            return stored
         if not self._email or not self._password:
             raise BrokerCaseCreateError(
                 "Broker portal auth missing: set BROKER_PORTAL_API_TOKEN or "
@@ -257,6 +284,10 @@ class BrokerCaseCreator:
                 if cached and cached[1] > time.monotonic():
                     self._token = cached[0]
                     return self._token
+                backoff = _LOGIN_BACKOFF.get(key)
+                if backoff and backoff[0] > time.monotonic():
+                    mins = max(1, int((backoff[0] - time.monotonic()) // 60) + 1)
+                    raise BrokerCaseCreateError(f"{backoff[1]} (login paused for ~{mins}m to avoid extending lockout)")
             payload = {
                 "email": self._email,
                 "password": self._password,
@@ -265,7 +296,15 @@ class BrokerCaseCreator:
                 "timeZoneOffset": 240,  # GST / Asia/Dubai
             }
             resp = self.http.post(f"{self.broker_base}/api/auth/login", json=payload)
-            data = self._unwrap(resp, expect_success=True)
+            try:
+                data = self._unwrap(resp, expect_success=True)
+            except BrokerCaseCreateError as exc:
+                low = str(exc).lower()
+                if key and any(w in low for w in ("locked", "failed login", "invalid", "incorrect", "password")):
+                    _LOGIN_BACKOFF[key] = (time.monotonic() + _LOGIN_BACKOFF_SECONDS, str(exc))
+                raise
+            if key:
+                _LOGIN_BACKOFF.pop(key, None)
             token = (data.get("data") or {}).get("accessToken") or data.get("accessToken")
             if not token:
                 raise BrokerCaseCreateError(f"Login succeeded but no accessToken: {data}")

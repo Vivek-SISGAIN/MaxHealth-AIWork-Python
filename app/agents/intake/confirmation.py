@@ -219,11 +219,69 @@ def portal_overview(nid: str) -> Optional[Dict[str, Any]]:
     return ov if isinstance(ov, dict) else None
 
 
+import threading
+import time as _time
+
+_OFFER_SENT_LOCK = threading.Lock()
+# portal numeric id -> (expires_monotonic, has_offer_pdf)
+_OFFER_SENT_CACHE: Dict[str, Tuple[float, bool]] = {}
+
+
 def _status_id(ov: Optional[Dict[str, Any]]) -> Optional[int]:
     try:
         return int((ov or {}).get("caseStatusID"))
     except (TypeError, ValueError):
         return None
+
+
+def portal_offer_sent(nid: Optional[str]) -> bool:
+    """True when an offer-letter PDF has been generated on the portal case.
+
+    On UAT the .NET Broker Portal fails to send quotation emails in the background (~30s after Send Offer)
+    and moves Emailed cases back to Draft (caseStatusID=1) while keeping the generated offer-letter PDF on
+    the case. Checking get-offer-letter lets Max still surface and confirm those cases.
+    """
+    key = str(nid or "").strip()
+    if not key or not key.isdigit():
+        return False
+    now_m = _time.monotonic()
+    with _OFFER_SENT_LOCK:
+        hit = _OFFER_SENT_CACHE.get(key)
+        if hit and hit[0] > now_m:
+            return hit[1]
+    found = False
+    try:
+        from app.integrations.broker_case_create import BrokerCaseCreator
+        from app.integrations.broker_offer_letter import _extract_file_payload
+
+        creator = BrokerCaseCreator()
+        creator.ensure_auth()
+        resp = creator.http.get(
+            f"{creator.broker_base}/api/case/get-offer-letter/{key}",
+            headers=creator._headers(),
+            timeout=8.0,
+        )
+        body = resp.json() if resp.content else {}
+        if resp.status_code < 400 and isinstance(body, dict) and body.get("isSuccess") is not False:
+            found = bool(_extract_file_payload(body).get("file_url"))
+    except Exception:
+        return False  # transient auth/network failure: don't cache False
+    ttl = 1800.0 if found else 45.0
+    with _OFFER_SENT_LOCK:
+        _OFFER_SENT_CACHE[key] = (now_m + ttl, found)
+    return found
+
+
+def is_emailed_status(nid: Optional[str], ov: Optional[Dict[str, Any]] = None) -> bool:
+    """True when the case is Offered/Emailed, or Draft on UAT after an offer letter was generated."""
+    status_id = _status_id(ov)
+    if status_id in (2, 5):
+        return True
+    if status_id in (3, 4):
+        return False
+    if status_id == 1 and nid:
+        return portal_offer_sent(nid)
+    return False
 
 
 def fetch_lookup(nid: str) -> Dict[str, Any]:
@@ -344,11 +402,23 @@ def build_checklist(db: Session, case: IntakeCase, *, trigger: str = "offer_emai
             for field in ("status", "reason", "attachment_ids"):
                 item[field] = prior.get(field, item[field])
 
+    ov_email = str((ov or {}).get("brokerEmail") or "").strip().lower()
+    if ov_email and "@" in ov_email and not (case.broker_email or "").strip():
+        case.broker_email = ov_email
+    ov_bname = str((ov or {}).get("brokerName") or (ov or {}).get("brokerCompanyName") or "").strip()
+    if ov_bname and not (case.broker_name or "").strip():
+        case.broker_name = ov_bname
+    raw_pstatus = (ov or {}).get("caseStatusName")
+    effective_pstatus = (
+        "Emailed (offer generated)"
+        if _status_id(ov) == 1 and portal_offer_sent(nid)
+        else raw_pstatus
+    )
     block = {
         "stage": previous.get("stage") or STAGE_COLLECTING,
         "trigger": previous.get("trigger") or trigger,
         "started_at": previous.get("started_at") or _now().isoformat(),
-        "portal_status": (ov or {}).get("caseStatusName"),
+        "portal_status": effective_pstatus,
         "portal_case_number": (ov or {}).get("caseNumber"),
         "broker_email": str((ov or {}).get("brokerEmail") or previous.get("broker_email") or "").strip() or None,
         "broker_name": (ov or {}).get("brokerName") or previous.get("broker_name"),
@@ -896,10 +966,12 @@ def send_request(
     if stage_of(case) == STAGE_CONFIRMED:
         raise ValueError("This case is already confirmed.")
     with acting_as(acting_user(db, case)):
-        status_id = _status_id(portal_overview(nid))
-    if status_id not in (2, 5):
-        name = {1: "Draft", 3: "Confirmed", 4: "Lost"}.get(status_id or 0, "not Emailed")
-        raise ValueError(f"The case is {name} on the Broker Portal; the request can only be sent for an Emailed case.")
+        ov = portal_overview(nid)
+        status_id = _status_id(ov)
+        emailed_ok = is_emailed_status(nid, ov)
+    if not emailed_ok:
+        name = {1: "Draft (no offer letter generated yet)", 3: "Confirmed", 4: "Lost"}.get(status_id or 0, "not Emailed")
+        raise ValueError(f"The case is {name} on the Broker Portal; the request can only be sent once the offer letter is generated/emailed.")
     email = (to_email or "").strip().lower() or (case.broker_email or "").strip() or str(block_of(case).get("broker_email") or "").strip()
     if not email or "@" not in email:
         raise ValueError("No broker email address for this case. Enter the address to send to.")
@@ -940,7 +1012,7 @@ def maybe_start_after_offer(db: Session, case: IntakeCase, cfg: Any = None) -> O
     if not nid:
         return None
     ov = portal_overview(nid)
-    if _status_id(ov) not in (2, 5):  # Offered / Emailed
+    if not is_emailed_status(nid, ov):  # Offered / Emailed, or UAT Draft with generated offer letter
         return None
     if not auto_send(db):
         analyse(db, case, trigger="offer_emailed", note="Offer letter emailed; documents analysed, request not sent")
@@ -966,15 +1038,17 @@ def start_from_request(db: Session, case: Optional[IntakeCase], *, message: Any 
     nid = numeric_id(case)
     if not nid:
         return None
-    status_id = _status_id(portal_overview(nid))
+    ov = portal_overview(nid)
+    status_id = _status_id(ov)
     if status_id == 3:
         return "This case is already confirmed on the Broker Portal."
-    if status_id == 1:
+    emailed_ok = is_emailed_status(nid, ov)
+    if status_id == 1 and not emailed_ok:
         return (
             "This case is still a Draft, so it can't be confirmed yet. The quotation has to be generated and emailed first "
             "(ask me to send the offer letter); once it is Emailed I will ask for the confirmation documents."
         )
-    if status_id not in (2, 5):
+    if not emailed_ok:
         return None
     from app.agents.intake.pipeline import IntakeConfig
 
@@ -1079,11 +1153,12 @@ def begin(db: Session, case: IntakeCase, message: Any, envelope: Any, docs: Any,
         if accepts and not has_docs:
             return _resend(db, case, cfg, message)
         return None
+    emailed_ok = is_emailed_status(nid, ov) if nid else (status_id in (2, 5))
     if not auto_send(db):
         # Nobody has sent this case's request yet: read what came in and flag it, but write to no one.
         what = "sent confirmation documents" if has_docs else "wants to proceed with the case"
         sender_note = f"Broker {sender or ''} {what}".replace("  ", " ")
-        if status_id in (2, 5):
+        if emailed_ok:
             block = analyse(db, case, trigger="broker_wrote", note=sender_note)
         else:
             block = block_of(case)
@@ -1092,12 +1167,12 @@ def begin(db: Session, case: IntakeCase, message: Any, envelope: Any, docs: Any,
         if block:
             block["broker_asked_at"] = _now().isoformat()
             save_block(case, block)
-        if status_id == 1:
+        if status_id == 1 and not emailed_ok:
             _handoff(db, case, message, f"The broker {what}, but the case is still Draft on the Broker Portal: issue the offer letter first.")
         audit(db, "confirmation_broker_waiting", "case", case.case_ref, case_id=case.id,
               details={"has_docs": has_docs, "accepts": accepts, "portal_status": status_id})
         return "confirmation_awaiting_send"
-    if status_id == 1:
+    if status_id == 1 and not emailed_ok:
         if has_docs and not accepts:
             return None  # documents for a draft: normal flow
         return _offer_first(db, case, cfg, message)
@@ -1116,8 +1191,10 @@ def hold_for_person(db: Session, case: IntakeCase, message: Any) -> bool:
     sender = (getattr(message, "sender_email", "") or "").strip().lower()
     note = f"Broker {sender} asked to confirm the case".replace("  ", " ")
     nid = numeric_id(case)
-    status_id = _status_id(portal_overview(nid)) if nid else None
-    block = analyse(db, case, trigger="broker_wrote", note=note) if status_id in (2, 5) else None
+    ov = portal_overview(nid) if nid else None
+    status_id = _status_id(ov)
+    emailed_ok = is_emailed_status(nid, ov) if nid else False
+    block = analyse(db, case, trigger="broker_wrote", note=note) if emailed_ok else None
     block = block or block_of(case)
     if block:
         block["broker_asked_at"] = _now().isoformat()
@@ -1545,6 +1622,92 @@ def _issued_on(case: IntakeCase) -> Optional[datetime]:
     )
 
 
+def watch_recent_draft_offers(
+    db: Session,
+    *,
+    cases: Optional[List[IntakeCase]] = None,
+    days: int = 3,
+    max_checks: int = 12,
+) -> int:
+    """Catch UAT cases where an offer letter was generated/emailed and UAT's failed mailer reverted status to Draft."""
+    from concurrent.futures import ThreadPoolExecutor
+    from contextvars import copy_context
+
+    if not enabled(db):
+        return 0
+    since = _now() - timedelta(days=max(days, 1))
+    if cases is None:
+        status = _portal_status_col()
+        pool = (
+            db.query(IntakeCase)
+            .filter(
+                _stage_col().is_(None),
+                IntakeCase.status != CaseStatus.CLOSED,
+                status.ilike("%draft%"),
+            )
+            .order_by(_newest_first())
+            .limit(max_checks * 3)
+            .all()
+        )
+    else:
+        pool = [
+            c for c in cases
+            if c is not None
+            and stage_of(c) is None
+            and c.status != CaseStatus.CLOSED
+            and "draft" in str(((c.details or {}).get("portal_sync") or {}).get("display_status") or "").lower()
+        ]
+    candidates: List[Tuple[IntakeCase, str]] = []
+    for c in pool:
+        if len(candidates) >= max_checks:
+            break
+        nid = numeric_id(c)
+        if not nid or not nid.isdigit():
+            continue
+        issued = _issued_on(c)
+        if issued is not None and issued < since and cases is None:
+            continue
+        candidates.append((c, nid))
+    if not candidates:
+        return 0
+
+    def _probe(nid: str) -> Tuple[str, bool]:
+        return nid, portal_offer_sent(nid)
+
+    with ThreadPoolExecutor(max_workers=min(4, len(candidates))) as ex:
+        futures = [ex.submit(copy_context().run, _probe, nid) for _c, nid in candidates]
+        hits = {nid for fut in futures for nid, ok in [fut.result()] if ok}
+
+    done = 0
+    for case, nid in candidates:
+        if nid not in hits:
+            continue
+        try:
+            analyse(
+                db,
+                case,
+                trigger="portal_watch",
+                note="Analysed: offer letter generated on the Broker Portal (UAT reverted status to Draft)",
+            )
+            done += 1
+        except Exception as exc:
+            save_block(
+                case,
+                {
+                    "stage": STAGE_ANALYSED,
+                    "items": [],
+                    "error": str(exc)[:300],
+                    "analysed_at": _now().isoformat(),
+                    "trigger": "portal_watch",
+                },
+            )
+            print(f"DEBUG: confirmation UAT-draft analysis failed for {case.case_ref}: {exc}")
+            done += 1
+    if done:
+        db.commit()
+    return done
+
+
 def watch(db: Session, limit: int = ANALYSE_PER_TICK) -> int:
     """Analyse Emailed cases that have no checklist yet (Broker Portal and agent cases), newest first, within the watch
     window. Writes to no one: the result shows on the Confirmations page."""
@@ -1572,6 +1735,8 @@ def watch(db: Session, limit: int = ANALYSE_PER_TICK) -> int:
         done += 1
     if done:
         db.commit()
+    if done < limit:
+        done += watch_recent_draft_offers(db, days=7, max_checks=min(12, limit - done))
     return done
 
 
@@ -1596,7 +1761,9 @@ def recheck_analysed(db: Session, limit: int = ANALYSE_PER_TICK) -> int:
         try:
             nid = numeric_id(case)
             with acting_as(acting_user(db, case)):
-                status_id = _status_id(portal_overview(nid)) if nid else None
+                ov = portal_overview(nid) if nid else None
+                status_id = _status_id(ov)
+                emailed_ok = is_emailed_status(nid, ov) if nid else False
             block = block_of(case)
             if status_id == 3:
                 block["stage"] = STAGE_CONFIRMED
@@ -1607,11 +1774,11 @@ def recheck_analysed(db: Session, limit: int = ANALYSE_PER_TICK) -> int:
                 block["stage"] = STAGE_CLOSED
                 _event(block, "The case is Lost on the Broker Portal")
                 save_block(case, block)
-            elif status_id == 1:
+            elif status_id == 1 and not emailed_ok:
                 details = dict(case.details or {})
                 details.pop("confirmation", None)
                 case.details = details
-            elif status_id in (2, 5):
+            elif emailed_ok:
                 analyse(db, case, trigger="recheck")
             else:
                 block["analysed_at"] = _now().isoformat()
@@ -1656,7 +1823,7 @@ def _sweep_case(db: Session, case: IntakeCase, cfg: Any) -> int:
             else:
                 _mark_confirmed_on_portal(db, case, cfg, None, say=False)
             return 1
-        if status_id == 1 and block.get("stage") in (STAGE_COLLECTING, STAGE_PENDING, STAGE_MANUAL):
+        if status_id == 1 and not is_emailed_status(nid, ov) and block.get("stage") in (STAGE_COLLECTING, STAGE_PENDING, STAGE_MANUAL):
             # The portal moved the case back to Draft (its own quotation email failed, or someone edited it): the case
             # cannot be confirmed from Draft, so stop chasing, keep the record, and let a person look at it.
             details = dict(case.details or {})

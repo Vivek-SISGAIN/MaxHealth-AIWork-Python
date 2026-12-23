@@ -906,6 +906,17 @@ def get_case(
             print(f"DEBUG: portal hydrate failed for {case_ref}: {exc}")
         if flush_queued_outbound(db, case_id=case.id):
             mutated = True
+        try:
+            from app.agents.intake import confirmation
+
+            nid = resolve_numeric_id(case)
+            ov = (portal_bundle or {}).get("overview") if isinstance(portal_bundle, dict) else None
+            if nid and confirmation.stage_of(case) is None and confirmation.is_emailed_status(nid, ov):
+                if confirmation.analyse(db, case, trigger="case_open", note="Analysed when case was opened"):
+                    mutated = True
+        except Exception as exc:
+            db.rollback()
+            print(f"DEBUG: confirmation auto-analyse on case open failed for {case_ref}: {exc}")
         if mutated:
             db.commit()
             case = _get_case(db, case.case_ref)
@@ -1143,6 +1154,112 @@ _CONFIRMATION_VIEWS = {
     "in_progress": ("collecting", "pending_approval", "manual"),
     "done": ("confirmed", "closed"),
 }
+_CONFIRM_SYNC_LAST: Dict[str, float] = {}
+
+
+def _confirmation_scope_clause(db: Session, x_user_id: Optional[str]):
+    """Admins see every case's confirmation; a signed-in broker sees only their own broker/company cases."""
+    from sqlalchemy import cast, false, func, or_
+    from sqlalchemy.dialects.postgresql import JSONB
+    from app.integrations.portal_session import get_session, is_admin
+
+    me = (x_user_id or "").strip().lower()
+    if not me or is_admin(db, me):
+        return None
+    sess = get_session(db, me)
+    profile = (sess or {}).get("profile") or {}
+    dir_hit: Dict[str, Any] = {}
+    try:
+        from app.integrations import broker_directory
+
+        dir_hit = broker_directory.find(db, me) or {}
+    except Exception:
+        dir_hit = {}
+
+    d = cast(IntakeCase.details, JSONB)
+    clauses = [
+        func.lower(func.coalesce(IntakeCase.broker_email, "")) == me,
+        func.lower(func.coalesce(IntakeCase.broker_id, "")) == me,
+        func.lower(func.coalesce(d["owner_user_id"].astext, "")) == me,
+        func.lower(func.coalesce(d["broker_user_id"].astext, "")) == me,
+        func.lower(func.coalesce(d["assigned_broker_email"].astext, "")) == me,
+        func.lower(func.coalesce(d["confirmation"]["broker_email"].astext, "")) == me,
+    ]
+    generic_companies = {"", "maxhealth", "max health"}
+    for raw_comp in (profile.get("company_name"), dir_hit.get("broker_name")):
+        comp = str(raw_comp or "").strip().lower()
+        if comp and comp not in generic_companies:
+            clauses.extend([
+                func.lower(func.trim(func.coalesce(d["portal_sync"]["broker_company"].astext, ""))) == comp,
+                func.lower(func.trim(func.coalesce(d["confirmation"]["broker_company"].astext, ""))) == comp,
+                func.lower(func.trim(func.coalesce(IntakeCase.broker_name, ""))) == comp,
+            ])
+    generic_names = {"", "max ai", "maxai", "maxai .", "admin", "maxhealth admin", "maxhealth", "web admin"}
+    for raw_name in (profile.get("name"), dir_hit.get("agent_name")):
+        nm = str(raw_name or "").strip().lower()
+        if nm and nm not in generic_names and nm != me:
+            clauses.extend([
+                func.lower(func.trim(func.coalesce(d["portal_sync"]["broker_name"].astext, ""))) == nm,
+                func.lower(func.trim(func.coalesce(d["portal_sync"]["assigned_to_agent"].astext, ""))) == nm,
+                func.lower(func.trim(func.coalesce(d["confirmation"]["broker_name"].astext, ""))) == nm,
+                func.lower(func.trim(func.coalesce(IntakeCase.broker_name, ""))) == nm,
+            ])
+    return or_(*clauses) if clauses else false()
+
+
+def _live_catchup_confirmations(db: Session, x_user_id: Optional[str], *, force: bool = False) -> None:
+    """Pull the newest Active Cases using the viewer's own portal session and analyse any newly Emailed ones."""
+    import time as _time
+
+    key = (x_user_id or "_anon_").strip().lower()
+    now_m = _time.monotonic()
+    if not force and now_m - _CONFIRM_SYNC_LAST.get(key, 0.0) < 20.0:
+        return
+    _CONFIRM_SYNC_LAST[key] = now_m
+    try:
+        from app.agents.intake import confirmation
+        from app.integrations.broker_case_create import BrokerCaseCreator
+        from app.integrations.portal_case_sync import _build_lookup, fetch_portal_cases_page, upsert_portal_case
+
+        if not confirmation.enabled(db):
+            return
+        creator = BrokerCaseCreator()
+        creator.ensure_auth()
+        rows, _total = fetch_portal_cases_page(creator, page_no=1, page_size=25, include_archived=False)
+        if not rows:
+            return
+        index = _build_lookup(db)
+        touched_cases: List[IntakeCase] = []
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            c, _act = upsert_portal_case(db, row, index=index)
+            if c is not None:
+                touched_cases.append(c)
+        db.commit()
+        analysed_emailed = 0
+        for c in touched_cases:
+            disp = str(((c.details or {}).get("portal_sync") or {}).get("display_status") or "").lower()
+            if confirmation.stage_of(c) is None and ("emailed" in disp or "offered" in disp):
+                try:
+                    confirmation.analyse(
+                        db,
+                        c,
+                        trigger="portal_watch",
+                        note=f"Analysed: the case is {((c.details or {}).get('portal_sync') or {}).get('display_status') or 'Emailed'} on the Broker Portal",
+                    )
+                    analysed_emailed += 1
+                except Exception as exc:
+                    print(f"DEBUG: live confirmation analyse failed for {c.case_ref}: {exc}")
+        if analysed_emailed:
+            db.commit()
+        confirmation.watch_recent_draft_offers(db, cases=touched_cases, days=7, max_checks=8)
+    except Exception as exc:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        print(f"DEBUG: live confirmation catch-up skipped ({key}): {exc}")
 
 
 @router.get("/confirmations", dependencies=[Depends(require_intake_key)])
@@ -1150,18 +1267,28 @@ def list_confirmations(
     view: str = Query(default="to_send"),
     q: Optional[str] = Query(default=None),
     since: Optional[str] = Query(default=None, description="ISO time the page was last opened; counts what is new since"),
+    refresh: bool = Query(default=False, description="Force live Broker Portal catch-up now"),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
+    x_user_id: Optional[str] = Header(default=None),
     db: Session = Depends(agent_db),
 ):
     """Cases with a confirm-case checklist: what is missing per case, and whether the request went to the broker."""
     from sqlalchemy import cast, func, or_
     from sqlalchemy.dialects.postgresql import JSONB
 
+    if refresh or not since:
+        _live_catchup_confirmations(db, x_user_id, force=refresh)
+
+    scope_clause = _confirmation_scope_clause(db, x_user_id)
     stage = cast(IntakeCase.details, JSONB)["confirmation"]["stage"].astext
     has_items = func.jsonb_array_length(func.coalesce(cast(IntakeCase.details, JSONB)["confirmation"]["items"], cast("[]", JSONB))) > 0
+
+    def _scoped(qry):
+        return qry.filter(scope_clause) if scope_clause is not None else qry
+
     counts = {
-        name: db.query(func.count(IntakeCase.id)).filter(stage.in_(stages), has_items).scalar() or 0
+        name: _scoped(db.query(func.count(IntakeCase.id)).filter(stage.in_(stages), has_items)).scalar() or 0
         for name, stages in _CONFIRMATION_VIEWS.items()
     }
     new_count = 0
@@ -1169,19 +1296,19 @@ def list_confirmations(
         conf = cast(IntakeCase.details, JSONB)["confirmation"]
         cutoff = since.replace("Z", "+00:00")
         new_count = (
-            db.query(func.count(IntakeCase.id))
-            .filter(
-                stage == "analysed",
-                has_items,
-                # something still missing, and Max analysed it (or the broker wrote in) after the page was last opened
-                func.jsonb_array_length(func.coalesce(conf["items"], cast("[]", JSONB))) > 0,
-                or_(conf["first_analysed_at"].astext > cutoff, conf["broker_asked_at"].astext > cutoff),
-            )
-            .scalar()
+            _scoped(
+                db.query(func.count(IntakeCase.id)).filter(
+                    stage == "analysed",
+                    has_items,
+                    # something still missing, and Max analysed it (or the broker wrote in) after the page was last opened
+                    func.jsonb_array_length(func.coalesce(conf["items"], cast("[]", JSONB))) > 0,
+                    or_(conf["first_analysed_at"].astext > cutoff, conf["broker_asked_at"].astext > cutoff),
+                )
+            ).scalar()
             or 0
         )
     counts["new"] = new_count
-    query = db.query(IntakeCase).filter(stage.in_(_CONFIRMATION_VIEWS.get(view, _CONFIRMATION_VIEWS["to_send"])), has_items)
+    query = _scoped(db.query(IntakeCase).filter(stage.in_(_CONFIRMATION_VIEWS.get(view, _CONFIRMATION_VIEWS["to_send"])), has_items))
     if q and q.strip():
         like = f"%{q.strip()}%"
         query = query.filter(or_(
@@ -1196,15 +1323,18 @@ def list_confirmations(
     for case in rows:
         summary = _case_summary(case, include_members=False)
         conf = summary.get("confirmation") or {}
+        sync_st = summary.get("portal_display_status")
+        conf_st = conf.get("portal_status")
+        effective_st = conf_st if (str(sync_st or "").lower() == "draft" and str(conf_st or "").lower().startswith("emailed")) else (sync_st or conf_st)
         items.append({
             "case_ref": case.case_ref,
             "portal_case_id": case.portal_case_id,
             "origin_label": summary.get("origin_label"),
             "client": case.client_name,
             "broker_name": case.broker_name or conf.get("broker_name"),
-            "broker_company": conf.get("broker_company"),
+            "broker_company": conf.get("broker_company") or summary.get("broker_company_name"),
             "broker_email": (case.broker_email or conf.get("broker_email") or None),
-            "portal_status": summary.get("portal_display_status") or conf.get("portal_status"),
+            "portal_status": effective_st,
             "confirmation": conf,
         })
     return {"view": view, "counts": counts, "total": total, "items": items}
