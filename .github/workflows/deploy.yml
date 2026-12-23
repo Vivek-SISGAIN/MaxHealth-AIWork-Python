@@ -44,6 +44,73 @@ jobs:
           ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
           ssh-keygen -lf ~/.ssh/deploy_key
 
+      - name: Add new settings to the server .env
+        # Adds keys the server's .env does not have yet and leaves the ones it has alone.
+        # OPENAI_API_KEY is the one exception: it is replaced with the current secret.
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USERNAME }}
+          PYTHONUNBUFFERED: ${{ secrets.PYTHONUNBUFFERED }}
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PORT: ${{ secrets.DB_PORT }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          DB_NAME: ${{ secrets.DB_NAME }}
+          PG_HOST: ${{ secrets.PG_HOST }}
+          PG_PORT: ${{ secrets.PG_PORT }}
+          PG_USER: ${{ secrets.PG_USER }}
+          PG_PASSWORD: ${{ secrets.PG_PASSWORD }}
+          PG_NAME: ${{ secrets.PG_NAME }}
+          AGENT_DB_URL: ${{ secrets.AGENT_DB_URL }}
+          AGENT_DB_SCHEMA: ${{ secrets.AGENT_DB_SCHEMA }}
+          AGENT_STORAGE_DIR: ${{ secrets.AGENT_STORAGE_DIR }}
+          INTAKE_API_KEY: ${{ secrets.INTAKE_API_KEY }}
+          MAF_LINK_SECRET: ${{ secrets.MAF_LINK_SECRET }}
+          MAF_LINK_BASE_URL: ${{ secrets.MAF_LINK_BASE_URL }}
+          MAF_LINK_TTL_HOURS: ${{ secrets.MAF_LINK_TTL_HOURS }}
+          DEMO_SIMULATE_EMAIL: ${{ secrets.DEMO_SIMULATE_EMAIL }}
+          GRAPH_TENANT_ID: ${{ secrets.GRAPH_TENANT_ID }}
+          GRAPH_CLIENT_ID: ${{ secrets.GRAPH_CLIENT_ID }}
+          GRAPH_CLIENT_SECRET: ${{ secrets.GRAPH_CLIENT_SECRET }}
+          GRAPH_CLIENT_STATE: ${{ secrets.GRAPH_CLIENT_STATE }}
+          GRAPH_WEBHOOK_URL: ${{ secrets.GRAPH_WEBHOOK_URL }}
+          AGENT_MAILBOX: ${{ secrets.AGENT_MAILBOX }}
+          AGENT_OUTBOUND_MAILBOX: ${{ secrets.AGENT_OUTBOUND_MAILBOX }}
+          OPS_AGENT_SEND_KEY: ${{ secrets.OPS_AGENT_SEND_KEY }}
+          BROKER_PORTAL_MODE: ${{ secrets.BROKER_PORTAL_MODE }}
+          BROKER_PORTAL_API_URL: ${{ secrets.BROKER_PORTAL_API_URL }}
+          BROKER_PORTAL_AI_URL: ${{ secrets.BROKER_PORTAL_AI_URL }}
+          BROKER_PORTAL_EMAIL: ${{ secrets.BROKER_PORTAL_EMAIL }}
+          BROKER_PORTAL_PASSWORD: ${{ secrets.BROKER_PORTAL_PASSWORD }}
+          BROKER_PORTAL_SYSTEM_TYPE: ${{ secrets.BROKER_PORTAL_SYSTEM_TYPE }}
+          BROKER_DEFAULT_PRODUCT_ID: ${{ secrets.BROKER_DEFAULT_PRODUCT_ID }}
+          BROKER_DEFAULT_NETWORK_ID: ${{ secrets.BROKER_DEFAULT_NETWORK_ID }}
+          BROKER_DEFAULT_TARGET_GROUP_ID: ${{ secrets.BROKER_DEFAULT_TARGET_GROUP_ID }}
+          BROKER_DEFAULT_PLAN_ID: ${{ secrets.BROKER_DEFAULT_PLAN_ID }}
+          BROKER_DEFAULT_TARGET_PREMIUM: ${{ secrets.BROKER_DEFAULT_TARGET_PREMIUM }}
+          BROKER_DEFAULT_MOBILE: ${{ secrets.BROKER_DEFAULT_MOBILE }}
+          EXTERNAL_PLAN_API_URL: ${{ secrets.EXTERNAL_PLAN_API_URL }}
+          OUTLOOK_CLIENT_ID: ${{ secrets.OUTLOOK_CLIENT_ID }}
+          OUTLOOK_CLIENT_SECRET: ${{ secrets.OUTLOOK_CLIENT_SECRET }}
+          OUTLOOK_GRAPH_CLIENT_STATE: ${{ secrets.OUTLOOK_GRAPH_CLIENT_STATE }}
+          OUTLOOK_REDIRECT_URI: ${{ secrets.OUTLOOK_REDIRECT_URI }}
+          OUTLOOK_REDIRECT_URIS: ${{ secrets.OUTLOOK_REDIRECT_URIS }}
+          OUTLOOK_GRAPH_WEBHOOK_URL: ${{ secrets.OUTLOOK_GRAPH_WEBHOOK_URL }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          HOST="$(echo "$SERVER_HOST" | tr -d '[:space:]')"
+          USER="$(echo "$SERVER_USER" | tr -d '[:space:]')"
+          KEYS="PYTHONUNBUFFERED DB_HOST DB_PORT DB_USER DB_PASSWORD DB_NAME PG_HOST PG_PORT PG_USER PG_PASSWORD PG_NAME AGENT_DB_URL AGENT_DB_SCHEMA AGENT_STORAGE_DIR INTAKE_API_KEY MAF_LINK_SECRET MAF_LINK_BASE_URL MAF_LINK_TTL_HOURS DEMO_SIMULATE_EMAIL GRAPH_TENANT_ID GRAPH_CLIENT_ID GRAPH_CLIENT_SECRET GRAPH_CLIENT_STATE GRAPH_WEBHOOK_URL AGENT_MAILBOX AGENT_OUTBOUND_MAILBOX OPS_AGENT_SEND_KEY BROKER_PORTAL_MODE BROKER_PORTAL_API_URL BROKER_PORTAL_AI_URL BROKER_PORTAL_EMAIL BROKER_PORTAL_PASSWORD BROKER_PORTAL_SYSTEM_TYPE BROKER_DEFAULT_PRODUCT_ID BROKER_DEFAULT_NETWORK_ID BROKER_DEFAULT_TARGET_GROUP_ID BROKER_DEFAULT_PLAN_ID BROKER_DEFAULT_TARGET_PREMIUM BROKER_DEFAULT_MOBILE EXTERNAL_PLAN_API_URL OUTLOOK_CLIENT_ID OUTLOOK_CLIENT_SECRET OUTLOOK_GRAPH_CLIENT_STATE OUTLOOK_REDIRECT_URI OUTLOOK_REDIRECT_URIS OUTLOOK_GRAPH_WEBHOOK_URL OPENAI_API_KEY"
+          : > new.env
+          for k in $KEYS; do
+            v="${!k}"
+            if [ -n "$v" ]; then printf '%s=%s\n' "$k" "$v" >> new.env; fi
+          done
+          SSH_OPTS="-i $HOME/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
+          scp $SSH_OPTS new.env "${USER}@${HOST}:/tmp/maxai-new.env"
+          ssh $SSH_OPTS "${USER}@${HOST}" 'bash -s' < deploy/sync_server_env.sh
+          rm -f new.env
+
       - name: Deploy to server
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
