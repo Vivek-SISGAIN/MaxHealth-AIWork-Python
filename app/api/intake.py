@@ -1207,29 +1207,59 @@ def _confirmation_scope_clause(db: Session, x_user_id: Optional[str]):
     return or_(*clauses) if clauses else false()
 
 
-def _live_catchup_confirmations(db: Session, x_user_id: Optional[str], *, force: bool = False) -> None:
+def _small_lookup(db: Session, rows: List[Dict[str, Any]]) -> Dict[str, IntakeCase]:
+    """Targeted lookup for a small batch of portal rows (avoids scanning all 25k intake_cases)."""
+    from sqlalchemy import cast, or_
+    from sqlalchemy.dialects.postgresql import JSONB
+    from app.integrations.portal_case_sync import _display_id
+
+    displays = {d for r in rows if isinstance(r, dict) for d in [_display_id(r)] if d}
+    num_ids = {str(r.get("id")).strip() for r in rows if isinstance(r, dict) and r.get("id") is not None}
+    clauses = []
+    if displays:
+        clauses.extend([IntakeCase.case_ref.in_(displays), IntakeCase.portal_case_id.in_(displays)])
+    if num_ids:
+        clauses.append(cast(IntakeCase.details, JSONB)["portal_numeric_id"].astext.in_(num_ids))
+    if not clauses:
+        return {}
+    index: Dict[str, IntakeCase] = {}
+    for row in db.query(IntakeCase).filter(or_(*clauses)).all():
+        if row.case_ref:
+            index[f"ref:{row.case_ref.upper()}"] = row
+        if row.portal_case_id:
+            pid = str(row.portal_case_id).strip().upper()
+            index[f"portal:{pid}"] = row
+        numeric = str((row.details or {}).get("portal_numeric_id") or "").strip()
+        if numeric:
+            index[f"num:{numeric}"] = row
+    return index
+
+
+def _live_catchup_confirmations(
+    db: Session, x_user_id: Optional[str], *, force: bool = False, max_analyse: int = 2
+) -> None:
     """Pull the newest Active Cases using the viewer's own portal session and analyse any newly Emailed ones."""
     import time as _time
 
     key = (x_user_id or "_anon_").strip().lower()
     now_m = _time.monotonic()
-    if not force and now_m - _CONFIRM_SYNC_LAST.get(key, 0.0) < 20.0:
+    if not force and now_m - _CONFIRM_SYNC_LAST.get(key, 0.0) < 30.0:
         return
     _CONFIRM_SYNC_LAST[key] = now_m
     try:
         from app.agents.intake import confirmation
         from app.integrations.broker_case_create import BrokerCaseCreator
-        from app.integrations.portal_case_sync import _build_lookup, _filter_payload, fetch_portal_cases_page, upsert_portal_case
+        from app.integrations.portal_case_sync import _filter_payload, fetch_portal_cases_page, upsert_portal_case
 
         if not confirmation.enabled(db):
             return
         creator = BrokerCaseCreator()
         creator.ensure_auth()
-        rows, _total = fetch_portal_cases_page(creator, page_no=1, page_size=35, include_archived=False)
+        rows, _total = fetch_portal_cases_page(creator, page_no=1, page_size=25, include_archived=False)
         try:
-            ep = _filter_payload(1, 25, include_archived=False)
+            ep = _filter_payload(1, 15, include_archived=False)
             ep["status"] = 5  # Emailed anywhere in Active Cases (even older pages)
-            eresp = creator.http.post(f"{creator.broker_base}/api/case/gets", headers=creator._headers(), json=ep, timeout=15.0)
+            eresp = creator.http.post(f"{creator.broker_base}/api/case/gets", headers=creator._headers(), json=ep, timeout=8.0)
             ebody = creator._unwrap(eresp, expect_success=True)
             edata = ebody.get("data") if isinstance(ebody, dict) else ebody
             erows = (edata.get("items") if isinstance(edata, dict) else None) or []
@@ -1242,7 +1272,7 @@ def _live_catchup_confirmations(db: Session, x_user_id: Optional[str], *, force:
             pass
         if not rows:
             return
-        index = _build_lookup(db)
+        index = _small_lookup(db, rows)
         touched_cases: List[IntakeCase] = []
         for row in rows:
             if not isinstance(row, dict):
@@ -1253,6 +1283,8 @@ def _live_catchup_confirmations(db: Session, x_user_id: Optional[str], *, force:
         db.commit()
         analysed_emailed = 0
         for c in touched_cases:
+            if analysed_emailed >= max_analyse:
+                break
             disp = str(((c.details or {}).get("portal_sync") or {}).get("display_status") or "").lower()
             blk = confirmation.block_of(c)
             needs_repair = blk.get("stage") == confirmation.STAGE_ANALYSED and not blk.get("portal_status")
@@ -1269,7 +1301,8 @@ def _live_catchup_confirmations(db: Session, x_user_id: Optional[str], *, force:
                     print(f"DEBUG: live confirmation analyse failed for {c.case_ref}: {exc}")
         if analysed_emailed:
             db.commit()
-        confirmation.watch_recent_draft_offers(db, cases=touched_cases, days=7, max_checks=8)
+        if analysed_emailed < max_analyse:
+            confirmation.watch_recent_draft_offers(db, cases=touched_cases, days=7, max_checks=6)
     except Exception as exc:
         try:
             db.rollback()
@@ -1278,8 +1311,20 @@ def _live_catchup_confirmations(db: Session, x_user_id: Optional[str], *, force:
         print(f"DEBUG: live confirmation catch-up skipped ({key}): {exc}")
 
 
+def _bg_catchup_confirmations(user_email: Optional[str]) -> None:
+    from app.agents.db import agent_session
+    from app.integrations.portal_session import acting_as
+
+    try:
+        with acting_as(user_email), agent_session() as bdb:
+            _live_catchup_confirmations(bdb, user_email, force=True, max_analyse=4)
+    except Exception as exc:
+        print(f"DEBUG: bg confirmation catch-up failed: {exc}")
+
+
 @router.get("/confirmations", dependencies=[Depends(require_intake_key)])
 def list_confirmations(
+    background_tasks: BackgroundTasks,
     view: str = Query(default="to_send"),
     q: Optional[str] = Query(default=None),
     since: Optional[str] = Query(default=None, description="ISO time the page was last opened; counts what is new since"),
@@ -1293,8 +1338,10 @@ def list_confirmations(
     from sqlalchemy import cast, func, or_
     from sqlalchemy.dialects.postgresql import JSONB
 
-    if refresh or not since:
-        _live_catchup_confirmations(db, x_user_id, force=refresh)
+    if refresh:
+        _live_catchup_confirmations(db, x_user_id, force=True, max_analyse=3)
+    elif not since:
+        background_tasks.add_task(_bg_catchup_confirmations, x_user_id)
 
     scope_clause = _confirmation_scope_clause(db, x_user_id)
     stage = cast(IntakeCase.details, JSONB)["confirmation"]["stage"].astext
