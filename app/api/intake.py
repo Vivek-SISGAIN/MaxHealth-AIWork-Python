@@ -21,7 +21,7 @@ from pathlib import Path
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field, ValidationError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from app.agents.db import AgentDatabaseNotConfigured, get_agent_db
 from app.agents.intake.conversation import strip_quoted
@@ -112,10 +112,19 @@ def _mask_id(value: Any) -> Optional[str]:
     return mask(str(value)) if value else None
 
 
-def _confirmation_view(block: Any) -> Optional[Dict[str, Any]]:
+def _confirmation_view(block: Any, db: Optional[Session] = None) -> Optional[Dict[str, Any]]:
     """The confirm-case checklist for the case page (no internals such as the list of files already read)."""
     if not isinstance(block, dict) or not block.get("items"):
         return None
+    from app.agents.intake.confirmation import _required_doc_types
+
+    wanted = _required_doc_types(db) if db is not None else None
+
+    def _required(i: Dict[str, Any]) -> bool:
+        if wanted is None:
+            return bool(i.get("required"))
+        return bool(i.get("doc_type")) and (i.get("key") in wanted or i.get("doc_type") in wanted)
+
     items = [
         {
             "key": i.get("key"),
@@ -123,8 +132,8 @@ def _confirmation_view(block: Any) -> Optional[Dict[str, Any]]:
             "member": i.get("member"),
             "status": i.get("status"),
             "reason": i.get("reason"),
-            "required": bool(i.get("required")),
-            "optional": bool(i.get("doc_type")) and not i.get("required"),
+            "required": _required(i),
+            "optional": bool(i.get("doc_type")) and not _required(i),
             "files": len(i.get("attachment_ids") or []),
         }
         for i in block.get("items") or []
@@ -189,7 +198,7 @@ def _case_summary(case: IntakeCase, *, include_members: bool = True) -> Dict[str
         "maf_confirmed_by": details.get("maf_confirmed_by"),
         "triage": details.get("triage"),
         "triage_override": details.get("triage_override"),
-        "confirmation": _confirmation_view(details.get("confirmation")),
+        "confirmation": _confirmation_view(details.get("confirmation"), object_session(case)),
         "subject": details.get("original_subject"),
         # Active Cases columns (Broker Portal /api/case/gets)
         "portal_display_status": sync_meta.get("display_status"),
@@ -1502,7 +1511,7 @@ def analyse_confirmation(case_ref: str, body: ConfirmationSendRequest, db: Sessi
     if block is None:
         raise HTTPException(status_code=409, detail="Confirmation documents are off, or the case has no Broker Portal id.")
     db.commit()
-    return {"case_ref": case.case_ref, "confirmation": _confirmation_view(block_of_case(case))}
+    return {"case_ref": case.case_ref, "confirmation": _confirmation_view(block_of_case(case), db)}
 
 
 @router.post("/cases/{case_ref}/confirmation/send", dependencies=[Depends(require_intake_key)])
@@ -1535,7 +1544,7 @@ def send_confirmation_request(
         "case_ref": case.case_ref,
         "to": sent.to_email if sent else case.broker_email,
         "request_status": sent.status if sent else None,
-        "confirmation": _confirmation_view(block_of_case(case)),
+        "confirmation": _confirmation_view(block_of_case(case), db),
     }
 
 
