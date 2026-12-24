@@ -1477,6 +1477,14 @@ def _confirm_note(case: IntakeCase, block: Dict[str, Any], docs: List[Dict[str, 
 
 def finalize(db: Session, case: IntakeCase, cfg: Any, message: Any = None, *, notes: Optional[List[str]] = None) -> str:
     """Everything is verified: confirm on the portal (or queue it) according to the confirm_case Agent Setting."""
+    from app.integrations.portal_session import acting_as
+
+    # An inbound email runs as its mailbox's owner, who may not be signed in to the portal; confirm as the case's user.
+    with acting_as(acting_user(db, case)):
+        return _finalize(db, case, cfg, message, notes=notes)
+
+
+def _finalize(db: Session, case: IntakeCase, cfg: Any, message: Any = None, *, notes: Optional[List[str]] = None) -> str:
     from app.agents.intake.portal_actions.executor import _action_config
     from app.agents.intake.portal_actions.handlers import PortalActionError
     from app.agents.intake.portal_actions.ledger import run_write
