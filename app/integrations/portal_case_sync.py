@@ -432,6 +432,8 @@ def _apply_portal_fields(
         case.portal_case_id = display
         ref = (case.case_ref or "").upper()
         if ref.startswith("CS-") and "-A" in ref and len(display) <= 20:
+            if ref != display.upper():
+                case.details = {**(case.details or {}), "previous_case_refs": sorted({*((case.details or {}).get("previous_case_refs") or []), ref})}
             case.case_ref = display
     if client_name and not case.client_name:
         case.client_name = client_name

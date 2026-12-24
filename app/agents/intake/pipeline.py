@@ -2782,6 +2782,9 @@ def _push_case_to_portal_as_broker(
     # Align agent case_ref with broker DisplayID when live create returns CS-…
     portal_id = str(case.portal_case_id or "")
     if portal_id.upper().startswith("CS-"):
+        if case.case_ref and case.case_ref.upper() != portal_id.upper():
+            # Emails already sent carry the old reference; keep it pointing at this case.
+            details["previous_case_refs"] = sorted({*(details.get("previous_case_refs") or []), case.case_ref.upper()})
         case.case_ref = portal_id.upper()
     details["portal_mode"] = client.mode
     meta = payload.get("_portal_meta") or {}

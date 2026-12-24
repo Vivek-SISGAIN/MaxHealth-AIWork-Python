@@ -77,6 +77,12 @@ def extract_case_refs(*texts: Optional[str]) -> List[str]:
 
 def tag_subject(subject: Optional[str], case_ref: str) -> str:
     subject = subject or ""
+    if re.fullmatch(_CS_ID, case_ref or "", re.I):
+        # The agent's interim reference is replaced by the Broker Portal's once the Draft exists: a reply to an older
+        # email must show the current reference, not one the case no longer has.
+        stale = [m for m in CASE_TAG_RE.finditer(subject) if re.fullmatch(_CS_ID, m.group(1), re.I) and m.group(1).upper() != case_ref.upper()]
+        if stale and not any(m.group(1).upper() == case_ref.upper() for m in CASE_TAG_RE.finditer(subject)):
+            subject = CASE_TAG_RE.sub(lambda m: f"[{case_ref}]" if re.fullmatch(_CS_ID, m.group(1), re.I) else m.group(0), subject)
     if CASE_TAG_RE.search(subject) or DISPLAY_ID_RE.search(subject):
         return subject
     return f"{subject} [{case_ref}]".strip()
@@ -130,6 +136,16 @@ def _lookup_case_by_ref(db: Session, ref: str) -> Optional[IntakeCase]:
         )
         .first()
     )
+    if case is None:
+        # The reference the case had before the Broker Portal gave it its own (old emails still carry it).
+        from sqlalchemy import cast
+        from sqlalchemy.dialects.postgresql import JSONB
+
+        case = (
+            db.query(IntakeCase)
+            .filter(cast(IntakeCase.details, JSONB)["previous_case_refs"].contains([ref.upper()]))
+            .first()
+        )
     if case and case.status != CaseStatus.CLOSED:
         return case
     return None
