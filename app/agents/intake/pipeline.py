@@ -897,6 +897,9 @@ def advance_case(
             try:
                 _push_case_to_portal(db, case, options.approved_by)
                 portal_just_created = True
+                if case.status == CaseStatus.ON_HOLD:
+                    # Held only because an earlier create attempt failed; the Draft exists now.
+                    case.status = CaseStatus.READY_FOR_MAF
             except PortalPermissionError as exc:
                 # The broker's own account may not create cases: tell them, don't queue it for someone to force through.
                 broker_comms.notify_permission_denied(db, case, str(exc), cfg)
