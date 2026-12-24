@@ -1447,9 +1447,18 @@ def confirm_documents(db: Session, case: IntakeCase, block: Optional[Dict[str, A
     for item in _items(block):
         if item.get("status") != ST_VERIFIED:
             continue
-        for aid in item.get("attachment_ids") or []:
-            att = db.get(IntakeAttachment, aid)
-            if att is None or not _file_ok(att) or (item["portal_document_id"], att.id) in seen:
+        atts = [a for a in (db.get(IntakeAttachment, aid) for aid in item.get("attachment_ids") or []) if a is not None and _file_ok(a)]
+        if not atts and item.get("doc_type"):
+            # A census Max builds from typed members is regenerated under a new id, leaving the checklist's id stale.
+            latest = (
+                db.query(IntakeAttachment)
+                .filter(IntakeAttachment.case_id == case.id, IntakeAttachment.doc_type == item["doc_type"])
+                .order_by(IntakeAttachment.id.desc())
+                .first()
+            )
+            atts = [latest] if latest is not None and _file_ok(latest) else []
+        for att in atts:
+            if (item["portal_document_id"], att.id) in seen:
                 continue
             seen.add((item["portal_document_id"], att.id))
             out.append(

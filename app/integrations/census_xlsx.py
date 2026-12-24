@@ -184,7 +184,8 @@ def ensure_census_attachment_from_members(db: Any, case: Any) -> Optional[Any]:
     if not members:
         return None
 
-    attachments = list(getattr(case, "attachments", None) or [])
+    # Query, not case.attachments: a sheet generated earlier in this session may not be on the loaded relationship yet.
+    attachments = db.query(IntakeAttachment).filter(IntakeAttachment.case_id == case.id).all()
     if any(_is_uploaded_census(a) for a in attachments):
         return None
 
