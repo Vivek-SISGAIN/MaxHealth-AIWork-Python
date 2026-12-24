@@ -181,7 +181,7 @@ def resolve_review(db: Session, review_id: int, action: str, resolved_by: str, d
             result["outcome"] = "acknowledged"
 
     elif review.reason == ReviewReason.CRITICAL_CASE:
-        case = db.get(IntakeCase, review.case_id)
+        case = db.get(IntakeCase, review.case_id, with_for_update=True, populate_existing=True)
         if approve:
             # Proceed despite the matched rules; the same rules will not hold this case again.
             triage = (review.payload or {}).get("triage") or {}

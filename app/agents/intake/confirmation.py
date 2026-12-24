@@ -1631,13 +1631,32 @@ def sweep(db: Session) -> int:
 
     if not enabled(db):
         return 0
+    from sqlalchemy.exc import DBAPIError
+
     cfg = IntakeConfig.load(db)
     touched = 0
-    for case in db.query(IntakeCase).filter(_stage_col().in_(ACTIVE_STAGES)).limit(400).all():
+    db.commit()
+    case_ids = [cid for (cid,) in db.query(IntakeCase.id).filter(_stage_col().in_(ACTIVE_STAGES)).limit(400).all()]
+    # Each case is read under a row lock and saved on its own: the portal checks take seconds, and a copy read before
+    # someone else saved the case (a review decision, an email) must not be written back over their work.
+    for case_id in case_ids:
+        try:
+            case = (
+                db.query(IntakeCase).filter(IntakeCase.id == case_id)
+                .populate_existing().with_for_update(nowait=True).one_or_none()
+            )
+        except DBAPIError:
+            db.rollback()
+            continue
+        if case is None or stage_of(case) not in ACTIVE_STAGES:
+            db.commit()
+            continue
         try:
             touched += _sweep_case(db, case, cfg)
+            db.commit()
         except Exception as exc:
-            print(f"DEBUG: confirmation sweep failed for {case.case_ref}: {exc}")
+            db.rollback()
+            print(f"DEBUG: confirmation sweep failed for case {case_id}: {exc}")
     if auto_send(db):
         for case in _unstarted_emailed(db, limit=200):
             try:
