@@ -124,6 +124,7 @@ def _confirmation_view(block: Any) -> Optional[Dict[str, Any]]:
             "status": i.get("status"),
             "reason": i.get("reason"),
             "required": bool(i.get("required")),
+            "optional": bool(i.get("doc_type")) and not i.get("required"),
             "files": len(i.get("attachment_ids") or []),
         }
         for i in block.get("items") or []
