@@ -81,6 +81,10 @@ DEFAULTS: Dict[str, Dict[str, Any]] = {
         "value": 60,
         "description": "Max analyses Emailed cases on the Broker Portal issued within this many days (newest first).",
     },
+    "confirm_required_docs": {
+        "value": ["maf"],
+        "description": "Documents that must be in before a case can be confirmed (keys: maf, census, signed_quote, signed_tob, id_document, kyc, trade_license, establishment_card, vat_certificate). Anything else is still asked for, as optional.",
+    },
     "auto_confirm_maf_attachment": {
         "value": True,
         "description": "On GREEN cases, auto-confirm a filled MAF PDF/email extract when confidence is high and required fields are complete (same hand-off as the public form).",

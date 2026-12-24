@@ -449,8 +449,17 @@ def _apply_and_audit(db: Session, case: IntakeCase, **fields: Any) -> None:
     if _portal_unchanged(case, fields):
         return
     # The lookup was loaded when the sync started; the case may have been saved since (MAF, triage, emails).
-    # Writing that old copy back would erase those, so re-read it first.
-    db.refresh(case)
+    # Writing that old copy back would erase those, so re-read it under a row lock. A case Max is busy with
+    # (an email being processed holds the row) is left for the next sync instead of waiting minutes for it.
+    from sqlalchemy.exc import DBAPIError, InvalidRequestError
+
+    try:
+        with db.begin_nested():
+            db.refresh(case, with_for_update={"nowait": True})
+    except (DBAPIError, InvalidRequestError):
+        return
+    if _portal_unchanged(case, fields):
+        return
     before = case.status
     _apply_portal_fields(case, **fields)
     if case.status != before:

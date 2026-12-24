@@ -959,6 +959,11 @@ def get_case(
     # - refresh=None: reuse stored portal_context if hydrated within 60s, else fetch live
     portal_bundle: Dict[str, Any] = (case.details or {}).get("portal_context") or {}
     mutated = False
+    from app.agents import working as _working
+
+    busy = _working.current(db, [case.case_ref]).get(case.case_ref.upper())
+    if busy:
+        refresh = False  # Max holds this case while it reads an email: show it, change nothing
     if refresh is not False:
         try:
             max_age = None if refresh is True else 60.0
@@ -993,7 +998,7 @@ def get_case(
     try:
         from app.agents.case_documents import is_syncing, mark_sync_started, needs_offer_letter_check, sync_in_background
 
-        if resolve_numeric_id(case) and needs_offer_letter_check(case) and not is_syncing(case):
+        if resolve_numeric_id(case) and needs_offer_letter_check(case) and not is_syncing(case) and not busy:
             mark_sync_started(db, case)
             background_tasks.add_task(sync_in_background, case.case_ref)
         documents_syncing = is_syncing(case)
@@ -1057,6 +1062,7 @@ def get_case(
         "portal_loadings": portal_bundle.get("loadings") or stored.get("loadings") or None,
         "portal_overview": portal_bundle.get("overview") or stored.get("overview") or {},
         "documents_syncing": documents_syncing,
+        "max_working": busy,
         "messages": [
             {
                 "id": m.id,
@@ -1447,6 +1453,9 @@ def list_confirmations(
     total = query.count()
     asked = cast(IntakeCase.details, JSONB)["confirmation"]["broker_asked_at"].astext
     rows = query.order_by(asked.desc().nullslast(), IntakeCase.updated_at.desc()).offset(offset).limit(limit).all()
+    from app.agents import working as _working
+
+    busy = _working.current(db, [c.case_ref for c in rows])
     items = []
     for case in rows:
         summary = _case_summary(case, include_members=False)
@@ -1466,6 +1475,7 @@ def list_confirmations(
             "send_to": (case.details or {}).get("confirmation_send_to"),
             "portal_status": effective_st,
             "confirmation": conf,
+            "max_working": busy.get((case.case_ref or "").upper()),
         })
     return {"view": view, "counts": counts, "total": total, "items": items}
 
@@ -1478,9 +1488,12 @@ class ConfirmationSendRequest(BaseModel):
 @router.post("/cases/{case_ref}/confirmation/analyse", dependencies=[Depends(require_intake_key)])
 def analyse_confirmation(case_ref: str, body: ConfirmationSendRequest, db: Session = Depends(agent_db)):
     """Work out the missing confirmation documents now (sends nothing)."""
+    from app.agents import working
     from app.agents.intake import confirmation
 
     case = _get_case(db, case_ref)
+    if working.current(db, [case.case_ref]):
+        raise HTTPException(status_code=409, detail="Max is reading an email for this case right now. It will update the checklist in a moment.")
     try:
         block = confirmation.analyse(db, case, trigger="manual_analyse", note=f"Analysed on request{(' by ' + body.requested_by) if body.requested_by else ''}")
     except Exception as exc:
@@ -1496,9 +1509,12 @@ def send_confirmation_request(
     case_ref: str, body: ConfirmationSendRequest, x_user_id: Optional[str] = Header(default=None), db: Session = Depends(agent_db)
 ):
     """A person sends this broker the list of documents needed to confirm the case; Max then follows it up."""
+    from app.agents import working
     from app.agents.intake import confirmation
 
     case = _get_case(db, case_ref)
+    if working.current(db, [case.case_ref]):
+        raise HTTPException(status_code=409, detail="Max is reading an email for this case right now. Try again once it has finished.")
     try:
         confirmation.send_request(db, case, to_email=body.to_email, by=body.requested_by, sender_email=x_user_id)
     except ValueError as exc:

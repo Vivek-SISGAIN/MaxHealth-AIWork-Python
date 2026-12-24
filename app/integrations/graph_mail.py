@@ -5,6 +5,7 @@ Azure app registration needs application permissions Mail.ReadWrite and Mail.Sen
 the agent mailbox with an Exchange application access policy.
 """
 import base64
+import re
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterator, List, Optional, Tuple
@@ -37,6 +38,19 @@ MESSAGE_SELECT = ",".join(
 
 class GraphNotConfigured(RuntimeError):
     pass
+
+
+_OUTLOOK_PASTED_IMAGE = re.compile(r"^image\d{3}\.(png|jpe?g|gif|bmp)$", re.I)
+
+
+def is_signature_image(item: Dict[str, Any]) -> bool:
+    """Logos, banners and signature pictures in the email body, not documents the sender attached.
+    Graph marks them isInline; Outlook also names every picture pasted into a body or signature image001.png, image002.png..."""
+    kind = str(item.get("contentType") or "").lower()
+    name = str(item.get("name") or "").strip()
+    if not kind.startswith("image/") and not _OUTLOOK_PASTED_IMAGE.match(name):
+        return False
+    return bool(item.get("isInline")) or bool(_OUTLOOK_PASTED_IMAGE.match(name))
 
 
 def shared_mailbox_configured() -> bool:
@@ -167,7 +181,7 @@ class GraphMailClient:
                 continue
             if kind != "#microsoft.graph.fileAttachment":
                 continue
-            if item.get("isInline") and str(item.get("contentType") or "").lower().startswith("image/"):
+            if is_signature_image(item):
                 continue
             content = item.get("contentBytes")
             if content is None:

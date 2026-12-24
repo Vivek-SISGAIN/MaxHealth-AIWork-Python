@@ -68,7 +68,7 @@ MAF_FIELDS: List[Dict[str, Any]] = [
         "required": True,
     },
     {"path": "signature.applicant_name", "label": "Signature of applicant (full name)", "type": "string", "required": True},
-    {"path": "signature.date", "label": "Date signed", "type": "date", "required": True},
+    {"path": "signature.date", "label": "Date signed", "type": "date", "required": False},
 ]
 
 # Section B — Confidential Health Questionnaire (Q1–Q17)

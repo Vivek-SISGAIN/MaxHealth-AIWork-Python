@@ -154,6 +154,13 @@ def enabled(db: Session) -> bool:
     return bool(get_setting(db, "request_confirmation_documents"))
 
 
+def _required_doc_types(db: Session) -> set:
+    value = get_setting(db, "confirm_required_docs")
+    if not isinstance(value, (list, tuple)) or not value:
+        value = ["maf"]
+    return {str(v).strip().lower() for v in value if str(v).strip()}
+
+
 def auto_send(db: Session) -> bool:
     """Off (default): Max never emails a broker about confirmation documents until a person sends the request for that case."""
     return bool(get_setting(db, "confirm_docs_auto_send"))
@@ -388,7 +395,7 @@ def build_checklist(db: Session, case: IntakeCase, *, trigger: str = "offer_emai
         {
             "key": "maf",
             "label": "Medical Application Form (MAF)",
-            "ask": "Medical Application Form (MAF) for each person to be insured, fully completed, signed and dated",
+            "ask": "Medical Application Form (MAF) for each person to be insured, fully completed and signed",
             "portal_document_id": DOC_SIGNED_MAF,
             "doc_type": DocType.MAF,
             "member": None,
@@ -423,6 +430,9 @@ def build_checklist(db: Session, case: IntakeCase, *, trigger: str = "offer_emai
         if prior:
             for field in ("status", "reason", "attachment_ids"):
                 item[field] = prior.get(field, item[field])
+    required = _required_doc_types(db)
+    for item in items:
+        item["required"] = bool(item.get("doc_type")) and (item["key"] in required or item["doc_type"] in required)
 
     ov_email = str((ov or {}).get("brokerEmail") or "").strip().lower()
     if ov_email and "@" in ov_email and not (case.broker_email or "").strip():
@@ -499,6 +509,9 @@ def _set(item: Dict[str, Any], status: str, reason: Optional[str] = None, attach
 
 def refresh_from_case(db: Session, case: IntakeCase, block: Dict[str, Any]) -> None:
     """Re-derive the items that mirror case state (census, MAF, KYC) without reading any new file."""
+    required = _required_doc_types(db)
+    for item in _items(block):
+        item["required"] = bool(item.get("doc_type")) and (item.get("key") in required or item.get("doc_type") in required)
     nid = numeric_id(case)
     atts = _case_attachments(db, case)
 
@@ -718,6 +731,12 @@ def _verify_id(att: IntakeAttachment, block: Dict[str, Any], identity: Dict[str,
     return "unmatched"
 
 
+def _is_body_image(att: IntakeAttachment) -> bool:
+    from app.integrations.graph_mail import is_signature_image
+
+    return is_signature_image({"contentType": att.content_type, "name": att.filename})
+
+
 def verify_pending(db: Session, case: IntakeCase, block: Dict[str, Any], docs: Any = None) -> List[str]:
     """Read every file on the case that has not been checked yet and update the checklist. Returns plain-English notes."""
     from app.agents.intake.id_extractor import extract_identity
@@ -736,6 +755,9 @@ def verify_pending(db: Session, case: IntakeCase, block: Dict[str, Any], docs: A
             checked.add(att.id)
             continue
         if dtype == DocType.OTHER and att.message_id is None:
+            checked.add(att.id)
+            continue
+        if dtype == DocType.OTHER and _is_body_image(att):
             checked.add(att.id)
             continue
         name = att.filename or "file"
@@ -838,6 +860,13 @@ def pending_lines(db: Session, case: IntakeCase, block: Optional[Dict[str, Any]]
         link = _maf_link_line(db, case)
         if link:
             lines.append(link)
+    optional = [
+        i["label"] for i in _items(block)
+        if not i.get("required") and i.get("doc_type") and i.get("status") not in (ST_VERIFIED, ST_REVIEW)
+        and i.get("doc_type") != DocType.CENSUS
+    ]
+    if lines and optional:
+        lines.append("Optional for now, send when available: " + ", ".join(optional))
     return lines
 
 

@@ -226,7 +226,77 @@ def extract_maf(path: Optional[str], threshold: float, text: Optional[str] = Non
     if not text.strip():
         return MafPrefill()
     raw = complete_json(_prompt(), truncate(text, max_chars))
-    return build_prefill(raw, threshold)
+    prefill = build_prefill(raw, threshold)
+    if path:
+        try:
+            _apply_visual_signature(prefill, path)
+        except Exception as exc:
+            print(f"DEBUG: MAF signature check failed for {path}: {exc}")
+    return prefill
+
+
+_SIGNATURE_SYSTEM = (
+    "You look at the declaration / signature page of a UAE Medical Application Form. Return JSON: "
+    "{\"signed\": true|false, \"evidence\": short text, \"signer_name\": str|null, \"date\": \"YYYY-MM-DD\"|null}. "
+    "signed is true only when a handwritten or drawn / electronic signature is actually visible in the applicant "
+    "signature box (an empty box, a dotted line or the printed word 'Signature' does NOT count). signer_name = a "
+    "readable name written or typed next to the signature, else null. date = the date written in the date box "
+    "(day/month/year on UAE forms), else null. Never guess."
+)
+
+
+def _signature_pages(path: str) -> List[bytes]:
+    """The page(s) carrying the applicant signature box (the last page when no text layer names it)."""
+    import io
+
+    from PIL import Image
+
+    pages: List[Any] = []
+    if path.lower().endswith(".pdf"):
+        import fitz
+
+        with fitz.open(path) as doc:
+            hits = [i for i, page in enumerate(doc) if "signature" in (page.get_text() or "").lower()]
+            for index in (hits[-2:] if hits else [len(doc) - 1]):
+                pix = doc[index].get_pixmap(dpi=150)
+                pages.append(Image.open(io.BytesIO(pix.tobytes("png"))).convert("RGB"))
+    else:
+        pages.append(Image.open(path).convert("RGB"))
+    out: List[bytes] = []
+    for image in pages:
+        image.thumbnail((1700, 1700))
+        buffer = io.BytesIO()
+        image.save(buffer, format="PNG")
+        out.append(buffer.getvalue())
+    return out
+
+
+def _apply_visual_signature(prefill: MafPrefill, path: str) -> None:
+    """A drawn or scanned signature is a picture, so the text read never sees it: look at the signature page."""
+    from app.agents.llm import complete_vision_json
+
+    if not prefill.members or not any(p.startswith("signature.") for m in prefill.members for p in m.missing_required):
+        return
+    images = _signature_pages(path)
+    if not images:
+        return
+    seen = complete_vision_json(_SIGNATURE_SYSTEM, "Is the applicant signature box signed?", images)
+    if not _to_bool(seen.get("signed")):
+        return
+    signed_on = _coerce("signature.date", seen.get("date"))
+    for member in prefill.members:
+        name = (member.fields.get("personal.full_name") or FieldValue()).value
+        found = {
+            "signature.acknowledgement": True,
+            "signature.applicant_name": str(seen.get("signer_name") or name or "signed").strip(),
+        }
+        if signed_on:
+            found["signature.date"] = signed_on
+        for field_path, value in found.items():
+            current = member.fields.get(field_path)
+            if current is None or current.value is None:
+                member.fields[field_path] = FieldValue(value=value, confidence=0.85)
+        member.missing_required = [p for p in member.missing_required if p not in found]
 
 
 def extract_maf_from_text(text: str, threshold: float, max_chars: int = 24000) -> MafPrefill:

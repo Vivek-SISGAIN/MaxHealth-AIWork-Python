@@ -455,8 +455,12 @@ def import_pushed_message(db: Session, user_id: str, message_id: str) -> Dict[st
 
     attachments = []
     if msg.get("hasAttachments"):
+        from app.integrations.graph_mail import is_signature_image
+
         for a in graph(token, "GET", f"/me/messages/{message_id}/attachments").get("value", []):
             if a.get("@odata.type") != "#microsoft.graph.fileAttachment" or not a.get("contentBytes"):
+                continue
+            if is_signature_image(a):
                 continue
             content = base64.b64decode(a["contentBytes"])
             attachments.append(AttachmentInput(content_type=a.get("contentType"), **save_bytes(content, a.get("name") or "attachment")))

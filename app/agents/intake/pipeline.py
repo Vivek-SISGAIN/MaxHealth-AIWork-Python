@@ -211,8 +211,13 @@ def process_envelope(db: Session, envelope: IntakeEnvelope, options: Optional[Pr
 
     _resolve_broker_user(db, envelope)
     # Everything Max does on the portal for this email runs as the case's broker.
-    with acting_as(envelope.broker_user_id):
-        return _process_envelope(db, envelope, options)
+    from app.agents import working
+
+    try:
+        with acting_as(envelope.broker_user_id):
+            return _process_envelope(db, envelope, options)
+    finally:
+        working.finish_thread()
 
 
 def _process_envelope(db: Session, envelope: IntakeEnvelope, options: Optional[ProcessOptions] = None) -> IntakeOutcome:
@@ -306,6 +311,16 @@ def _process(
             elif waiting_refs:
                 ambiguous_refs = waiting_refs
                 message.match_method = "ambiguous_case_ref"
+
+    if case is not None:
+        from app.agents import working
+
+        files = len(envelope.attachments or [])
+        who = envelope.sender_name or envelope.sender_email or "the sender"
+        working.start(
+            case.case_ref,
+            f"Reading the email from {who}" + (f" and checking {files} attachment(s)" if files else ""),
+        )
 
     # 3. Email classification + extraction from the email text
     body_details: Dict[str, Any] = {}
@@ -854,7 +869,11 @@ def advance_case(
             return "pending_case_approval"
 
     # GREEN case in portal → generate + email the offer letter (same PDF as the portal wizard).
-    if portal_just_created or not (case.details or {}).get("offer_letter_sent_at"):
+    # Not for a case created on the Broker Portal or already in document collection: its offer has gone out already.
+    from app.agents.intake import confirmation as _confirmation
+
+    offer_already_out = bool((case.details or {}).get("synced_from_portal")) or _confirmation.stage_of(case) is not None
+    if not offer_already_out and (portal_just_created or not (case.details or {}).get("offer_letter_sent_at")):
         triage_now = ((case.details or {}).get("triage") or {}).get("level")
         if triage_now == triage.GREEN and cfg.send_offer_letter_on_green_case and case.portal_case_id:
             try:
@@ -2396,7 +2415,7 @@ def _maf_missing_items(maf: Dict[str, Any]) -> List[str]:
         if missing:
             items.append(f"In the Medical Application Form for {name}: {', '.join(missing)}")
         if any(p.startswith("signature.") for p in member.get("missing_required") or []):
-            items.append(f"Signed and dated Medical Application Form for {name}")
+            items.append(f"Signature of the applicant on the Medical Application Form for {name} (Section F)")
     return items
 
 
