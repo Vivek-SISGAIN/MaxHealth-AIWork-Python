@@ -88,6 +88,17 @@ def _get_case(db: Session, case_ref: str) -> IntakeCase:
     return case
 
 
+def _lock_case(db: Session, case: IntakeCase) -> None:
+    """Re-read the case under a row lock before a slow read-modify-write, so a concurrent writer is not overwritten."""
+    from sqlalchemy.exc import DBAPIError
+
+    try:
+        db.refresh(case, with_for_update={"nowait": True})
+    except DBAPIError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="This case is being updated right now. Try again in a moment.")
+
+
 def _iso(value) -> Optional[str]:
     return value.isoformat() if value else None
 
@@ -1504,6 +1515,7 @@ def analyse_confirmation(case_ref: str, body: ConfirmationSendRequest, db: Sessi
     case = _get_case(db, case_ref)
     if working.current(db, [case.case_ref]):
         raise HTTPException(status_code=409, detail="Max is reading an email for this case right now. It will update the checklist in a moment.")
+    _lock_case(db, case)
     try:
         block = confirmation.analyse(db, case, trigger="manual_analyse", note=f"Analysed on request{(' by ' + body.requested_by) if body.requested_by else ''}")
     except Exception as exc:
@@ -1525,6 +1537,7 @@ def send_confirmation_request(
     case = _get_case(db, case_ref)
     if working.current(db, [case.case_ref]):
         raise HTTPException(status_code=409, detail="Max is reading an email for this case right now. Try again once it has finished.")
+    _lock_case(db, case)
     try:
         confirmation.send_request(db, case, to_email=body.to_email, by=body.requested_by, sender_email=x_user_id)
     except ValueError as exc:
