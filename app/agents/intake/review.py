@@ -40,6 +40,40 @@ def _reprocess(db: Session, review: ReviewItem, options: Dict[str, Any]) -> Opti
     return job.id if job else None
 
 
+def _continue_confirmation(db: Session, case: IntakeCase) -> Optional[str]:
+    """Underwriting let a critical case proceed: bring the document checklist up to date now and confirm when ready."""
+    from app.agents.intake import confirmation
+    from app.agents.intake.pipeline import IntakeConfig
+    from app.integrations.portal_session import acting_as
+
+    if not confirmation.is_active(case):
+        return None
+    try:
+        with acting_as(confirmation.acting_user(db, case)):
+            block = confirmation.block_of(case)
+            confirmation.refresh_from_case(db, case, block)
+            confirmation.save_block(case, block)
+            if block.get("stage") == confirmation.STAGE_COLLECTING and confirmation.ready(case):
+                return confirmation.finalize(db, case, IntakeConfig.load(db), None)
+    except Exception as exc:
+        print(f"DEBUG: confirmation after critical approval failed for {case.case_ref}: {exc}")
+    return None
+
+
+def _stop_confirmation(db: Session, case: IntakeCase, resolved_by: str) -> None:
+    """A declined critical case: stop asking for confirmation documents."""
+    from app.agents.intake import confirmation
+    from app.services import broker_comms
+
+    if not confirmation.is_active(case) and confirmation.stage_of(case) != confirmation.STAGE_ANALYSED:
+        return
+    block = confirmation.block_of(case)
+    block["stage"] = confirmation.STAGE_CLOSED
+    confirmation._event(block, f"Declined by {resolved_by} after the underwriting review; stopped asking for documents")
+    confirmation.save_block(case, block)
+    broker_comms.close_requests(db, case.id, "confirmation_docs")
+
+
 def _ignore_message(db: Session, review: ReviewItem) -> None:
     if review.message_id:
         message = db.get(InboundMessage, review.message_id)
@@ -161,9 +195,13 @@ def resolve_review(db: Session, review_id: int, action: str, resolved_by: str, d
             case.details = details
             result["outcome"] = advance_case(db, case, IntakeConfig.load(db), ProcessOptions(approved_by=resolved_by))
             result["portal_case_id"] = case.portal_case_id
+            confirmed = _continue_confirmation(db, case)
+            if confirmed:
+                result["confirmation"] = confirmed
         else:
             case.status = CaseStatus.CLOSED
             broker_comms.close_requests(db, case.id, "manual_intervention")
+            _stop_confirmation(db, case, resolved_by)
             result["outcome"] = "case_declined"
 
     elif review.reason == ReviewReason.HUMAN_HANDOFF:
