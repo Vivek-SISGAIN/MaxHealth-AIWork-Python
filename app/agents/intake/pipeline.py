@@ -347,14 +347,22 @@ def _process(
         if underwriting_thread.is_team_sender(cfg, case, envelope.sender_email):
             return _underwriting_team_message(db, envelope, message, case, cfg)
 
-    if case is not None:
-        from app.agents import working
+    from app.agents import working
 
-        files = len(envelope.attachments or [])
-        who = envelope.sender_name or envelope.sender_email or "the sender"
+    files = len(envelope.attachments or [])
+    who = envelope.sender_name or envelope.sender_email or "the sender"
+    if case is not None:
         working.start(
             case.case_ref,
             f"Reading the email from {who}" + (f" and checking {files} attachment(s)" if files else ""),
+        )
+    elif envelope.channel == Channel.EMAIL:
+        # No case yet: a mailbox-level marker so the UI shows Max reading the email before any case exists.
+        working.start(
+            f"{working.EMAIL_PREFIX}{message.id}",
+            f"Reading a new email from {who}"
+            + (f" ({(envelope.subject or '').strip()[:90]})" if (envelope.subject or "").strip() else "")
+            + (f" and {files} attachment(s)" if files else ""),
         )
 
     # 3. Email classification + extraction from the email text

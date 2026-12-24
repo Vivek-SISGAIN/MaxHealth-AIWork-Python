@@ -6,9 +6,10 @@ ignored (a worker that died mid-email never leaves a case looking busy forever).
 """
 import threading
 from datetime import datetime, timezone
-from typing import Any, Dict, Iterable, Optional
+from typing import Any, Dict, Iterable, List, Optional
 
 _PREFIX = "working:"
+EMAIL_PREFIX = "EMAIL-"  # marker for a new email that has no case yet
 STALE_SECONDS = 15 * 60
 _local = threading.local()
 
@@ -51,6 +52,27 @@ def finish_thread() -> None:
             )
     except Exception as exc:
         print(f"DEBUG: could not clear in-progress markers {sorted(refs)}: {exc}")
+
+
+def everything(db: Any) -> List[Dict[str, Any]]:
+    """Every live marker: [{"ref", "since", "text", "is_case"}], newest first."""
+    from app.agents.models import AgentSetting
+    from app.agents.settings_store import STATE_PREFIX
+
+    prefix = STATE_PREFIX + _PREFIX
+    now = datetime.now(timezone.utc)
+    out: List[Dict[str, Any]] = []
+    for row in db.query(AgentSetting).filter(AgentSetting.key.like(prefix + "%")).all():
+        value = row.value if isinstance(row.value, dict) else {}
+        try:
+            since = datetime.fromisoformat(str(value.get("since")))
+        except (TypeError, ValueError):
+            continue
+        if (now - since).total_seconds() > STALE_SECONDS:
+            continue
+        ref = row.key[len(prefix):]
+        out.append({"ref": ref, "since": value.get("since"), "text": value.get("text"), "is_case": not ref.startswith(EMAIL_PREFIX)})
+    return sorted(out, key=lambda m: str(m["since"]), reverse=True)
 
 
 def current(db: Any, case_refs: Iterable[str]) -> Dict[str, Dict[str, Any]]:

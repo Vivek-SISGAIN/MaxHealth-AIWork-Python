@@ -2041,6 +2041,90 @@ def agent_status(db: Session = Depends(agent_db)):
     }
 
 
+_REVIEW_WAIT_TEXT = {
+    "unknown_sender": "Waiting for you in the Review queue: the sender is not a broker Max knows. Approve it to create the case.",
+    "case_creation": "Waiting for approval in the Review queue before the case is created on the Broker Portal.",
+    "low_confidence_classification": "Waiting for you in the Review queue: Max is not sure what this email is.",
+    "low_confidence_extraction": "Waiting for you in the Review queue: Max could not read some details with confidence.",
+    "duplicate_census": "Waiting for you in the Review queue: the members match an existing case.",
+    "query_email": "Waiting for you in the Review queue: a question Max could not answer.",
+    "processing_error": "Max hit an error reading this email; it is in the Review queue.",
+}
+_CASE_STATUS_TEXT = {
+    "awaiting_info": "Asked the sender for the details still missing to create the Draft",
+    "on_hold": "On hold: open the case to see why",
+    "ready_for_maf": "Draft created on the Broker Portal",
+    "maf_sent": "Draft created; MAF requested",
+    "maf_received": "MAF received and read",
+    "ready_for_underwriting": "MAF verified",
+    "confirmed": "Case confirmed",
+    "closed": "Case closed",
+    "enquiry": "Answered the sender",
+}
+
+
+@router.get("/working", dependencies=[Depends(require_intake_key)])
+def agent_working(minutes: int = Query(default=30, ge=1, le=240), db: Session = Depends(agent_db)):
+    """What Max is doing with email right now (queued, being read) and what happened to the emails it just finished."""
+    from datetime import datetime, timedelta, timezone
+
+    from app.agents import working as _working
+
+    waiting = (
+        db.query(AgentJob)
+        .filter(
+            AgentJob.job_type.in_((JobType.PROCESS_EMAIL, JobType.IMPORT_OUTLOOK_PUSH, JobType.REPROCESS_ENVELOPE)),
+            AgentJob.status == "queued",
+        )
+        .count()
+    )
+    since = datetime.now(timezone.utc) - timedelta(minutes=minutes)
+    messages = (
+        db.query(InboundMessage)
+        .filter(InboundMessage.channel == "email", InboundMessage.created_at >= since)
+        .order_by(InboundMessage.id.desc())
+        .limit(15)
+        .all()
+    )
+    reviews = {
+        r.message_id: r
+        for r in db.query(ReviewItem).filter(ReviewItem.message_id.in_([m.id for m in messages] or [0])).order_by(ReviewItem.id).all()
+    }
+    recent = []
+    for m in messages:
+        case = m.case
+        review = reviews.get(m.id)
+        attention = False
+        if m.status == "failed":
+            text, attention = f"Failed: {(m.error or 'unknown error')[:160]}", True
+        elif m.status == "ignored":
+            text = "Ignored: not a case email"
+        elif m.status == "in_review" or (review is not None and review.status == ReviewStatus.OPEN):
+            text = _REVIEW_WAIT_TEXT.get(review.reason if review else "", "Waiting for you in the Review queue")
+            attention = True
+        elif case is not None:
+            text = _CASE_STATUS_TEXT.get(case.status, f"Case updated ({case.status})")
+            if m.classification == "new_case":
+                text = f"Case {case.case_ref} created. {text}"
+            attention = case.status == "on_hold"
+        else:
+            text = "Answered the sender"
+        recent.append(
+            {
+                "id": m.id,
+                "sender": m.sender_name or m.sender_email,
+                "sender_email": m.sender_email,
+                "subject": m.subject,
+                "received_at": _iso(m.received_at or m.created_at),
+                "case_ref": case.case_ref if case is not None else None,
+                "outcome": text,
+                "needs_attention": attention,
+                "review_id": review.id if review is not None and review.status == ReviewStatus.OPEN else None,
+            }
+        )
+    return {"working": _working.everything(db), "emails_waiting": waiting, "recent": recent}
+
+
 # ---------------------------------------------------------------------------
 # Review queue
 # ---------------------------------------------------------------------------
