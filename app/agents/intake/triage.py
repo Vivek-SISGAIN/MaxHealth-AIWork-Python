@@ -239,6 +239,29 @@ def _describe(rule: Dict[str, Any]) -> str:
     return f"{METRICS[rule['metric']].label} {words[rule['op']]} {value if rule['op'] != 'is_true' else ''}".strip()
 
 
+def explain(case: IntakeCase, result: Dict[str, Any]) -> List[str]:
+    """Why the case is critical, in plain sentences: each matched check with who it applies to, then every
+    medical question answered Yes on the MAF with the details the applicant wrote."""
+    lines = []
+    for reason in result.get("reasons") or []:
+        detail = str(reason.get("detail") or "")
+        who = detail.split(": ", 1)[1] if ": " in detail else detail
+        lines.append(f"{reason.get('label')}: {who}" if who else str(reason.get("label")))
+    maf_members = ((case.details or {}).get("maf_prefill") or {}).get("members") or []
+    for index, member in enumerate(maf_members):
+        name = _maf_value(member, "personal.full_name") or " ".join(
+            str(_maf_value(member, p) or "") for p in ("personal.first_name", "personal.family_name")
+        ).strip() or f"Member {index + 1}"
+        for d in member.get("declarations") or []:
+            if str(d.get("code") or "").upper() in _declaration_yes([d]):
+                question = str(d.get("question") or "").strip()
+                lines.append(
+                    f"{name} answered Yes to {d.get('code')}" + (f" ({question})" if question else "")
+                    + f". Details given: {d.get('details') or 'none'}"
+                )
+    return lines
+
+
 def evaluate(case: IntakeCase, rules: List[Dict[str, Any]], today: Optional[date] = None) -> Dict[str, Any]:
     today = today or date.today()
     active = [r for r in rules or [] if r.get("enabled", True) and r.get("metric") in METRICS and r.get("op") in OPS]

@@ -926,15 +926,16 @@ def notify_permission_denied(db: Session, case: IntakeCase, message: str, cfg: A
 
 def request_manual_intervention(db: Session, case: IntakeCase, reasons: List[str], cfg: Any) -> Optional[OutboundRequest]:
     """
-    Critical case hold notification.
+    Critical case: the case needs medical underwriting, which the broker requests from the Broker Portal.
 
-    - External (broker/client): short, client-safe holding message — no triage jargon, no internal process.
-    - Internal inbox (manual_intervention_email): full reasons for the underwriting team.
-    Full reasons always stay on the review-queue item; they must never be emailed to the client.
+    - Broker: why the case needs medical underwriting and how to send it (Send to Medical on the portal case).
+    - Internal inbox (manual_intervention_email): the same reasons, and that the broker was asked to send it.
+    A client writing directly (no broker) only gets a holding note; the reasons go to the internal inbox.
     """
     from app.agents.intake.conversation import signature_html, text_to_html
 
     internal = (getattr(cfg, "manual_intervention_email", "") or "").strip()
+    to_broker = bool((case.broker_email or "").strip())
     external = (case.broker_email or case.client_email or "").strip()
     # Prefer notifying the person who wrote in; fall back to internal-only if somehow no contact.
     to_email = external or internal
@@ -948,27 +949,45 @@ def request_manual_intervention(db: Session, case: IntakeCase, reasons: List[str
     if send_internal_detail:
         greeting = "Dear team,"
         intro = (
-            f"Case {case.case_ref} for {case.client_name or 'the client'} ({len(case.members)} member(s)) needs underwriting "
-            "review. Intake triage matched the following (internal only — do not forward this wording to the client):"
+            f"Case {case.case_ref} for {case.client_name or 'the client'} ({len(case.members)} member(s)) needs medical "
+            "underwriting. The Medical Application Form shows:"
         )
-        closing = "Please action this in the MaxHealth portal. The case is on hold until a person decides."
+        closing = (
+            (f"I have emailed the broker ({case.broker_email}) the same reasons and asked them to send the case to medical "
+             "from the Broker Portal (Send to Medical) with the supporting medical documents. ")
+            if to_broker else
+            "There is no broker on this case, so it has to be sent to medical by the team. "
+        ) + "The case is on hold in Max until then. Reply to this email if you need anything on this case."
         body = render_html(greeting, intro, reasons, closing, case.case_ref, cfg.assistant_name)
         subject = tag_subject(f"Underwriting review needed - {case.client_name or 'individual medical case'}", case.case_ref)
         store_request(db, case, RequestType.MANUAL_INTERVENTION, reasons, internal, None, subject, body, 0, cfg.auto_send)
 
-    # Client / broker facing: calm holding note, no critical/rules/AI language.
     if external:
         name = case.broker_name or case.client_name or "Sir/Madam"
         who = case.client_name or "your client"
-        hold = (
-            f"Thank you for the details on {who}. Our individual health insurance team is reviewing the application "
-            "and will come back to you shortly with the next steps. No action is needed from you for now unless we ask."
-        )
-        client_body = (
-            f"<p>Dear {html.escape(name)},</p>"
-            f"{text_to_html(hold)}"
-            f"<p>{signature_html(cfg.assistant_name)}<br/><small>Reference: {html.escape(case.case_ref)}</small></p>"
-        )
+        if to_broker:
+            client_body = render_html(
+                f"Dear {name},",
+                f"Thank you for the Medical Application Form for {who}. Based on the health information declared, this "
+                "application needs a review by our medical underwriting team before cover can be confirmed:",
+                reasons,
+                f"Next step: please sign in to the Broker Portal, open case {case.case_ref}, click Send to Medical, attach "
+                "the supporting medical documents for the points above (for example medical reports, test results and "
+                "current prescriptions) and submit. Our medical underwriting team will review it and come back to you. "
+                "Reply to this email if you have any questions.",
+                case.case_ref,
+                cfg.assistant_name,
+            )
+        else:
+            hold = (
+                f"Thank you for the details on {who}. Our individual health insurance team is reviewing the application "
+                "and will come back to you shortly with the next steps. No action is needed from you for now unless we ask."
+            )
+            client_body = (
+                f"<p>Dear {html.escape(name)},</p>"
+                f"{text_to_html(hold)}"
+                f"<p>{signature_html(cfg.assistant_name)}<br/><small>Reference: {html.escape(case.case_ref)}</small></p>"
+            )
         reply_message = _latest_broker_message(db, case) if case.channel == Channel.EMAIL else None
         subject = (
             reply_subject(db, case, reply_message)
