@@ -250,7 +250,15 @@ def _process_envelope(db: Session, envelope: IntakeEnvelope, options: Optional[P
         db.add(message)
     _fill_message(message, envelope)
     db.flush()
-    return _process(db, envelope, message, cfg, options)
+    outcome = _process(db, envelope, message, cfg, options)
+    if envelope.channel == Channel.EMAIL and outcome.case_ref and outcome.outcome != "underwriting_team_answered":
+        try:
+            from app.agents.intake import underwriting_thread
+
+            underwriting_thread.forward_broker_reply(db, outcome.message_id, cfg)
+        except Exception as exc:
+            print(f"DEBUG: passing the broker's answer to the underwriting team failed: {exc}")
+    return outcome
 
 
 def _fill_message(message: InboundMessage, envelope: IntakeEnvelope) -> None:
@@ -267,6 +275,27 @@ def _fill_message(message: InboundMessage, envelope: IntakeEnvelope) -> None:
     message.received_at = envelope.received_at or _now()
     message.status = MessageStatus.RECEIVED
     message.error = None
+
+
+def _underwriting_team_message(
+    db: Session, envelope: IntakeEnvelope, message: InboundMessage, case: IntakeCase, cfg: IntakeConfig
+) -> IntakeOutcome:
+    """Our underwriting team on a case thread: answer them; their text never changes members, MAF or portal data."""
+    from app.agents import working
+    from app.agents.intake import underwriting_thread
+
+    working.start(case.case_ref, f"Answering {envelope.sender_name or envelope.sender_email} from the underwriting team")
+    message.classification = EmailClassification.FOLLOW_UP
+    message.classification_confidence = 1.0
+    message.classification_reason = "underwriting team on the case thread"
+    message.case_id = case.id
+    case.last_activity_at = _now()
+    docs = _process_attachments(db, envelope, message, case, cfg)
+    for attachment_id in docs.attachment_ids:
+        db.get(IntakeAttachment, attachment_id).case_id = case.id
+    outcome = underwriting_thread.handle(db, case, message, cfg)
+    message.status = MessageStatus.PROCESSED
+    return IntakeOutcome(outcome, message.id, case.case_ref)
 
 
 def _process(
@@ -311,6 +340,12 @@ def _process(
             elif waiting_refs:
                 ambiguous_refs = waiting_refs
                 message.match_method = "ambiguous_case_ref"
+
+    if case is not None and envelope.channel == Channel.EMAIL:
+        from app.agents.intake import underwriting_thread
+
+        if underwriting_thread.is_team_sender(cfg, case, envelope.sender_email):
+            return _underwriting_team_message(db, envelope, message, case, cfg)
 
     if case is not None:
         from app.agents import working
