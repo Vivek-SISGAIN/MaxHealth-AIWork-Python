@@ -111,6 +111,25 @@ def _agent_created_version(db: Session, case_ref: Optional[str]) -> Optional[Int
     return next((s for s in siblings if case_origin(s) == ORIGIN_AGENT), None)
 
 
+# Local progress Max made after the offer (MAF, triage, hold, confirmation). The portal list only says Draft /
+# Active for these (UAT even reverts Emailed cases to Draft), which must not wind the case back to Enquiry.
+_LOCAL_PROGRESS = {
+    CaseStatus.READY_FOR_MAF,
+    CaseStatus.MAF_SENT,
+    CaseStatus.MAF_RECEIVED,
+    CaseStatus.READY_FOR_UNDERWRITING,
+    CaseStatus.ON_HOLD,
+    CaseStatus.CONFIRMED,
+}
+_EARLY_PORTAL = {CaseStatus.ENQUIRY, CaseStatus.RECEIVED, CaseStatus.AWAITING_INFO}
+
+
+def _status_to_apply(case: IntakeCase, portal_status: str) -> str:
+    if portal_status in _EARLY_PORTAL and case.status in _LOCAL_PROGRESS:
+        return case.status
+    return portal_status
+
+
 def _map_status(raw: Any) -> str:
     if raw is None:
         return CaseStatus.RECEIVED
@@ -421,7 +440,7 @@ def _apply_portal_fields(
     if issued:
         case.last_activity_at = issued
     if origin != ORIGIN_AGENT:
-        case.status = status
+        case.status = _status_to_apply(case, status)
         case.channel = Channel.PORTAL
 
 
@@ -439,7 +458,7 @@ def _portal_unchanged(case: IntakeCase, fields: Dict[str, Any]) -> bool:
         return False
     if fields["display"] and case.portal_case_id != fields["display"]:
         return False
-    if case_origin(case) != ORIGIN_AGENT and (case.status != fields["status"] or case.channel != Channel.PORTAL):
+    if case_origin(case) != ORIGIN_AGENT and (case.status != _status_to_apply(case, fields["status"]) or case.channel != Channel.PORTAL):
         return False
     return True
 
