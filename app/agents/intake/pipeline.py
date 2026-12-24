@@ -823,9 +823,10 @@ def advance_case(
     case.details = details_now
 
     maf = details_now.get("maf_prefill")
+    # Like the Broker Portal: only what the Draft case needs is asked for up front. The MAF is requested with the
+    # confirmation documents once the offer is emailed.
+    maf_missing = _maf_missing_items(maf) if maf else []
     missing = list(check.missing_items)
-    if maf:
-        missing += _maf_missing_items(maf)
     # The portal case is titled by clientName; a census member's name is not the client.
     client_missing = not (case.client_name or "").strip() and not case.portal_case_id
     if client_missing:
@@ -938,12 +939,12 @@ def advance_case(
     if maf:
         if case.status not in (CaseStatus.MAF_RECEIVED, CaseStatus.READY_FOR_UNDERWRITING, CaseStatus.CONFIRMED):
             case.status = CaseStatus.MAF_RECEIVED
-        if missing:
+        if maf_missing:
             # While confirmation documents are being collected the checklist reply already lists what the MAF lacks.
             from app.agents.intake import confirmation as _confirmation
 
-            if _items_changed(db, case, missing) and not _confirmation.is_collecting(case):
-                broker_comms.request_missing_info(db, case, missing, cfg, reply_to=reply_to)
+            if _items_changed(db, case, maf_missing) and not _confirmation.is_collecting(case):
+                broker_comms.request_missing_info(db, case, maf_missing, cfg, reply_to=reply_to)
             return "maf_incomplete"
         broker_comms.close_requests(db, case.id, RequestType.MAF_LINK)
         details_now = dict(case.details or {})
@@ -974,6 +975,10 @@ def advance_case(
 
     if case.status in (CaseStatus.RECEIVED, CaseStatus.AWAITING_INFO):
         case.status = CaseStatus.READY_FOR_MAF
+    if _confirmation.stage_of(case) is not None:
+        # The offer is out and Document Collection owns the case: its request asks for the MAF (with the online form
+        # link), the same as for a case drafted on the Broker Portal, so no separate MAF email.
+        return case.status
     if case.status == CaseStatus.READY_FOR_MAF and cfg.send_maf_link_on_case_creation:
         if not settings.MAF_LINK_SECRET:
             audit(db, "maf_link_not_configured", "case", case.case_ref, case_id=case.id, details={"hint": "set MAF_LINK_SECRET"})
@@ -2424,6 +2429,10 @@ def _try_maf_from_email_text(
 ) -> None:
     """When the client pastes MAF answers in the email instead of attaching the form."""
     if docs.maf_prefill is not None:
+        return
+    if not case.portal_case_id:
+        # Before the Draft exists an email lists the members for the quote (name, DOB, nationality, marital status…),
+        # which reads like MAF answers but is not the client's form.
         return
     if case.status not in (CaseStatus.MAF_SENT, CaseStatus.READY_FOR_MAF, CaseStatus.AWAITING_INFO) and not _looks_like_maf_response(
         envelope.latest_text or envelope.body_text or ""
