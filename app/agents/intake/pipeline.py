@@ -516,6 +516,17 @@ def _process(
             cfg.duplicate_overlap_threshold,
             exclude_case_id=case.id if case else None,
         )
+        if duplicate and _separate_portal_cases(case, duplicate.case):
+            # The email names its own Broker Portal case: the same family quoted twice is two cases, not a repeat census.
+            audit(
+                db,
+                "duplicate_census_ignored",
+                "message",
+                message.id,
+                case_id=case.id,
+                details={"case_ref": case.case_ref, "same_members_as": duplicate.case.case_ref, "overlap": duplicate.overlap},
+            )
+            duplicate = None
         if duplicate:
             audit(
                 db,
@@ -2098,6 +2109,13 @@ def _match_member(members: List[IntakeMember], name: Optional[str]) -> Optional[
     return partial[0] if len(partial) == 1 else None
 
 
+def _separate_portal_cases(a: Optional[IntakeCase], b: Optional[IntakeCase]) -> bool:
+    if a is None or b is None or a.id == b.id:
+        return False
+    pa, pb = (a.portal_case_id or "").strip().upper(), (b.portal_case_id or "").strip().upper()
+    return bool(pa and pb and pa != pb)
+
+
 def _absorb_case_into(db: Session, *, source: IntakeCase, target: IntakeCase) -> IntakeCase:
     """Fold an interim/enquiry case into the open case that already owns this census.
 
@@ -2109,6 +2127,10 @@ def _absorb_case_into(db: Session, *, source: IntakeCase, target: IntakeCase) ->
         return target
     if source.status == CaseStatus.CLOSED and (source.details or {}).get("merged_into") == target.case_ref:
         return target
+    if _separate_portal_cases(source, target):
+        audit(db, "case_merge_skipped", "case", source.case_ref, case_id=source.id,
+              details={"other": target.case_ref, "reason": "both cases exist separately on the Broker Portal"})
+        return source
 
     # Always keep the case that already exists in the Broker Portal.
     if source.portal_case_id and not target.portal_case_id:
