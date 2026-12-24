@@ -953,14 +953,27 @@ def request_manual_intervention(db: Session, case: IntakeCase, reasons: List[str
             "underwriting. The Medical Application Form shows:"
         )
         closing = (
-            (f"I have emailed the broker ({case.broker_email}) the same reasons and asked them to send the case to medical "
-             "from the Broker Portal (Send to Medical) with the supporting medical documents. ")
-            if to_broker else
-            "There is no broker on this case, so it has to be sent to medical by the team. "
-        ) + "The case is on hold in Max until then. Reply to this email if you need anything on this case."
+            f"Please open case {case.case_ref} on the Broker Portal, click Send to Medical and submit it to medical "
+            "underwriting. "
+            + (f"I have emailed the broker ({case.broker_email}) the same reasons and asked for the supporting medical "
+               "documents; I will forward them to you here when they arrive. " if to_broker else "")
+            + "The case is on hold in Max until then. Reply to this email if you need anything on this case."
+        )
         body = render_html(greeting, intro, reasons, closing, case.case_ref, cfg.assistant_name)
         subject = tag_subject(f"Underwriting review needed - {case.client_name or 'individual medical case'}", case.case_ref)
         store_request(db, case, RequestType.MANUAL_INTERVENTION, reasons, internal, None, subject, body, 0, cfg.auto_send)
+        if to_broker:
+            from app.agents.intake.underwriting_thread import ASK_KEY
+
+            details = dict(case.details or {})
+            details[ASK_KEY] = {
+                "open": True,
+                "items": ["Supporting medical documents for the underwriting review"],
+                "asked_at": _now().isoformat(),
+                "team_email": internal,
+                "team_message_id": None,
+            }
+            case.details = details
 
     if external:
         name = case.broker_name or case.client_name or "Sir/Madam"
@@ -971,10 +984,10 @@ def request_manual_intervention(db: Session, case: IntakeCase, reasons: List[str
                 f"Thank you for the Medical Application Form for {who}. Based on the health information declared, this "
                 "application needs a review by our medical underwriting team before cover can be confirmed:",
                 reasons,
-                f"Next step: please sign in to the Broker Portal, open case {case.case_ref}, click Send to Medical, attach "
-                "the supporting medical documents for the points above (for example medical reports, test results and "
-                "current prescriptions) and submit. Our medical underwriting team will review it and come back to you. "
-                "Reply to this email if you have any questions.",
+                "Our team is sending the application to medical underwriting. To avoid delays, please reply to this email "
+                "with the supporting medical documents for the points above (for example medical reports, test results "
+                "and current prescriptions). Our medical underwriting team will review the application and come back to "
+                "you. Reply to this email if you have any questions.",
                 case.case_ref,
                 cfg.assistant_name,
             )

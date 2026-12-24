@@ -1041,9 +1041,9 @@ def _hold_critical(db: Session, case: IntakeCase, result: Dict[str, Any], cfg: I
         review.summary, review.payload = summary[:2000], payload
 
     signature = sorted(r["rule_id"] for r in result["reasons"])
-    details = dict(case.details or {})
-    if details.get("triage_notified") != signature:
+    if (case.details or {}).get("triage_notified") != signature:
         broker_comms.request_manual_intervention(db, case, triage.explain(case, result), cfg)
+        details = dict(case.details or {})
         details["triage_notified"] = signature
         case.details = details
     return "critical_hold"

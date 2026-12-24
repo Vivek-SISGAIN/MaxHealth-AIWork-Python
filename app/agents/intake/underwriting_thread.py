@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from app.agents.audit import audit
 from app.agents.models import (
+    CaseStatus,
     InboundMessage,
     IntakeAttachment,
     IntakeCase,
@@ -232,7 +233,9 @@ def forward_broker_reply(db: Session, message_id: Optional[int], cfg: Any) -> bo
     if case is None:
         return False
     ask = (case.details or {}).get(ASK_KEY) or {}
-    if not ask.get("open") or (message.sender_email or "").strip().lower() in team_addresses(cfg):
+    if not ask.get("open") or case.status != CaseStatus.ON_HOLD:
+        return False
+    if (message.sender_email or "").strip().lower() in team_addresses(cfg):
         return False
     files = [
         {"kind": "attachment", "path": a.storage_path, "filename": a.filename}
@@ -242,10 +245,11 @@ def forward_broker_reply(db: Session, message_id: Optional[int], cfg: Any) -> bo
     team_message = db.get(InboundMessage, ask.get("team_message_id")) if ask.get("team_message_id") else None
     said = strip_quoted(message.body_text)[:3000]
     text = (
-        f"Hi,\n\nThe broker ({message.sender_name or message.sender_email}) replied to what you asked for "
-        f"({'; '.join(ask.get('items') or [])}).\n\n"
+        f"Hi,\n\nThe broker ({message.sender_name or message.sender_email}) replied about "
+        f"{'; '.join(ask.get('items') or [])} for case {case.case_ref}.\n\n"
         + (f"Their message:\n{said}\n\n" if said else "")
-        + (f"Attached: {', '.join(f['filename'] for f in files)}." if files else "No files were attached.")
+        + (f"Attached: {', '.join(f['filename'] for f in files)}." if files
+           else "No files were attached yet; I will forward them when they arrive.")
     )
     body = f"{text_to_html(text)}<p>{signature_html(cfg.assistant_name)}<br/><small>Reference: {html.escape(case.case_ref)}</small></p>"
     subject = broker_comms.reply_subject(db, case, team_message) if team_message is not None else broker_comms.tag_subject(
@@ -256,7 +260,7 @@ def forward_broker_reply(db: Session, message_id: Optional[int], cfg: Any) -> bo
         subject, body, 0, True,
     )
     details = dict(case.details or {})
-    details[ASK_KEY] = {**ask, "open": False, "answered_at": _now(), "answer_message_id": message.id}
+    details[ASK_KEY] = {**ask, "open": not files, "answered_at": _now(), "answer_message_id": message.id}
     case.details = details
     audit(db, "underwriting_answer_forwarded", "case", case.case_ref, case_id=case.id,
           details={"message_id": message.id, "files": [f["filename"] for f in files], "to": ask.get("team_email")})
