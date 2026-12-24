@@ -24,6 +24,7 @@ wheels/
 *.pdf
 *.docx
 *.xlsx
+!app/integrations/assets/census_template.xlsx
 .pdf
 .docx
 .xlsx
