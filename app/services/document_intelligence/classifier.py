@@ -12,6 +12,7 @@ from app.agents.models import DocType
 from app.services.document_intelligence.text import SPREADSHEET_EXTS
 
 _FILENAME_HINTS = [
+    (DocType.COVER_SHEET, re.compile(r"\b(cover[\s_-]*sheet|coverage[\s_-]*details|client[\s_-]*coverage)\b", re.I)),
     # Confirmation documents first: "signed_tob.pdf" must not be read as a plain TOB.
     (
         DocType.SIGNED_TOB,
@@ -65,6 +66,8 @@ _DETECTOR_MAP = {
 _DECLARED_MAP = {
     "maf": DocType.MAF,
     "medical application form": DocType.MAF,
+    "cover_sheet": DocType.COVER_SHEET,
+    "cover sheet": DocType.COVER_SHEET,
     "census": DocType.CENSUS,
     "census list": DocType.CENSUS,
     "tob": DocType.TOB,
@@ -112,9 +115,10 @@ def _llm_classify(text: str, expect: Optional[Sequence[str]] = None) -> Dict[str
 
     system = (
         "You classify documents received by a UAE health insurance broker for individual medical underwriting. "
-        "Answer with JSON: {\"doc_type\": one of [\"census\", \"maf\", \"tob\", \"medical_report\", \"id_document\", \"kyc\", \"other\"], "
+        "Answer with JSON: {\"doc_type\": one of [\"cover_sheet\", \"census\", \"maf\", \"tob\", \"medical_report\", \"id_document\", \"kyc\", \"other\"], "
         "\"confidence\": number 0-1, \"reason\": short text}. "
         "(doc_type may also be one of \"signed_quote\", \"signed_tob\", \"trade_license\", \"establishment_card\", \"vat_certificate\".) "
+        "cover_sheet = broker cover sheet or client coverage details (policy start date, plan, members to insure). "
         "census = list of members to insure (names, dates of birth). "
         "maf = Medical Application Form / health declaration questionnaire filled by the applicant. "
         "tob = Table of Benefits / benefit schedule / policy benefits summary (annual limits, co-insurance, networks). "
@@ -135,6 +139,7 @@ def _llm_classify(text: str, expect: Optional[Sequence[str]] = None) -> Dict[str
     data = complete_json(system, truncate(text, 6000))
     doc_type = data.get("doc_type")
     if doc_type not in (
+        DocType.COVER_SHEET,
         DocType.CENSUS,
         DocType.MAF,
         DocType.TOB,
@@ -172,6 +177,12 @@ def classify_attachment(
 
     if ext not in SPREADSHEET_EXTS and filename_suggests_id(filename or path):
         return {"doc_type": DocType.ID_DOCUMENT, "confidence": 0.85, "method": "filename", "reason": "filename suggests passport / ID"}
+
+    if hint == DocType.COVER_SHEET:
+        return {"doc_type": DocType.COVER_SHEET, "confidence": 0.95, "method": "filename", "reason": "filename names a cover sheet"}
+
+    if hint == DocType.MEDICAL_REPORT:
+        return {"doc_type": DocType.MEDICAL_REPORT, "confidence": 0.9, "method": "filename", "reason": "filename names a medical report"}
 
     if ext not in SPREADSHEET_EXTS and hint in DocType.CONFIRMATION_TYPES:
         return {"doc_type": hint, "confidence": 0.85, "method": "filename", "reason": f"filename names a {hint.replace('_', ' ')}"}
@@ -215,6 +226,11 @@ def classify_attachment(
 
     if hint == DocType.KYC:
         return {"doc_type": DocType.KYC, "confidence": 0.85, "method": "filename", "reason": "filename suggests KYC"}
+
+    from app.services.document_intelligence.cover_sheet import looks_like_cover_sheet
+
+    if text and looks_like_cover_sheet(filename or path, text):
+        return {"doc_type": DocType.COVER_SHEET, "confidence": 0.93, "method": "text", "reason": "cover sheet / client coverage details"}
 
     if text and text.strip():
         head = text[:5000]

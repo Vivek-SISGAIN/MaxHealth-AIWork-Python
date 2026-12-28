@@ -170,6 +170,59 @@ def test_member_key_ignores_order_case_and_punctuation():
     assert member_key(MemberInput(full_name="No Dob")) is None
 
 
+def test_cover_sheet_and_census_are_one_member_by_name_and_dob():
+    from app.agents.intake.member_identity import merge_member_sources, nationalities_match
+    from app.services.document_intelligence.cover_sheet import extract_cover_sheet
+
+    text = (
+        "Pacific Prime: Medical Insurance Client Coverage Details\n"
+        "Start Date:\n2026-11-26\n"
+        "Title First / Middle / Last DOB Nationality Relationship\n"
+        "1 Mrs Elena / Durin 1966-07-03 Italian Self\n"
+        "Address (Mail): Dubai, UAE\n"
+        "E-mail Address: elena.durin@outlook.com\n"
+        "Plan Name: MaxWell DHA - Mednet\n"
+        "Plan: Prestige, Silver Premium\n"
+    )
+    cover = extract_cover_sheet(text=text, filename="Elena Cover sheet.pdf")
+    assert cover["policy_effective_date"] == "2026-11-26"
+    assert cover["client_name"] == "Elena Durin"
+    assert len(cover["members"]) == 1
+    census = MemberInput(
+        full_name="Elena Durin", dob=date(1966, 7, 3), gender="Female",
+        relation="Applicant", nationality="ITALY", emirate="Dubai",
+    )
+    body = MemberInput(full_name="Elena Durin", dob=date(1966, 7, 3), relation="principal")
+    merged = merge_member_sources(cover["members"], [census], [body])
+    assert len(merged) == 1
+    assert merged[0].full_name == "Elena Durin"
+    assert merged[0].dob == date(1966, 7, 3)
+    assert merged[0].nationality == "Italy"
+    assert merged[0].emirate == "Dubai"
+    assert nationalities_match("Italian", "ITALY")
+
+
+def test_same_name_different_dob_stays_two_people():
+    from app.agents.intake.member_identity import merge_member_sources
+
+    merged = merge_member_sources([
+        MemberInput(full_name="Elena Durin", dob=date(1966, 7, 3)),
+        MemberInput(full_name="Elena Durin", dob=date(1990, 1, 1)),
+    ])
+    assert len(merged) == 2
+
+
+def test_cover_sheet_start_date_is_accepted_when_already_past():
+    from app.agents.intake.pipeline import portal_case_essentials_missing
+
+    missing = portal_case_essentials_missing({
+        "policy_effective_date": "2026-11-26",
+        "policy_effective_date_source": "cover_sheet",
+    })
+    assert "Policy start date" not in missing
+    assert not any("already passed" in item for item in missing)
+
+
 def test_fingerprint_is_order_independent_and_overlap():
     first = member_keys([MemberInput(full_name="A One", dob=date(1990, 1, 1)), MemberInput(full_name="B Two", dob=date(1991, 1, 1))])
     second = list(reversed(first))

@@ -172,6 +172,13 @@ def plan_member_update(member: Dict[str, Any], identity: Dict[str, Any]) -> Tupl
         current = member.get(key)
         if not current:
             updates[key] = found
+        elif key == "nationality":
+            from app.agents.intake.member_identity import nationalities_match
+
+            if not nationalities_match(current, found):
+                conflicts.append(
+                    f"{member.get('full_name') or 'Member'}: nationality is {current} in the request but {found} on the {identity['kind'].replace('_', ' ')}"
+                )
         elif str(current).strip().lower() != str(found).strip().lower():
             label = {"dob": "date of birth", "gender": "gender", "nationality": "nationality"}[key]
             conflicts.append(f"{member.get('full_name') or 'Member'}: {label} is {current} in the request but {found} on the {identity['kind'].replace('_', ' ')}")

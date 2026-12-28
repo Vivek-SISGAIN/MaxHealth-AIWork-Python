@@ -65,6 +65,7 @@ class EmailClassification:
 
 
 class DocType:
+    COVER_SHEET = "cover_sheet"  # broker cover sheet / client coverage details (members + policy start date)
     CENSUS = "census"
     MAF = "maf"
     TOB = "tob"

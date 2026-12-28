@@ -126,6 +126,8 @@ class IntakeOutcome:
 
 @dataclass
 class _DocResults:
+    cover_members: List[MemberInput] = field(default_factory=list)
+    cover_details: Dict[str, Any] = field(default_factory=dict)
     census_members: List[MemberInput] = field(default_factory=list)
     maf_prefill: Optional[Dict[str, Any]] = None
     maf_attachment_id: Optional[int] = None
@@ -432,29 +434,35 @@ def _process(
         if filled:
             audit(db, "maf_filled_from_id", "message", message.id, details={"fields": filled})
 
-    # 5. Members: portal structured > census file > email body
+    # 5. Members: portal structured > cover sheet > census > MAF > email / IDs / KYC.
+    #    The same person (name + date of birth) is one row, even when several documents name them.
+    from app.agents.intake.member_identity import merge_member_sources
+
     new_members: List[MemberInput] = []
     member_source = None
     if envelope.members:
-        new_members, member_source = envelope.members, "portal"
-    elif docs.census_members:
-        new_members, member_source = docs.census_members, "census"
+        new_members, member_source = merge_member_sources(envelope.members), "portal"
+    elif docs.cover_members or docs.census_members:
+        new_members = merge_member_sources(docs.cover_members, docs.census_members)
+        member_source = "cover_sheet" if docs.cover_members else "census"
     elif body_details.get("members"):
-        new_members, member_source = body_details["members"], "email_body"
+        new_members, member_source = merge_member_sources(body_details["members"]), "email_body"
     elif docs.maf_prefill and (case is None or not case.members):
         # Forwarded thread with only filled Medical Application Forms: the forms name the people to insure.
         from_maf = _members_from_maf(docs.maf_prefill)
         if from_maf:
-            new_members, member_source = from_maf, "maf"
+            new_members, member_source = merge_member_sources(from_maf), "maf"
     if not new_members and docs.identities and (case is None or not case.members):
         # Only passports / Emirates IDs were sent: they name (and date-of-birth) the people to insure.
         from_ids = _members_from_identities(docs.identities)
         if from_ids:
-            new_members, member_source = from_ids, "id_document"
+            new_members, member_source = merge_member_sources(from_ids), "id_document"
     if not new_members and docs.kyc_extractions and (case is None or not case.members):
         from_kyc = _members_from_kyc(docs.kyc_extractions)
         if from_kyc:
-            new_members, member_source = from_kyc, "kyc"
+            new_members, member_source = merge_member_sources(from_kyc), "kyc"
+    if new_members and docs.maf_prefill:
+        new_members = merge_member_sources(new_members, _members_from_maf(docs.maf_prefill))
 
     is_new_case = case is None
     # Email with nothing to work on yet (a greeting, a question, "I need insurance"): start a conversation.
@@ -628,6 +636,8 @@ def _process(
     else:
         _update_case_details(case, envelope, body_details)
 
+    _apply_cover_sheet_details(case, docs)
+
     message.case_id = case.id
     case.last_activity_at = _now()
     for attachment_id in docs.attachment_ids:
@@ -646,9 +656,10 @@ def _process(
         audit(db, "members_updated", "case", case.case_ref, case_id=case.id, details={"source": member_source, "mode": "merged", **merged})
     elif new_members:
         replaced = _replace_members(db, case, new_members, member_source)
-        dedupe.save_fingerprint(db, case.id, new_members, envelope.sender_email)
-        audit(db, "members_updated", "case", case.case_ref, case_id=case.id, details={"source": member_source, "count": len(new_members), "replaced": replaced})
+        dedupe.save_fingerprint(db, case.id, [_member_input(m) for m in case.members], envelope.sender_email)
+        audit(db, "members_updated", "case", case.case_ref, case_id=case.id, details={"source": member_source, "count": len(case.members), "replaced": replaced})
 
+    _collapse_case_members(db, case)
     _backfill_case_from_members(case)
     if docs.identities:
         try:
@@ -808,6 +819,7 @@ def advance_case(
     options = options or ProcessOptions()
     if options.assign_broker_email and not (case.details or {}).get("assigned_broker_email"):
         case.details = {**(case.details or {}), "assigned_broker_email": options.assign_broker_email.strip().lower()}
+    _collapse_case_members(db, case)
     members = [_member_input(m) for m in case.members]
     check = rules.check_minimum_data(members, cfg.min_member_fields)
     # Persist Individual-family normalisation (e.g. blank first row → principal) onto DB members.
@@ -1567,7 +1579,27 @@ def _process_attachments(
                 details=classified,
             )
 
-            if attachment.doc_type == DocType.CENSUS:
+            if attachment.doc_type == DocType.COVER_SHEET:
+                from app.services.document_intelligence.cover_sheet import extract_cover_sheet
+
+                cover = extract_cover_sheet(item.storage_path, text=text, filename=item.filename)
+                results.cover_members.extend(cover.get("members") or [])
+                for key in ("policy_effective_date", "client_name", "client_email", "client_phone", "emirate", "plan_requested"):
+                    if cover.get(key) and not results.cover_details.get(key):
+                        results.cover_details[key] = cover[key]
+                attachment.extraction_status = f"cover_sheet:{len(cover.get('members') or [])}"
+                audit(
+                    db,
+                    "cover_sheet_extracted",
+                    "attachment",
+                    attachment.id,
+                    details={
+                        "members": len(cover.get("members") or []),
+                        "policy_effective_date": cover.get("policy_effective_date"),
+                        "client_name": cover.get("client_name"),
+                    },
+                )
+            elif attachment.doc_type == DocType.CENSUS:
                 census = extract_census(item.storage_path, text=text)
                 results.census_members.extend(census.get("members") or [])
                 attachment.extraction_status = f"census:{len(census.get('members') or [])}"
@@ -2030,7 +2062,10 @@ def portal_case_essentials_missing(details: Dict[str, Any]) -> List[str]:
         missing.append("Policy start date")
     else:
         why = check_value("policy_effective_date", raw_start, label="policy start date", kind="date")
-        if why:
+        # The cover sheet is the source of truth for the start date, even when that date is already past.
+        if why and not (
+            details.get("policy_effective_date_source") == "cover_sheet" and "already passed" in why
+        ):
             missing.append(why)
     # Amounts the broker typed must be numbers (the portal stores them as decimals).
     for key, label in (("target_premium", "target premium"), ("expiring_premium", "expiring premium")):
@@ -2083,6 +2118,8 @@ def _update_case_details(case: IntakeCase, envelope: IntakeEnvelope, body: Dict[
                 details[key] = value
             elif not details.get(key) or key in _BROKER_ANSWER_KEYS:
                 details[key] = value
+                if key == "policy_effective_date":
+                    details["policy_effective_date_source"] = "broker"
         case.details = details
     for attr, value in (
         ("client_name", envelope.client_name or body.get("client_name")),
@@ -2104,6 +2141,43 @@ def _update_case_details(case: IntakeCase, envelope: IntakeEnvelope, body: Dict[
         case.details = details
 
 
+def _apply_cover_sheet_details(case: IntakeCase, docs: "_DocResults") -> None:
+    """Cover sheet is the first source for client, plan, emirate and policy start date."""
+    cover = docs.cover_details or {}
+    if not cover:
+        return
+    details = dict(case.details or {})
+    if cover.get("policy_effective_date"):
+        details["policy_effective_date"] = cover["policy_effective_date"]
+        details["policy_effective_date_source"] = "cover_sheet"
+    if cover.get("client_phone") and not details.get("client_phone"):
+        details["client_phone"] = cover["client_phone"]
+    case.details = details
+    if cover.get("client_name"):
+        case.client_name = cover["client_name"]
+    if cover.get("client_email") and not case.client_email:
+        case.client_email = cover["client_email"]
+    if cover.get("plan_requested") and not case.plan_requested:
+        case.plan_requested = cover["plan_requested"]
+    if cover.get("emirate") and not case.emirate:
+        case.emirate = cover["emirate"]
+
+
+def _collapse_case_members(db: Session, case: IntakeCase) -> None:
+    """One row per name + date of birth. Later copies fill blanks on the kept row."""
+    from app.agents.intake.member_identity import fill_blanks, find_person
+
+    kept: List[IntakeMember] = []
+    for member in list(case.members or []):
+        existing = find_person(kept, member)
+        if existing is None:
+            kept.append(member)
+            continue
+        fill_blanks(existing, member)
+        case.members.remove(member)
+    db.flush()
+
+
 def _backfill_case_from_members(case: IntakeCase) -> None:
     """Fill case-level emirate (and similar) from members when the email never stated them."""
     if not case.client_name:
@@ -2123,6 +2197,9 @@ def _backfill_case_from_members(case: IntakeCase) -> None:
 
 def _replace_members(db: Session, case: IntakeCase, members: List[MemberInput], source: str) -> int:
     """A newer member list replaces the previous one (brokers resend the full corrected census)."""
+    from app.agents.intake.member_identity import dedupe_members
+
+    members = dedupe_members(list(members))
     replaced = len(case.members)
     case.members.clear()
     db.flush()
@@ -2149,15 +2226,24 @@ def _name_tokens(name: Optional[str]) -> frozenset:
     return frozenset(t for t in re.split(r"[^a-z]+", text.lower()) if t)
 
 
-def _match_member(members: List[IntakeMember], name: Optional[str]) -> Optional[IntakeMember]:
+def _match_member(members: List[IntakeMember], name: Optional[str], dob: Any = None) -> Optional[IntakeMember]:
+    from app.agents.intake.member_identity import as_date, names_match, same_person
+
+    probe = {"full_name": name, "dob": dob}
+    matched = [m for m in members if same_person(m, probe)]
+    if len(matched) == 1:
+        return matched[0]
+    if len(matched) > 1 and as_date(dob):
+        dated = [m for m in matched if as_date(m.dob) == as_date(dob)]
+        if dated:
+            return dated[0]
     tokens = _name_tokens(name)
     if not tokens:
         return None
-    exact = [m for m in members if _name_tokens(m.full_name) == tokens]
+    exact = [m for m in members if _name_tokens(m.full_name) == tokens or names_match(m.full_name, name)]
     if len(exact) == 1:
         return exact[0]
-    partial = [m for m in members if tokens <= _name_tokens(m.full_name) or _name_tokens(m.full_name) <= tokens]
-    return partial[0] if len(partial) == 1 else None
+    return None
 
 
 def _separate_portal_cases(a: Optional[IntakeCase], b: Optional[IntakeCase]) -> bool:
@@ -2293,9 +2379,9 @@ def _merge_members(case: IntakeCase, updates: List[MemberInput], source: str) ->
     A person who matches nobody is added only with a name and DOB, so a stray name in the email cannot create a member."""
     updated, added, unmatched = [], [], []
     for update in updates:
-        target = _match_member(case.members, update.full_name)
+        target = _match_member(case.members, update.full_name, update.dob)
         if target is None:
-            if update.full_name and update.dob:
+            if update.full_name and update.dob and _match_member(case.members, update.full_name, update.dob) is None:
                 case.members.append(
                     IntakeMember(
                         full_name=update.full_name,
