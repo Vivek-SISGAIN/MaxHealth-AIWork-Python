@@ -212,6 +212,29 @@ def test_same_name_different_dob_stays_two_people():
     assert len(merged) == 2
 
 
+def test_broker_of_record_signature_is_not_a_cover_sheet_member():
+    from app.services.document_intelligence.classifier import classify_attachment
+    from app.services.document_intelligence.cover_sheet import (
+        extract_cover_sheet,
+        looks_like_cover_sheet,
+        members_from_cover_text,
+    )
+
+    bor = (
+        "BROKER OF RECORD\n"
+        "POLICY HOLDER NAME ELENA DURIN\n"
+        "I agree that this service will be performed for no further fees or increased premium payment, "
+        "and that the details of my coverage will not be affected.\n"
+        "Signature: Clina Damin Date 19/11/2026\n"
+    )
+    filename = "1696981_Elena Durin_IM_2026_MaxHealth_BOR (1).pdf"
+    assert not looks_like_cover_sheet(filename, bor)
+    assert members_from_cover_text(bor) == []
+    assert extract_cover_sheet(text=bor, filename=filename)["members"] == []
+    classified = classify_attachment("bor.pdf", filename, text=bor)
+    assert classified["doc_type"] == "other"
+
+
 def test_cover_sheet_start_date_is_accepted_when_already_past():
     from app.agents.intake.pipeline import portal_case_essentials_missing
 

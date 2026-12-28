@@ -43,11 +43,40 @@ _NATIONALITY_RE = re.compile(
 )
 
 
+_BOR_NAME_RE = re.compile(r"\b(?:broker[\s_-]*of[\s_-]*record|bor)\b", re.I)
+_BOR_TEXT_RE = re.compile(r"broker\s+of\s+record", re.I)
+_NOT_A_NAME_RE = re.compile(
+    r"\b(signature|signed|payment|premium|coverage|affected|details|hereby|confirm|"
+    r"policy|holder|broker|record|address|email|phone|date)\b",
+    re.I,
+)
+
+
+def looks_like_broker_of_record(filename: str = "", text: str = "") -> bool:
+    """A Broker of Record letter is not a cover sheet, even when it mentions coverage."""
+    name = (filename or "").replace("_", " ")
+    if _BOR_NAME_RE.search(name) and not _COVER_NAME_RE.search(name):
+        return True
+    return bool(_BOR_TEXT_RE.search((text or "")[:2000]))
+
+
 def looks_like_cover_sheet(filename: str = "", text: str = "") -> bool:
+    if looks_like_broker_of_record(filename, text):
+        return False
     if _COVER_NAME_RE.search((filename or "").replace("_", " ")):
         return True
     head = (text or "")[:2500]
     return bool(_COVER_TEXT_RE.search(head) and (_START_RE.search(head) or re.search(r"\bDOB\b", head)))
+
+
+def plausible_person_name(name: str) -> bool:
+    text = re.sub(r"\s+", " ", name or "").strip()
+    if not text or len(text) > 60 or _NOT_A_NAME_RE.search(text) or re.search(r"[,:;]", text):
+        return False
+    tokens = [t for t in text.split(" ") if t]
+    if not 2 <= len(tokens) <= 5:
+        return False
+    return all(re.fullmatch(r"[A-Za-z][A-Za-z'\-]*", token) for token in tokens)
 
 
 def _clean_name(raw: str) -> str:
@@ -77,10 +106,13 @@ def _member_from_window(window: str, dob_text: str) -> Optional[MemberInput]:
     name = _clean_name(name_src)
     tokens = [t for t in re.split(r"\s+", name) if t and t.lower() not in _HEADER_WORDS and not t.isdigit()]
     name = " ".join(tokens)
-    if len(tokens) < 2:
+    if not plausible_person_name(name):
         return None
     relation_match = _RELATION_RE.search(after_dob)
     relation = relation_match.group(1).title() if relation_match else None
+    # A signature date on a letter is not a member row. Cover-sheet people have a title or a relation.
+    if not title and not relation:
+        return None
     nationality = None
     nat_match = _NATIONALITY_RE.search(after_dob)
     if nat_match and nat_match.group(1).lower() not in {"self", "applicant", "principal", "spouse", "child"}:
@@ -130,6 +162,8 @@ def extract_cover_sheet(path: str = "", text: Optional[str] = None, filename: st
 
             text = extract_text(path) or ""
         text = text or ""
+        if looks_like_broker_of_record(filename, text):
+            return {"members": [], "method": "broker_of_record"}
         members = members_from_cover_text(text)
         if not members and text.strip():
             members = _members_with_llm(text)
@@ -164,11 +198,14 @@ def extract_cover_sheet(path: str = "", text: Optional[str] = None, filename: st
             ) or None
         client_name = None
         for member in members:
-            if (member.relation or "").lower() in {"self", "applicant", "principal", ""}:
+            if plausible_person_name(member.full_name or "") and (member.relation or "").lower() in {"self", "applicant", "principal", ""}:
                 client_name = member.full_name
                 break
-        if not client_name and members:
-            client_name = members[0].full_name
+        if not client_name:
+            for member in members:
+                if plausible_person_name(member.full_name or ""):
+                    client_name = member.full_name
+                    break
         emirate = emirate_match.group(1).title() if emirate_match else None
         if emirate:
             for member in members:

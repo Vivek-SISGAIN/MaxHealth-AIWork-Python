@@ -129,7 +129,7 @@ def _llm_classify(text: str, expect: Optional[Sequence[str]] = None) -> Dict[str
         "signed_tob = a Table of Benefits signed or stamped by the client. "
         "trade_license = company trade / commercial licence. establishment_card = labour establishment card. "
         "vat_certificate = VAT / tax registration certificate. "
-        "other = anything else (bank letters, unrelated documents)."
+        "other = anything else, including a Broker of Record letter (bank letters, unrelated documents)."
     )
     if expect:
         system += (
@@ -180,6 +180,11 @@ def classify_attachment(
 
     if hint == DocType.COVER_SHEET:
         return {"doc_type": DocType.COVER_SHEET, "confidence": 0.95, "method": "filename", "reason": "filename names a cover sheet"}
+
+    from app.services.document_intelligence.cover_sheet import looks_like_broker_of_record
+
+    if looks_like_broker_of_record(filename or path, text or ""):
+        return {"doc_type": DocType.OTHER, "confidence": 0.95, "method": "filename" if looks_like_broker_of_record(filename or path) else "text", "reason": "broker of record letter"}
 
     if hint == DocType.MEDICAL_REPORT:
         return {"doc_type": DocType.MEDICAL_REPORT, "confidence": 0.9, "method": "filename", "reason": "filename names a medical report"}
@@ -267,6 +272,8 @@ def classify_attachment(
     if text and text.strip():
         try:
             result = _llm_classify(f"Filename: {filename}\n\n{text}", expect)
+            if result.get("doc_type") == DocType.COVER_SHEET and looks_like_broker_of_record(filename or path, text):
+                return {"doc_type": DocType.OTHER, "confidence": 0.95, "method": "text", "reason": "broker of record letter"}
             if hint and hint == result["doc_type"]:
                 result["confidence"] = max(result["confidence"], 0.9)
             return result
