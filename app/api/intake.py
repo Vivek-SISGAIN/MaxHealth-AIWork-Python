@@ -185,6 +185,14 @@ def _case_summary(case: IntakeCase, *, include_members: bool = True) -> Dict[str
     if not census and not include_members:
         # Avoid lazy-loading members on list endpoints — use stored census only
         census = int(sync_meta.get("census_volume") or 0)
+        if not census:
+            session = object_session(case)
+            if session is not None and case.id:
+                from sqlalchemy import func
+
+                census = (
+                    session.query(func.count(IntakeMember.id)).filter(IntakeMember.case_id == case.id).scalar() or 0
+                )
     return {
         "case_ref": case.case_ref,
         "portal_case_id": case.portal_case_id,
@@ -1078,6 +1086,8 @@ def get_case(
         "current_insurer": case_details.get("current_insurer"),
         "target_premium": case_details.get("target_premium"),
         "policy_effective_date": case_details.get("policy_effective_date"),
+        "policy_effective_date_source": case_details.get("policy_effective_date_source"),
+        "portal_push_error": case_details.get("portal_push_error"),
         "portal_tobs": portal_bundle.get("tobs") or stored.get("tobs") or [],
         "portal_variations": portal_bundle.get("variations") or stored.get("variations") or [],
         "portal_loadings": portal_bundle.get("loadings") or stored.get("loadings") or None,
@@ -2164,10 +2174,14 @@ class ReviewDecision(BaseModel):
 
 @router.post("/review-queue/{review_id}", dependencies=[Depends(require_intake_key)])
 def resolve_review_item(review_id: int, decision: ReviewDecision, db: Session = Depends(agent_db)):
-    from app.agents.intake.review import ReviewError, resolve_review
+    from app.agents.intake.review import ReviewBlocked, ReviewError, resolve_review
 
     try:
         result = resolve_review(db, review_id, decision.action, decision.resolved_by, decision.data)
+    except ReviewBlocked as exc:
+        # Keep the failure, the missing-info request, and the still-open review.
+        db.commit()
+        raise HTTPException(status_code=400, detail=str(exc))
     except (ReviewError, ValueError) as exc:
         db.rollback()
         raise HTTPException(status_code=400, detail=str(exc))

@@ -867,6 +867,8 @@ def advance_case(
             case_id=case.id,
             details={"missing": missing, "family_units": details_now.get("family_units")},
         )
+        # A critical MAF still needs a person, even while the portal start date is being corrected.
+        _ensure_stored_critical_review(db, case)
         return "awaiting_info"
 
     broker_comms.close_requests(db, case.id, RequestType.MISSING_INFO)
@@ -881,7 +883,9 @@ def advance_case(
 
     # Minimum data complete: triage decides whether the agent may carry on by itself
     result = run_triage(db, case, cfg)
-    if result["level"] == triage.CRITICAL and not options.approved_by:
+    # approved_by only records who let the email through. Critical underwriting is skipped
+    # only after a critical-case review stores triage_override, which run_triage already applies.
+    if result["level"] == triage.CRITICAL:
         return _hold_critical(db, case, result, cfg)
 
     # Last safety net: same census already has a portal case → merge instead of creating another.
@@ -1051,12 +1055,9 @@ def run_triage(db: Session, case: IntakeCase, cfg: IntakeConfig) -> Dict[str, An
     return result
 
 
-def _hold_critical(db: Session, case: IntakeCase, result: Dict[str, Any], cfg: IntakeConfig) -> str:
-    """Critical case: stop, open a review item and hand it to a broker / underwriter (once per set of reasons)."""
-    from app.services import broker_comms
-
-    case.status = CaseStatus.ON_HOLD
-    summary = f"{case.case_ref} flagged CRITICAL: " + "; ".join(r["label"] for r in result["reasons"])
+def _ensure_critical_review(db: Session, case: IntakeCase, result: Dict[str, Any]) -> None:
+    """Open or refresh the critical-case review. Does not change case status or email the broker."""
+    summary = f"{case.case_ref} flagged CRITICAL: " + "; ".join(r["label"] for r in result.get("reasons") or [])
     payload = {"case_ref": case.case_ref, "triage": result}
     review = (
         db.query(ReviewItem)
@@ -1067,6 +1068,22 @@ def _hold_critical(db: Session, case: IntakeCase, result: Dict[str, Any], cfg: I
         db.add(ReviewItem(case_id=case.id, reason=ReviewReason.CRITICAL_CASE, summary=summary[:2000], payload=payload, status=ReviewStatus.OPEN))
     else:
         review.summary, review.payload = summary[:2000], payload
+
+
+def _ensure_stored_critical_review(db: Session, case: IntakeCase) -> None:
+    """Keep the underwriting review visible when the case is already known to be critical."""
+    stored = (case.details or {}).get("triage") or {}
+    if case.portal_case_id or stored.get("level") != triage.CRITICAL or stored.get("overridden_by"):
+        return
+    _ensure_critical_review(db, case, stored)
+
+
+def _hold_critical(db: Session, case: IntakeCase, result: Dict[str, Any], cfg: IntakeConfig) -> str:
+    """Critical case: stop, open a review item and hand it to a broker / underwriter (once per set of reasons)."""
+    from app.services import broker_comms
+
+    case.status = CaseStatus.ON_HOLD
+    _ensure_critical_review(db, case, result)
 
     signature = sorted(r["rule_id"] for r in result["reasons"])
     if (case.details or {}).get("triage_notified") != signature:
@@ -2062,10 +2079,13 @@ def portal_case_essentials_missing(details: Dict[str, Any]) -> List[str]:
         missing.append("Policy start date")
     else:
         why = check_value("policy_effective_date", raw_start, label="policy start date", kind="date")
-        # The cover sheet is the source of truth for the start date, even when that date is already past.
-        if why and not (
-            details.get("policy_effective_date_source") == "cover_sheet" and "already passed" in why
-        ):
+        # Keep the cover-sheet date on the case, but the Broker Portal rejects a start date that has already passed.
+        if why:
+            if details.get("policy_effective_date_source") == "cover_sheet" and "already passed" in why:
+                why = (
+                    why
+                    + " This date is from the cover sheet and stays on the case until a start date that is today or later is given."
+                )
             missing.append(why)
     # Amounts the broker typed must be numbers (the portal stores them as decimals).
     for key, label in (("target_premium", "target premium"), ("expiring_premium", "expiring premium")):
@@ -2147,7 +2167,8 @@ def _apply_cover_sheet_details(case: IntakeCase, docs: "_DocResults") -> None:
     if not cover:
         return
     details = dict(case.details or {})
-    if cover.get("policy_effective_date"):
+    # A later broker answer replaces the cover-sheet date. Re-reading the cover sheet must not put the old date back.
+    if cover.get("policy_effective_date") and details.get("policy_effective_date_source") != "broker":
         details["policy_effective_date"] = cover["policy_effective_date"]
         details["policy_effective_date_source"] = "cover_sheet"
     if cover.get("client_phone") and not details.get("client_phone"):
@@ -2934,19 +2955,31 @@ def _sync_documents_to_portal(case: IntakeCase, docs: Optional[_DocResults]) -> 
 
 
 def _ensure_case_creation_review(db: Session, case: IntakeCase) -> None:
-    exists = (
-        db.query(ReviewItem.id)
+    error = str((case.details or {}).get("portal_push_error") or "").strip()
+    summary = (
+        f"Create case {case.case_ref} for {case.client_name or case.broker_email} "
+        f"({len(case.members)} members) in the Broker Portal"
+    )
+    if error:
+        summary += f". Last attempt failed: {error}"
+    payload = {"case_ref": case.case_ref, "members": len(case.members), "channel": case.channel}
+    if error:
+        payload["portal_push_error"] = error
+    review = (
+        db.query(ReviewItem)
         .filter(ReviewItem.case_id == case.id, ReviewItem.reason == ReviewReason.CASE_CREATION, ReviewItem.status == ReviewStatus.OPEN)
         .first()
     )
-    if exists:
+    if review is not None:
+        review.summary = summary[:2000]
+        review.payload = {**(review.payload or {}), **payload}
         return
     db.add(
         ReviewItem(
             case_id=case.id,
             reason=ReviewReason.CASE_CREATION,
-            summary=f"Create case {case.case_ref} for {case.client_name or case.broker_email} ({len(case.members)} members) in the Broker Portal",
-            payload={"case_ref": case.case_ref, "members": len(case.members), "channel": case.channel},
+            summary=summary[:2000],
+            payload=payload,
             status=ReviewStatus.OPEN,
         )
     )

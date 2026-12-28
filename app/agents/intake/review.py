@@ -27,6 +27,10 @@ class ReviewError(ValueError):
     pass
 
 
+class ReviewBlocked(ReviewError):
+    """The case was updated, but the review must stay open so the decision can be retried."""
+
+
 def _reprocess(db: Session, review: ReviewItem, options: Dict[str, Any]) -> Optional[int]:
     envelope = (review.payload or {}).get("envelope")
     if not envelope:
@@ -74,6 +78,27 @@ def _stop_confirmation(db: Session, case: IntakeCase, resolved_by: str) -> None:
     broker_comms.close_requests(db, case.id, "confirmation_docs")
 
 
+def _keep_review_open_if_case_not_created(case: Optional[IntakeCase], outcome: Optional[str]) -> None:
+    """A failed or blocked create is not an approval. Leave the review open and tell the reviewer why."""
+    if case is None or case.portal_case_id:
+        return
+    details = case.details or {}
+    if outcome == "portal_create_failed":
+        error = str(details.get("portal_push_error") or "").strip() or "The Broker Portal did not create the case."
+        raise ReviewBlocked(error)
+    if outcome == "portal_permission_denied":
+        error = str(details.get("portal_push_error") or "").strip() or "The Broker Portal refused to create the case."
+        raise ReviewBlocked(error)
+    if outcome == "awaiting_info":
+        from app.agents.intake.pipeline import portal_case_essentials_missing
+
+        missing = portal_case_essentials_missing(details)
+        detail = "; ".join(missing) if missing else "The case is still missing information the Broker Portal needs."
+        raise ReviewBlocked(detail)
+    if outcome == "critical_hold":
+        raise ReviewBlocked("This case is critical and needs an underwriting decision before it can be created in the Broker Portal.")
+
+
 def _ignore_message(db: Session, review: ReviewItem) -> None:
     if review.message_id:
         message = db.get(InboundMessage, review.message_id)
@@ -102,6 +127,7 @@ def resolve_review(db: Session, review_id: int, action: str, resolved_by: str, d
         if approve:
             result["outcome"] = advance_case(db, case, IntakeConfig.load(db), ProcessOptions(approved_by=resolved_by))
             result["portal_case_id"] = case.portal_case_id
+            _keep_review_open_if_case_not_created(case, result["outcome"])
         else:
             case.status = CaseStatus.CLOSED
             result["outcome"] = "case_closed"
@@ -195,6 +221,7 @@ def resolve_review(db: Session, review_id: int, action: str, resolved_by: str, d
             case.details = details
             result["outcome"] = advance_case(db, case, IntakeConfig.load(db), ProcessOptions(approved_by=resolved_by))
             result["portal_case_id"] = case.portal_case_id
+            _keep_review_open_if_case_not_created(case, result["outcome"])
             confirmed = _continue_confirmation(db, case)
             if confirmed:
                 result["confirmation"] = confirmed

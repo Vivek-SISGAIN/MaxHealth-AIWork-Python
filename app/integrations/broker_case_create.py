@@ -1051,7 +1051,13 @@ class BrokerCaseCreator:
                 None,
             )
 
-        policy_date = _parse_date(case.get("policy_effective_date")) or (date.today() + timedelta(days=14))
+        parsed_policy = _parse_date(case.get("policy_effective_date"))
+        if parsed_policy and parsed_policy < date.today():
+            raise BrokerCaseCreateError(
+                f"The policy start date must be today or later — {parsed_policy.strftime('%d/%m/%Y')} has already passed. "
+                "Which date should I use?"
+            )
+        policy_date = parsed_policy or (date.today() + timedelta(days=14))
         policy_start = _server_date(policy_date)
         emirate = case.get("emirate") or members_in[0].get("emirate") or "Dubai"
         has_female = any(

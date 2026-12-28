@@ -235,15 +235,40 @@ def test_broker_of_record_signature_is_not_a_cover_sheet_member():
     assert classified["doc_type"] == "other"
 
 
-def test_cover_sheet_start_date_is_accepted_when_already_past():
+def test_cover_sheet_start_date_that_has_passed_blocks_portal_create():
+    from datetime import date, timedelta
+
     from app.agents.intake.pipeline import portal_case_essentials_missing
 
     missing = portal_case_essentials_missing({
         "policy_effective_date": "2026-11-26",
         "policy_effective_date_source": "cover_sheet",
     })
-    assert "Policy start date" not in missing
-    assert not any("already passed" in item for item in missing)
+    assert any("already passed" in item for item in missing)
+    assert any("cover sheet" in item for item in missing)
+
+    future = (date.today() + timedelta(days=14)).isoformat()
+    assert portal_case_essentials_missing({
+        "policy_effective_date": future,
+        "policy_effective_date_source": "cover_sheet",
+    }) == []
+
+
+def test_broker_start_date_is_not_replaced_by_the_cover_sheet():
+    from types import SimpleNamespace
+
+    from app.agents.intake.pipeline import _apply_cover_sheet_details
+
+    case = SimpleNamespace(
+        details={"policy_effective_date": "2027-01-15", "policy_effective_date_source": "broker"},
+        client_name="Elena Durin",
+        client_email=None,
+        plan_requested=None,
+        emirate=None,
+    )
+    _apply_cover_sheet_details(case, SimpleNamespace(cover_details={"policy_effective_date": "2026-11-26"}))
+    assert case.details["policy_effective_date"] == "2027-01-15"
+    assert case.details["policy_effective_date_source"] == "broker"
 
 
 def test_fingerprint_is_order_independent_and_overlap():
