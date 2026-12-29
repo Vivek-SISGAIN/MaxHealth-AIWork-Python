@@ -435,16 +435,20 @@ def _process(
             audit(db, "maf_filled_from_id", "message", message.id, details={"fields": filled})
 
     # 5. Members: portal structured > cover sheet > census > MAF > email / IDs / KYC.
-    #    The same person (name + date of birth) is one row, even when several documents name them.
-    from app.agents.intake.member_identity import merge_member_sources
+    #    The same person is one row. A cover sheet is the member list; later documents only fill blanks.
+    from app.agents.intake.member_identity import enrich_members, merge_member_sources
 
     new_members: List[MemberInput] = []
     member_source = None
     if envelope.members:
         new_members, member_source = merge_member_sources(envelope.members), "portal"
-    elif docs.cover_members or docs.census_members:
-        new_members = merge_member_sources(docs.cover_members, docs.census_members)
-        member_source = "cover_sheet" if docs.cover_members else "census"
+    elif docs.cover_members:
+        # The cover sheet names the people to insure. Census and MAF may fill blanks only.
+        new_members = enrich_members(docs.cover_members, docs.census_members)
+        member_source = "cover_sheet"
+    elif docs.census_members:
+        new_members = merge_member_sources(docs.census_members)
+        member_source = "census"
     elif body_details.get("members"):
         new_members, member_source = merge_member_sources(body_details["members"]), "email_body"
     elif docs.maf_prefill and (case is None or not case.members):
@@ -462,7 +466,11 @@ def _process(
         if from_kyc:
             new_members, member_source = merge_member_sources(from_kyc), "kyc"
     if new_members and docs.maf_prefill:
-        new_members = merge_member_sources(new_members, _members_from_maf(docs.maf_prefill))
+        maf_members = _members_from_maf(docs.maf_prefill)
+        if member_source == "cover_sheet":
+            new_members = enrich_members(new_members, maf_members)
+        else:
+            new_members = merge_member_sources(new_members, maf_members)
 
     is_new_case = case is None
     # Email with nothing to work on yet (a greeting, a question, "I need insurance"): start a conversation.

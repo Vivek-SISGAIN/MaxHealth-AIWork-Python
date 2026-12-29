@@ -202,6 +202,52 @@ def test_cover_sheet_and_census_are_one_member_by_name_and_dob():
     assert nationalities_match("Italian", "ITALY")
 
 
+def test_cover_sheet_member_is_not_duplicated_by_a_misread_maf_name():
+    from app.agents.intake.member_identity import enrich_members, same_person
+
+    cover = MemberInput(
+        full_name="Brooke Sophia Lapenna",
+        dob=date(2003, 4, 7),
+        gender="Female",
+        relation="Self",
+        nationality="British",
+        confidence=0.95,
+    )
+    maf = MemberInput(
+        full_name="Broone Lapenna",
+        dob=date(2003, 4, 7),
+        gender="Female",
+        nationality="United Kingdom",
+        confidence=0.75,
+    )
+    assert same_person(cover, maf)
+    merged = enrich_members([cover], [maf])
+    assert len(merged) == 1
+    assert merged[0].full_name == "Brooke Sophia Lapenna"
+    assert merged[0].relation == "Self"
+    assert merged[0].dob == date(2003, 4, 7)
+    assert merged[0].nationality == "United Kingdom"
+
+
+def test_cover_sheet_does_not_gain_an_extra_member_from_the_maf():
+    from app.agents.intake.member_identity import enrich_members
+
+    cover = MemberInput(full_name="Brooke Sophia Lapenna", dob=date(2003, 4, 7), relation="Self")
+    stranger = MemberInput(full_name="Other Person", dob=date(1990, 1, 1), relation="Self")
+    merged = enrich_members([cover], [stranger])
+    assert len(merged) == 1
+    assert merged[0].full_name == "Brooke Sophia Lapenna"
+
+
+def test_same_dob_different_people_stay_separate():
+    from app.agents.intake.member_identity import same_person
+
+    assert not same_person(
+        MemberInput(full_name="Sara Khan", dob=date(2010, 1, 1)),
+        MemberInput(full_name="Omar Khan", dob=date(2010, 1, 1)),
+    )
+
+
 def test_same_name_different_dob_stays_two_people():
     from app.agents.intake.member_identity import merge_member_sources
 
@@ -357,3 +403,82 @@ def test_maf_token_expired():
 def test_build_link_contains_token():
     link, _ = build_link("MH-000002", "a@b.c")
     assert "token=" in link
+
+
+def _critical_case(db, *, with_medical_report: bool):
+    from app.agents.models import Channel, DocType, IntakeAttachment, IntakeCase, IntakeMember
+
+    case = IntakeCase(
+        case_ref="CS-291226-A1-V1",
+        channel=Channel.EMAIL,
+        status="on_hold",
+        broker_email="broker@alpha-brokers.ae",
+        broker_name="Anurag",
+        client_name="Elena Durin",
+        details={},
+    )
+    db.add(case)
+    db.flush()
+    db.add(IntakeMember(case_id=case.id, full_name="Elena Durin", relation="principal"))
+    if with_medical_report:
+        db.add(
+            IntakeAttachment(
+                case_id=case.id,
+                filename="Elena Durin Medical Report.pdf",
+                doc_type=DocType.MEDICAL_REPORT,
+                storage_path="/tmp/elena-medical.pdf",
+            )
+        )
+    db.flush()
+    db.refresh(case)
+    return case
+
+
+class _CriticalCfg:
+    manual_intervention_email = "uw@maxhealth.ae"
+    auto_send = False
+    assistant_name = "Max AI"
+
+
+def test_critical_hold_does_not_reask_when_medical_report_is_already_on_the_case(db):
+    from app.agents.intake.underwriting_thread import ASK_KEY
+    from app.agents.models import OutboundRequest
+    from app.services.broker_comms import request_manual_intervention
+
+    case = _critical_case(db, with_medical_report=True)
+    request_manual_intervention(db, case, ["Pre-existing condition: Elena Durin (B15)"], _CriticalCfg())
+    db.flush()
+
+    broker = (
+        db.query(OutboundRequest)
+        .filter(OutboundRequest.case_id == case.id, OutboundRequest.to_email == "broker@alpha-brokers.ae")
+        .one()
+    )
+    internal = (
+        db.query(OutboundRequest)
+        .filter(OutboundRequest.case_id == case.id, OutboundRequest.to_email == "uw@maxhealth.ae")
+        .one()
+    )
+    assert "please reply to this email with the supporting medical documents" not in broker.body.lower()
+    assert "already sent" in broker.body.lower()
+    assert "asked for the supporting medical" not in internal.body.lower()
+    assert "already on the case" in internal.body.lower()
+    assert not (case.details or {}).get(ASK_KEY, {}).get("open")
+
+
+def test_critical_hold_asks_for_medical_documents_only_when_they_are_missing(db):
+    from app.agents.intake.underwriting_thread import ASK_KEY
+    from app.agents.models import OutboundRequest
+    from app.services.broker_comms import request_manual_intervention
+
+    case = _critical_case(db, with_medical_report=False)
+    request_manual_intervention(db, case, ["Pre-existing condition: Elena Durin (B15)"], _CriticalCfg())
+    db.flush()
+
+    broker = (
+        db.query(OutboundRequest)
+        .filter(OutboundRequest.case_id == case.id, OutboundRequest.to_email == "broker@alpha-brokers.ae")
+        .one()
+    )
+    assert "supporting medical documents" in broker.body.lower()
+    assert (case.details or {}).get(ASK_KEY, {}).get("open") is True

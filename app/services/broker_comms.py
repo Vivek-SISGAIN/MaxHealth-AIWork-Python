@@ -924,12 +924,28 @@ def notify_permission_denied(db: Session, case: IntakeCase, message: str, cfg: A
     )
 
 
+def medical_documents_on_case(db: Session, case: IntakeCase) -> List[str]:
+    """Medical reports already saved on the case. A critical hold asks for these only when none are on file."""
+    from app.agents.models import DocType, IntakeAttachment
+
+    names: List[str] = []
+    rows = db.query(IntakeAttachment).filter(IntakeAttachment.case_id == case.id).order_by(IntakeAttachment.id).all()
+    for row in rows:
+        filename = (row.filename or "").strip()
+        lowered = filename.lower().replace("_", " ")
+        if (row.doc_type or "") == DocType.MEDICAL_REPORT or "medical report" in lowered:
+            if filename and filename not in names:
+                names.append(filename)
+    return names
+
+
 def request_manual_intervention(db: Session, case: IntakeCase, reasons: List[str], cfg: Any) -> Optional[OutboundRequest]:
     """
     Critical case: the case needs medical underwriting, which the broker requests from the Broker Portal.
 
-    - Broker: why the case needs medical underwriting and how to send it (Send to Medical on the portal case).
-    - Internal inbox (manual_intervention_email): the same reasons, and that the broker was asked to send it.
+    - Broker: why the case needs medical underwriting. Supporting medical documents are requested only when
+      none are already on the case.
+    - Internal inbox (manual_intervention_email): the same reasons, and whether the broker was asked for documents.
     A client writing directly (no broker) only gets a holding note; the reasons go to the internal inbox.
     """
     from app.agents.intake.conversation import signature_html, text_to_html
@@ -942,6 +958,9 @@ def request_manual_intervention(db: Session, case: IntakeCase, reasons: List[str
     if not to_email:
         return None
 
+    medical_docs = medical_documents_on_case(db, case)
+    ask_for_medical_docs = not medical_docs
+
     _supersede_open(db, case.id, RequestType.MANUAL_INTERVENTION, "triage re-evaluated")
 
     # Detailed internal copy only when a dedicated UW inbox is configured AND it is not the same as the broker.
@@ -952,11 +971,23 @@ def request_manual_intervention(db: Session, case: IntakeCase, reasons: List[str
             f"Case {case.case_ref} for {case.client_name or 'the client'} ({len(case.members)} member(s)) needs medical "
             "underwriting. The Medical Application Form shows:"
         )
+        if to_broker and ask_for_medical_docs:
+            broker_note = (
+                f"I have emailed the broker ({case.broker_email}) the same reasons and asked for the supporting medical "
+                "documents; I will forward them to you here when they arrive. "
+            )
+        elif to_broker:
+            broker_note = (
+                "The supporting medical documents are already on the case: "
+                + ", ".join(medical_docs)
+                + ". "
+            )
+        else:
+            broker_note = ""
         closing = (
             f"Please open case {case.case_ref} on the Broker Portal, click Send to Medical and submit it to medical "
             "underwriting. "
-            + (f"I have emailed the broker ({case.broker_email}) the same reasons and asked for the supporting medical "
-               "documents; I will forward them to you here when they arrive. " if to_broker else "")
+            + broker_note
             + "The case is on hold in Max until then. Reply to this email if you need anything on this case."
         )
         body = render_html(greeting, intro, reasons, closing, case.case_ref, cfg.assistant_name)
@@ -966,28 +997,44 @@ def request_manual_intervention(db: Session, case: IntakeCase, reasons: List[str
             from app.agents.intake.underwriting_thread import ASK_KEY
 
             details = dict(case.details or {})
-            details[ASK_KEY] = {
-                "open": True,
-                "items": ["Supporting medical documents for the underwriting review"],
-                "asked_at": _now().isoformat(),
-                "team_email": internal,
-                "team_message_id": None,
-            }
+            if ask_for_medical_docs:
+                details[ASK_KEY] = {
+                    "open": True,
+                    "items": ["Supporting medical documents for the underwriting review"],
+                    "asked_at": _now().isoformat(),
+                    "team_email": internal,
+                    "team_message_id": None,
+                }
+            else:
+                ask = dict(details.get(ASK_KEY) or {})
+                if ask.get("open"):
+                    ask["open"] = False
+                    details[ASK_KEY] = ask
             case.details = details
 
     if external:
         name = case.broker_name or case.client_name or "Sir/Madam"
         who = case.client_name or "your client"
         if to_broker:
+            if ask_for_medical_docs:
+                closing = (
+                    "Our team is sending the application to medical underwriting. To avoid delays, please reply to this email "
+                    "with the supporting medical documents for the points above (for example medical reports, test results "
+                    "and current prescriptions). Our medical underwriting team will review the application and come back to "
+                    "you. Reply to this email if you have any questions."
+                )
+            else:
+                closing = (
+                    "Our team is sending the application to medical underwriting. The medical documents already sent for "
+                    "this case are on file, so there is no need to send them again. Our medical underwriting team will "
+                    "review the application and come back to you. Reply to this email if you have any questions."
+                )
             client_body = render_html(
                 f"Dear {name},",
                 f"Thank you for the Medical Application Form for {who}. Based on the health information declared, this "
                 "application needs a review by our medical underwriting team before cover can be confirmed:",
                 reasons,
-                "Our team is sending the application to medical underwriting. To avoid delays, please reply to this email "
-                "with the supporting medical documents for the points above (for example medical reports, test results "
-                "and current prescriptions). Our medical underwriting team will review the application and come back to "
-                "you. Reply to this email if you have any questions.",
+                closing,
                 case.case_ref,
                 cfg.assistant_name,
             )
