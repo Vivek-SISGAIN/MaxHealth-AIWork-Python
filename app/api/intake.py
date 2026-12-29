@@ -133,6 +133,12 @@ def _mask_id(value: Any) -> Optional[str]:
     return mask(str(value)) if value else None
 
 
+def _current_confirmation(case: IntakeCase) -> Any:
+    from app.agents.intake.confirmation import current_block
+
+    return current_block(case)
+
+
 def _confirmation_view(block: Any, db: Optional[Session] = None) -> Optional[Dict[str, Any]]:
     """The confirm-case checklist for the case page (no internals such as the list of files already read)."""
     if not isinstance(block, dict) or not block.get("items"):
@@ -227,7 +233,7 @@ def _case_summary(case: IntakeCase, *, include_members: bool = True) -> Dict[str
         "maf_confirmed_by": details.get("maf_confirmed_by"),
         "triage": details.get("triage"),
         "triage_override": details.get("triage_override"),
-        "confirmation": _confirmation_view(details.get("confirmation"), object_session(case)),
+        "confirmation": _confirmation_view(_current_confirmation(case), object_session(case)),
         "subject": details.get("original_subject"),
         # Active Cases columns (Broker Portal /api/case/gets)
         "portal_display_status": sync_meta.get("display_status"),

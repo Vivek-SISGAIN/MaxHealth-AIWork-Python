@@ -1010,6 +1010,7 @@ def advance_case(
             )
             confirm_maf(db, case, confirmed_by=confirm_by, corrections=None)
             return "ready_for_underwriting"
+        _confirmation.sync_maf_item(db, case)
         if already_confirmed or case.status == CaseStatus.READY_FOR_UNDERWRITING:
             return "ready_for_underwriting"
         return "maf_received"
@@ -1176,6 +1177,9 @@ def confirm_maf(db: Session, case: IntakeCase, confirmed_by: str, corrections: O
     except Exception:
         pass
     audit(db, "maf_confirmed", "case", case.case_ref, case_id=case.id, actor=f"user:{confirmed_by}", details={"corrections": corrections})
+    from app.agents.intake import confirmation
+
+    confirmation.sync_maf_item(db, case)
 
 
 def submit_client_maf(db: Session, case: IntakeCase, members_payload: List[Dict[str, Any]], submitted_by: str) -> Dict[str, Any]:

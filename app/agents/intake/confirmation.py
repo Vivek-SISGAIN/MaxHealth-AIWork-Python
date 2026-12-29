@@ -561,13 +561,16 @@ def _census_from_portal(db: Session, case: IntakeCase, nid: str) -> Optional[Int
 
 
 def _refresh_maf(db: Session, case: IntakeCase, item: Dict[str, Any], atts: List[IntakeAttachment]) -> None:
+    mafs = [a for a in atts if a.doc_type == DocType.MAF and _file_ok(a)]
+    _derive_maf(case, item, mafs[-1].id if mafs else None)
+
+
+def _derive_maf(case: IntakeCase, item: Dict[str, Any], attach_id: Optional[int]) -> None:
     from app.agents.intake.pipeline import _maf_missing_items
     from app.agents.intake import triage
 
     details = case.details or {}
     maf = details.get("maf_prefill")
-    mafs = [a for a in atts if a.doc_type == DocType.MAF and _file_ok(a)]
-    attach_id = mafs[-1].id if mafs else None
     if not maf:
         if item.get("status") not in (ST_MISSING,):
             _set(item, ST_MISSING, None, force=True)
@@ -583,6 +586,52 @@ def _refresh_maf(db: Session, case: IntakeCase, item: Dict[str, Any], atts: List
         _set(item, ST_VERIFIED, "completed and checked", attach_id, force=True)
     else:
         _set(item, ST_REVIEW, "being checked by our team", attach_id, force=True)
+
+
+def _open_maf_checklist(case: IntakeCase) -> Optional[Dict[str, Any]]:
+    """A private copy of the checklist while it is still open and has a MAF item."""
+    import copy
+
+    block = (case.details or {}).get("confirmation")
+    if not isinstance(block, dict) or block.get("stage") not in (STAGE_ANALYSED,) + ACTIVE_STAGES:
+        return None
+    if not any(i.get("key") == "maf" for i in block.get("items") or []):
+        return None
+    return copy.deepcopy(block)
+
+
+def sync_maf_item(db: Session, case: IntakeCase) -> None:
+    """Bring the checklist's MAF item in line with the case.
+
+    The checklist is built when the offer letter goes out, which is before the same run confirms the MAF.
+    Only the MAF item is touched, so this never generates a census or calls the portal.
+    """
+    block = _open_maf_checklist(case)
+    if block is None:
+        return
+    item = _item(block, "maf")
+    before = dict(item)
+    _refresh_maf(db, case, item, _case_attachments(db, case))
+    if item != before:
+        save_block(case, block)
+
+
+def current_block(case: IntakeCase) -> Any:
+    """The checklist as it stands now, for display. Covers checklists saved before the MAF was confirmed."""
+    details = case.details or {}
+    stored = details.get("confirmation")
+    if not isinstance(stored, dict) or not details.get("maf_prefill"):
+        return stored
+    block = _open_maf_checklist(case)
+    if block is None:
+        return stored
+    item = _item(block, "maf")
+    ids = list(item.get("attachment_ids") or [])
+    try:
+        _derive_maf(case, item, ids[-1] if ids else None)
+    except (AttributeError, TypeError):
+        return stored  # an oddly shaped older MAF must not break the case list
+    return block
 
 
 # --------------------------------------------------------------------------- reading documents

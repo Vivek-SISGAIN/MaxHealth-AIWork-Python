@@ -466,6 +466,82 @@ def test_critical_hold_does_not_reask_when_medical_report_is_already_on_the_case
     assert not (case.details or {}).get(ASK_KEY, {}).get("open")
 
 
+def _case_with_stale_maf_checklist(db, tmp_path, *, level="green", stage="analysed", missing=()):
+    from app.agents.models import Channel, DocType, IntakeAttachment, IntakeCase
+
+    case = IntakeCase(case_ref="CS-291226-B1-V1", channel=Channel.EMAIL, status="maf_received", details={})
+    db.add(case)
+    db.flush()
+    path = tmp_path / "maf.pdf"
+    path.write_bytes(b"%PDF-1.4")
+    att = IntakeAttachment(case_id=case.id, filename="maf.pdf", doc_type=DocType.MAF, storage_path=str(path))
+    db.add(att)
+    db.flush()
+    case.details = {
+        "triage": {"level": level, "reasons": []},
+        "maf_prefill": {"members": [{"fields": {}, "missing_required": list(missing)}]},
+        "confirmation": {
+            "stage": stage,
+            "items": [{
+                "key": "maf", "label": "Medical Application Form (MAF)", "doc_type": "maf", "required": True,
+                "status": "review", "reason": "being checked by our team", "attachment_ids": [att.id],
+            }],
+        },
+    }
+    db.commit()
+    return case, att.id
+
+
+def test_confirming_the_maf_updates_a_checklist_built_earlier(db, tmp_path):
+    from app.agents.intake.pipeline import confirm_maf
+
+    case, att_id = _case_with_stale_maf_checklist(db, tmp_path)
+    confirm_maf(db, case, "maf-attachment-auto")
+    db.commit()
+    db.refresh(case)
+    block = case.details["confirmation"]
+    assert block["stage"] == "analysed"
+    assert block["items"][0]["status"] == "verified"
+    assert block["items"][0]["reason"] == "completed and checked"
+    assert block["items"][0]["attachment_ids"] == [att_id]
+
+
+def test_confirming_a_critical_maf_keeps_it_in_review(db, tmp_path):
+    from app.agents.intake.pipeline import confirm_maf
+
+    case, _ = _case_with_stale_maf_checklist(db, tmp_path, level="critical")
+    confirm_maf(db, case, "uw@maxhealth.ae")
+    assert case.details["confirmation"]["items"][0]["status"] == "review"
+
+
+def test_confirming_an_incomplete_maf_does_not_verify_it(db, tmp_path):
+    from app.agents.intake.pipeline import confirm_maf
+
+    case, _ = _case_with_stale_maf_checklist(db, tmp_path, missing=["personal.dob"])
+    confirm_maf(db, case, "uw@maxhealth.ae")
+    assert case.details["confirmation"]["items"][0]["status"] == "received"
+
+
+def test_confirming_the_maf_leaves_a_closed_checklist_alone(db, tmp_path):
+    from app.agents.intake.pipeline import confirm_maf
+
+    case, _ = _case_with_stale_maf_checklist(db, tmp_path, stage="closed")
+    confirm_maf(db, case, "uw@maxhealth.ae")
+    assert case.details["confirmation"]["items"][0]["status"] == "review"
+
+
+def test_case_view_shows_an_already_confirmed_maf_as_verified(db, tmp_path):
+    from app.api.intake import _case_summary
+
+    case, _ = _case_with_stale_maf_checklist(db, tmp_path)
+    assert _case_summary(case)["confirmation"]["verified"] == 0
+    case.details = {**case.details, "maf_confirmed_by": "maf-attachment-auto"}
+    db.commit()
+    view = _case_summary(case)["confirmation"]
+    assert (view["verified"], view["required"], view["missing"]) == (1, 1, [])
+    assert case.details["confirmation"]["items"][0]["status"] == "review"
+
+
 def test_critical_hold_asks_for_medical_documents_only_when_they_are_missing(db):
     from app.agents.intake.underwriting_thread import ASK_KEY
     from app.agents.models import OutboundRequest
