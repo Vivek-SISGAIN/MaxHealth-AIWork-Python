@@ -77,6 +77,16 @@ def _get_case(db: Session, case_ref: str) -> IntakeCase:
     case = db.query(IntakeCase).filter(IntakeCase.case_ref == key).first()
     if case is None:
         case = db.query(IntakeCase).filter(IntakeCase.portal_case_id == key).first()
+    if case is None:
+        from sqlalchemy import cast
+        from sqlalchemy.dialects.postgresql import JSONB
+
+        case = (
+            db.query(IntakeCase)
+            .filter(cast(IntakeCase.details, JSONB)["previous_case_refs"].contains([key]))
+            .order_by(IntakeCase.id.desc())
+            .first()
+        )
     if case is None and key.isdigit():
         for row in db.query(IntakeCase).filter(IntakeCase.portal_case_id.isnot(None)).all():
             details = row.details or {}

@@ -926,6 +926,8 @@ def advance_case(
     portal_just_created = False
     if not case.portal_case_id:
         if cfg.auto_create_case or cfg.auto_create_green_case or options.approved_by:
+            case_id = case.id
+            case_ref = case.case_ref
             try:
                 _push_case_to_portal(db, case, options.approved_by)
                 portal_just_created = True
@@ -939,7 +941,11 @@ def advance_case(
                 return "portal_permission_denied"
             except Exception as exc:
                 # Don't 500 the whole email import — keep the intake case and queue approval/retry.
-                print(f"ERROR: portal create failed for {case.case_ref}: {exc}")
+                # A failed flush leaves the session unusable until it is rolled back.
+                print(f"ERROR: portal create failed for {case_ref}: {exc}")
+                db.rollback()
+                case = db.query(IntakeCase).filter(IntakeCase.id == case_id).one()
+                case.details = {**(case.details or {}), "portal_push_error": str(exc)}
                 _ensure_case_creation_review(db, case)
                 if case.status in (CaseStatus.RECEIVED, CaseStatus.AWAITING_INFO, CaseStatus.READY_FOR_MAF):
                     case.status = CaseStatus.ON_HOLD
@@ -2897,6 +2903,8 @@ def _push_case_to_portal_as_broker(
     # Align agent case_ref with broker DisplayID when live create returns CS-…
     portal_id = str(case.portal_case_id or "")
     if portal_id.upper().startswith("CS-"):
+        # Active Cases sync can import that DisplayID before this create commits.
+        _free_imported_portal_ref(db, case, portal_id)
         if case.case_ref and case.case_ref.upper() != portal_id.upper():
             # Emails already sent carry the old reference; keep it pointing at this case.
             details["previous_case_refs"] = sorted({*(details.get("previous_case_refs") or []), case.case_ref.upper()})
@@ -2933,6 +2941,43 @@ def _push_case_to_portal_as_broker(
             process_tob_for_case(db, case)
     except Exception as exc:
         print(f"DEBUG: post-create TOB portal sync failed for {case.case_ref}: {exc}")
+
+
+def _free_imported_portal_ref(db: Session, case: IntakeCase, portal_id: str) -> None:
+    """Close a portal-sync stub that took this DisplayID before the agent case could claim it."""
+    portal_id = (portal_id or "").strip().upper()
+    if not portal_id:
+        return
+    others = (
+        db.query(IntakeCase)
+        .filter(IntakeCase.id != case.id)
+        .filter((IntakeCase.case_ref == portal_id) | (func.upper(IntakeCase.portal_case_id) == portal_id))
+        .all()
+    )
+    for other in others:
+        details = dict(other.details or {})
+        imported = bool(details.get("synced_from_portal")) or str(details.get("origin") or "") == "broker_portal"
+        has_mail = db.query(InboundMessage.id).filter(InboundMessage.case_id == other.id).first() is not None
+        if not imported or has_mail or other.status == CaseStatus.CLOSED:
+            raise RuntimeError(f"Portal case {portal_id} is already linked to {other.case_ref}")
+        details["merged_into"] = case.case_ref
+        details["merged_at"] = _now().isoformat()
+        details.pop("portal_numeric_id", None)
+        other.details = details
+        other.portal_case_id = None
+        other.case_ref = f"MERGED-{other.id}"
+        other.status = CaseStatus.CLOSED
+        audit(
+            db,
+            "portal_import_merged",
+            "case",
+            case.case_ref,
+            case_id=case.id,
+            actor="agent",
+            details={"portal_case_id": portal_id, "stub_case_id": other.id},
+        )
+    if others:
+        db.flush()
 
 
 def _sync_documents_to_portal(case: IntakeCase, docs: Optional[_DocResults]) -> None:
