@@ -11,6 +11,7 @@ from app.agents.models import (
     AuditLog,
     CaseStatus,
     InboundMessage,
+    IntakeAttachment,
     IntakeCase,
     MessageStatus,
     OutboundRequest,
@@ -438,3 +439,109 @@ def test_reprocess_requires_review_state(db, llm_email):
     pipeline.process_envelope(db, envelope)
     outcome = pipeline.process_envelope(db, envelope, pipeline.ProcessOptions(reprocess=True))
     assert outcome.outcome == "duplicate_message"
+
+
+def _cover_sheet_bytes() -> bytes:
+    import fitz
+
+    doc = fitz.open()
+    page = doc.new_page()
+    page.insert_text(
+        (40, 50),
+        "\n".join(
+            [
+                "Medical Insurance Client Coverage Details",
+                "Start Date: 31/12/2026",
+                "1 Miss Brooke Sophia Lapenna 07/04/2003 British Self",
+                "Address: Dubai",
+                "Email: brookelapenna@icloud.com",
+                "Plan Name: MaxWell DHA - Mednet",
+                "Plan: Prestige Silver Premium",
+            ]
+        ),
+        fontsize=11,
+    )
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
+def test_repeat_cover_sheet_is_read_even_when_already_on_open_case(db, llm_email, monkeypatch):
+    auto_mode(db)
+    monkeypatch.setattr(pipeline, "_sender_is_broker", lambda *_args, **_kwargs: True)
+    llm_email["result"] = {"classification": "new_case", "confidence": 0.95, "reason": "quote request", "members": []}
+    meta = save_bytes(_cover_sheet_bytes(), "Cover Sheet Brooke Sophia Lapenna.pdf")
+    attachment = AttachmentInput(content_type="application/pdf", **meta)
+
+    first = pipeline.process_envelope(db, email_envelope(attachments=[attachment]))
+    case = db.query(IntakeCase).one()
+    assert first.case_ref == case.case_ref
+    assert case.client_name == "Brooke Sophia Lapenna"
+    assert case.members[0].source == "cover_sheet"
+    assert case.members[0].nationality == "United Kingdom"
+    original_ids = {a.id for a in case.attachments if a.filename.startswith("Cover Sheet")}
+
+    llm_email["result"] = {"classification": "follow_up", "confidence": 0.95, "reason": "same documents", "members": []}
+    again = pipeline.process_envelope(
+        db,
+        email_envelope(
+            message_id="<m2@broker.ae>",
+            conversation_id="conv-1",
+            in_reply_to="<m1@broker.ae>",
+            subject="Re: Quotation request - Mr Ahmed Khan family",
+            body="Please use the same cover sheet again.",
+            attachments=[attachment],
+        ),
+    )
+    db.refresh(case)
+    assert again.case_ref == case.case_ref
+    cover_rows = [a for a in case.attachments if a.filename.startswith("Cover Sheet")]
+    assert len(cover_rows) == 2
+    assert original_ids <= {a.id for a in cover_rows}
+    assert db.query(AuditLog).filter_by(action="cover_sheet_extracted").count() == 2
+    assert case.client_name == "Brooke Sophia Lapenna"
+    assert case.members[0].nationality == "United Kingdom"
+
+
+def test_same_cover_sheet_on_new_case_keeps_the_open_case_file(db, llm_email, monkeypatch):
+    auto_mode(db)
+    monkeypatch.setattr(pipeline, "_sender_is_broker", lambda *_args, **_kwargs: True)
+    set_setting(db, "duplicate_overlap_threshold", 1.01, "test")
+    set_setting(db, "request_confirmation_documents", True, "test")
+    llm_email["result"] = {"classification": "new_case", "confidence": 0.95, "reason": "quote request", "members": []}
+    meta = save_bytes(_cover_sheet_bytes(), "Cover Sheet Brooke Sophia Lapenna.pdf")
+    attachment = AttachmentInput(content_type="application/pdf", **meta)
+
+    pipeline.process_envelope(db, email_envelope(attachments=[attachment]))
+    first = db.query(IntakeCase).one()
+    first_cover = next(a for a in first.attachments if a.filename.startswith("Cover Sheet"))
+    details = dict(first.details or {})
+    details["confirmation"] = {"stage": "analysed"}
+    first.details = details
+    db.flush()
+
+    llm_email["result"] = {"classification": "new_case", "confidence": 0.95, "reason": "new mail", "members": []}
+    outcome = pipeline.process_envelope(
+        db,
+        email_envelope(
+            message_id="<new-thread@broker.ae>",
+            conversation_id="conv-new",
+            subject="want to create a new case for this client",
+            body="want to create a new case for this client",
+            attachments=[attachment],
+        ),
+    )
+    db.refresh(first)
+    db.refresh(first_cover)
+    second = db.query(IntakeCase).filter(IntakeCase.case_ref == outcome.case_ref).one()
+    message = db.get(InboundMessage, outcome.message_id)
+
+    assert message.match_method == "member_mismatch_new_case"
+    assert second.id != first.id
+    assert first_cover.case_id == first.id
+    assert second.client_name == "Brooke Sophia Lapenna"
+    assert second.members[0].source == "cover_sheet"
+    assert second.members[0].nationality == "United Kingdom"
+    assert (second.details or {}).get("policy_effective_date") == "2026-12-31"
+    assert any(a.filename.startswith("Cover Sheet") and a.id != first_cover.id for a in second.attachments)
+    assert db.query(AuditLog).filter_by(action="cover_sheet_extracted").count() == 2

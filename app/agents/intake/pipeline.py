@@ -1491,9 +1491,10 @@ def _process_attachments(
     from app.services.document_intelligence.text import extract_text
 
     results = _DocResults()
-    known = {}
-    if case is not None:
-        known = {a.sha256: a for a in db.query(IntakeAttachment).filter(IntakeAttachment.case_id == case.id).all()}
+    # Always store and read every file on this message. The same PDF may already sit on an
+    # open case (a repeat send, or a new case split off that case). Skipping it leaves the
+    # cover sheet, MAF and passport unread, and later moving the old row steals the file
+    # from the case that already had it.
 
     waiting_for_maf = bool(
         case
@@ -1518,38 +1519,6 @@ def _process_attachments(
             print(f"DEBUG: expected confirmation documents unavailable for {case.case_ref}: {exc}")
 
     for item in envelope.attachments:
-        existing = known.get(item.sha256)
-        if existing is not None:
-            results.doc_types[item.filename] = f"{existing.doc_type} (already on case)"
-            results.attachment_ids.append(existing.id)
-            # Re-extract a previously stored PDF if we are still waiting for MAF data.
-            if waiting_for_maf and existing.doc_type == DocType.MAF and existing.storage_path:
-                try:
-                    text = extract_text(existing.storage_path)
-                    prefill = extract_maf(
-                        existing.storage_path,
-                        cfg.extraction_threshold,
-                        text=text,
-                        max_chars=cfg.max_llm_input_chars,
-                    )
-                    results.maf_prefill = merge_maf_prefills(results.maf_prefill, prefill.model_dump(mode="json"))
-                    results.maf_attachment_id = existing.id
-                    existing.extraction_status = f"maf:{prefill.overall_confidence:.2f}"
-                    audit(
-                        db,
-                        "maf_reextracted",
-                        "attachment",
-                        existing.id,
-                        case_id=case.id if case else None,
-                        details={
-                            "members": len(prefill.members),
-                            "overall_confidence": prefill.overall_confidence,
-                        },
-                    )
-                except Exception as exc:
-                    print(f"DEBUG: MAF re-extract failed for {item.filename}: {exc}")
-            continue
-
         attachment = IntakeAttachment(
             message_id=message.id,
             case_id=case.id if case else None,
