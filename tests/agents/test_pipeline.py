@@ -441,7 +441,7 @@ def test_reprocess_requires_review_state(db, llm_email):
     assert outcome.outcome == "duplicate_message"
 
 
-def _cover_sheet_bytes() -> bytes:
+def _cover_sheet_bytes(start_date: str = "31/12/2026") -> bytes:
     import fitz
 
     doc = fitz.open()
@@ -451,7 +451,7 @@ def _cover_sheet_bytes() -> bytes:
         "\n".join(
             [
                 "Medical Insurance Client Coverage Details",
-                "Start Date: 31/12/2026",
+                f"Start Date: {start_date}",
                 "1 Miss Brooke Sophia Lapenna 07/04/2003 British Self",
                 "Address: Dubai",
                 "Email: brookelapenna@icloud.com",
@@ -718,3 +718,55 @@ def test_follow_up_still_asks_when_collecting_cases_are_ambiguous(db, llm_email,
     assert outcome.outcome == "in_review"
     assert open_reviews(db, ReviewReason.QUERY_EMAIL)
     assert db.query(IntakeCase).count() == 2
+
+
+def test_failed_portal_create_keeps_the_start_date_reply(db, llm_email, portal, monkeypatch):
+    auto_mode(db)
+    monkeypatch.setattr(pipeline, "_sender_is_broker", lambda *_args, **_kwargs: True)
+    llm_email["result"] = {"classification": "new_case", "confidence": 0.95, "reason": "quote request", "members": []}
+    meta = save_bytes(_cover_sheet_bytes("23/11/2026"), "Cover Sheet Brooke Sophia Lapenna.pdf")
+    attachment = AttachmentInput(content_type="application/pdf", **meta)
+
+    first = pipeline.process_envelope(db, email_envelope(attachments=[attachment]))
+    case = db.query(IntakeCase).one()
+    assert first.outcome == "awaiting_info"
+    assert (case.details or {}).get("policy_effective_date") == "2026-11-23"
+    assert case.portal_case_id is None
+
+    def fail_create(_payload):
+        raise RuntimeError(
+            "Dear Broking Partner, we have detected multiple entries from your side for the same client."
+        )
+
+    portal.create_case = fail_create
+    monkeypatch.setattr("app.agents.intake.portal_actions.handle_portal_intent", lambda *_args, **_kwargs: None)
+    llm_email["result"] = {
+        "classification": "follow_up",
+        "confidence": 0.95,
+        "reason": "start date provided",
+        "members": [],
+        "policy_effective_date": "2026-12-31",
+    }
+    outcome = pipeline.process_envelope(
+        db,
+        email_envelope(
+            message_id="<start-date@broker.ae>",
+            conversation_id="conv-1",
+            in_reply_to="<m1@broker.ae>",
+            subject=f"Re: Quotation request [{case.case_ref}]",
+            body="kindly use the policy start date 31 dec 2026",
+        ),
+    )
+    db.refresh(case)
+    reply = db.get(InboundMessage, outcome.message_id)
+
+    assert outcome.outcome == "portal_create_failed"
+    assert outcome.case_ref == case.case_ref
+    assert reply is not None and reply.case_id == case.id
+    assert db.query(InboundMessage).filter(InboundMessage.case_id == case.id).count() == 2
+    assert (case.details or {}).get("policy_effective_date") == "2026-12-31"
+    assert (case.details or {}).get("policy_effective_date_source") == "broker"
+    assert "multiple entries" in ((case.details or {}).get("portal_push_error") or "")
+    assert case.status == CaseStatus.ON_HOLD
+    assert case.portal_case_id is None
+    assert open_reviews(db, ReviewReason.CASE_CREATION)

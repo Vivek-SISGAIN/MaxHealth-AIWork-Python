@@ -958,23 +958,32 @@ def advance_case(
             case_id = case.id
             case_ref = case.case_ref
             try:
-                _push_case_to_portal(db, case, options.approved_by)
+                # Savepoint only: a full rollback would drop the inbound reply and any start date just applied.
+                with db.begin_nested():
+                    _push_case_to_portal(db, case, options.approved_by)
                 portal_just_created = True
                 if case.status == CaseStatus.ON_HOLD:
                     # Held only because an earlier create attempt failed; the Draft exists now.
                     case.status = CaseStatus.READY_FOR_MAF
             except PortalPermissionError as exc:
                 # The broker's own account may not create cases: tell them, don't queue it for someone to force through.
+                case = db.query(IntakeCase).filter(IntakeCase.id == case_id).one()
                 broker_comms.notify_permission_denied(db, case, str(exc), cfg)
                 case.status = CaseStatus.ON_HOLD
                 return "portal_permission_denied"
             except Exception as exc:
-                # Don't 500 the whole email import — keep the intake case and queue approval/retry.
-                # A failed flush leaves the session unusable until it is rolled back.
+                # Don't 500 the whole email import — keep the intake case, the reply, and queue approval/retry.
                 print(f"ERROR: portal create failed for {case_ref}: {exc}")
-                db.rollback()
                 case = db.query(IntakeCase).filter(IntakeCase.id == case_id).one()
                 case.details = {**(case.details or {}), "portal_push_error": str(exc)}
+                audit(
+                    db,
+                    "case_portal_push_failed",
+                    "case",
+                    case.case_ref,
+                    case_id=case.id,
+                    details={"error": str(exc)[:1000]},
+                )
                 _ensure_case_creation_review(db, case)
                 if case.status in (CaseStatus.RECEIVED, CaseStatus.AWAITING_INFO, CaseStatus.READY_FOR_MAF):
                     case.status = CaseStatus.ON_HOLD
