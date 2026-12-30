@@ -922,8 +922,6 @@ def advance_case(
     result = run_triage(db, case, cfg)
     # approved_by only records who let the email through. Critical underwriting is skipped
     # only after a critical-case review stores triage_override, which run_triage already applies.
-    if result["level"] == triage.CRITICAL:
-        return _hold_critical(db, case, result, cfg)
 
     # Last safety net: same census already has a portal case → merge instead of creating another.
     if not case.portal_case_id and case.members and not options.skip_duplicate_check:
@@ -951,7 +949,8 @@ def advance_case(
             keeper = _absorb_case_into(db, source=case, target=duplicate.case)
             return advance_case(db, keeper, cfg, options, reply_to=reply_to)
 
-    # Green (or approved by a person): the case can exist in the Broker Portal
+    # Put a Draft on the Broker Portal even when the case is critical, so admin can see it there.
+    # Offer letter / MAF automation still wait for a green result or a person's approval.
     portal_just_created = False
     if not case.portal_case_id:
         if cfg.auto_create_case or cfg.auto_create_green_case or options.approved_by:
@@ -970,6 +969,8 @@ def advance_case(
                 case = db.query(IntakeCase).filter(IntakeCase.id == case_id).one()
                 broker_comms.notify_permission_denied(db, case, str(exc), cfg)
                 case.status = CaseStatus.ON_HOLD
+                if result["level"] == triage.CRITICAL:
+                    _ensure_critical_review(db, case, result)
                 return "portal_permission_denied"
             except Exception as exc:
                 # Don't 500 the whole email import — keep the intake case, the reply, and queue approval/retry.
@@ -987,12 +988,18 @@ def advance_case(
                 _ensure_case_creation_review(db, case)
                 if case.status in (CaseStatus.RECEIVED, CaseStatus.AWAITING_INFO, CaseStatus.READY_FOR_MAF):
                     case.status = CaseStatus.ON_HOLD
+                if result["level"] == triage.CRITICAL:
+                    _ensure_critical_review(db, case, result)
+                    case.status = CaseStatus.ON_HOLD
                 return "portal_create_failed"
-        else:
+        elif result["level"] != triage.CRITICAL:
             _ensure_case_creation_review(db, case)
             if case.status in (CaseStatus.RECEIVED, CaseStatus.AWAITING_INFO):
                 case.status = CaseStatus.READY_FOR_MAF
             return "pending_case_approval"
+
+    if result["level"] == triage.CRITICAL:
+        return _hold_critical(db, case, result, cfg)
 
     # GREEN case in portal → generate + email the offer letter (same PDF as the portal wizard).
     # Not for a case created on the Broker Portal or already in document collection: its offer has gone out already.
@@ -1126,7 +1133,7 @@ def _ensure_critical_review(db: Session, case: IntakeCase, result: Dict[str, Any
 def _ensure_stored_critical_review(db: Session, case: IntakeCase) -> None:
     """Keep the underwriting review visible when the case is already known to be critical."""
     stored = (case.details or {}).get("triage") or {}
-    if case.portal_case_id or stored.get("level") != triage.CRITICAL or stored.get("overridden_by"):
+    if stored.get("level") != triage.CRITICAL or stored.get("overridden_by"):
         return
     _ensure_critical_review(db, case, stored)
 

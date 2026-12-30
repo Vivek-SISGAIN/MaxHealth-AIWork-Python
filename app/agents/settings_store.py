@@ -4,7 +4,7 @@ Runtime settings for the intake agent, editable from the Control Center (agent_s
 Thresholds and switches are business decisions, so they live in the database rather than code.
 Values not yet saved fall back to DEFAULTS.
 """
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
@@ -139,7 +139,78 @@ DEFAULTS: Dict[str, Dict[str, Any]] = {
         "value": True,
         "description": "When a mail is already matched to a case with a portal CS id, use that case if the sender omits the number.",
     },
+    "allow_outbound_to_outsiders": {
+        "value": True,
+        "description": "When False, Max may send email only to addresses ending with outbound_allowed_email_suffixes "
+        "(for example .maxhealth.ae). Use this on production so client mail cannot go out by mistake.",
+    },
+    "outbound_allowed_email_suffixes": {
+        "value": [".maxhealth.ae"],
+        "description": "Recipient domains allowed when sending to outsiders is off. "
+        "For example .maxhealth.ae matches a broker at maxhealth.ae and a subdomain mailbox.",
+    },
 }
+
+
+# These two are a production safety lock. Brokers cannot override them on their own copy.
+SHARED_ONLY_KEYS = {"allow_outbound_to_outsiders", "outbound_allowed_email_suffixes"}
+
+
+class OutboundRecipientBlocked(RuntimeError):
+    """Raised when an outbound email is addressed outside the allowed suffixes."""
+
+
+def normalize_email_suffix(raw: str) -> str:
+    suffix = (raw or "").strip().lower()
+    if suffix.startswith("@"):
+        suffix = suffix[1:]
+    if suffix and not suffix.startswith("."):
+        suffix = "." + suffix
+    return suffix
+
+
+def normalize_email_suffixes(values: Any) -> List[str]:
+    if isinstance(values, str):
+        values = [part for part in values.split(",")]
+    if not isinstance(values, list):
+        raise ValueError("outbound_allowed_email_suffixes must be a list of domain suffixes")
+    suffixes = []
+    for item in values:
+        suffix = normalize_email_suffix(str(item))
+        if not suffix:
+            continue
+        if "." not in suffix[1:] or any(ch.isspace() for ch in suffix):
+            raise ValueError(f"Invalid outbound email suffix '{item}'")
+        if suffix not in suffixes:
+            suffixes.append(suffix)
+    return suffixes
+
+
+def outbound_recipient_allowed(db: Session, email: Optional[str]) -> bool:
+    """True when this recipient may receive agent mail under the current safety lock."""
+    if bool(get_setting(db, "allow_outbound_to_outsiders", user="")):
+        return True
+    address = (email or "").strip().lower()
+    if "@" not in address:
+        return False
+    suffixes = normalize_email_suffixes(get_setting(db, "outbound_allowed_email_suffixes", user="") or [".maxhealth.ae"])
+    if not suffixes:
+        suffixes = [".maxhealth.ae"]
+    domain = address.rsplit("@", 1)[-1]
+    for suffix in suffixes:
+        bare = suffix[1:] if suffix.startswith(".") else suffix
+        if domain == bare or domain.endswith("." + bare):
+            return True
+    return False
+
+
+def assert_outbound_recipients_allowed(db: Session, recipients: Optional[List[str]]) -> None:
+    blocked = [str(addr).strip() for addr in (recipients or []) if str(addr).strip() and not outbound_recipient_allowed(db, addr)]
+    if blocked:
+        raise OutboundRecipientBlocked(
+            "Outbound email blocked: recipient must end with the allowed domain suffix "
+            f"({', '.join(blocked)})."
+        )
 
 
 STATE_PREFIX = "state:"
@@ -186,6 +257,8 @@ def _effective(key: str, value: Any) -> Any:
 
 def get_setting(db: Session, key: str, default: Optional[Any] = None, user: Optional[str] = None) -> Any:
     user = user if user is not None else _acting_user()
+    if key in SHARED_ONLY_KEYS:
+        user = None
     if user and key in DEFAULTS:
         own = db.get(AgentSetting, _user_key(user, key))
         if own is not None:
@@ -209,7 +282,7 @@ def get_all_settings(db: Session, user: Optional[str] = None) -> Dict[str, Dict[
     result: Dict[str, Dict[str, Any]] = {}
     for key, meta in DEFAULTS.items():
         shared = stored.get(key)
-        mine = own.get(key)
+        mine = None if key in SHARED_ONLY_KEYS else own.get(key)
         row = mine if mine is not None else shared
         value = _effective(key, row.value if row else meta["value"])
         result[key] = {
@@ -243,6 +316,12 @@ def set_setting(db: Session, key: str, value: Any, updated_by: str, user: Option
         from app.agents.intake.triage import validate_rules
 
         value = validate_rules(value)
+    if key in SHARED_ONLY_KEYS:
+        user = None
+    if key == "outbound_allowed_email_suffixes":
+        value = normalize_email_suffixes(value)
+        if not value:
+            raise ValueError("outbound_allowed_email_suffixes needs at least one suffix, for example .maxhealth.ae")
     if key == "portal_actions":
         if not isinstance(value, dict):
             raise ValueError("portal_actions must be an object")

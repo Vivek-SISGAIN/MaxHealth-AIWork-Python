@@ -91,7 +91,7 @@ def _keep_review_open_if_case_not_created(case: Optional[IntakeCase], outcome: O
         detail = "; ".join(missing) if missing else "The case is still missing information the Broker Portal needs."
         raise ReviewBlocked(detail)
     if outcome == "critical_hold":
-        raise ReviewBlocked("This case is critical and needs an underwriting decision before it can be created in the Broker Portal.")
+        raise ReviewBlocked("This case is critical and still needs an underwriting decision. The Broker Portal Draft is created separately so admin can see it.")
 
 
 def _ignore_message(db: Session, review: ReviewItem) -> None:
@@ -190,6 +190,8 @@ def resolve_review(db: Session, review_id: int, action: str, resolved_by: str, d
             result["outcome"] = outcome
             if _req and _req.to_email:
                 result["to"] = _req.to_email
+            if outcome == "blocked":
+                raise ReviewBlocked((_req.error if _req else None) or "Recipient is outside the allowed email domain.")
         else:
             broker_comms.cancel_request(db, request_id, f"rejected by {resolved_by}")
             result["outcome"] = "draft_discarded"

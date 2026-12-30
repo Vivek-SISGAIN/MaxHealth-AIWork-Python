@@ -32,7 +32,7 @@ from app.agents.models import (
 )
 from app.agents.queue import JobType, enqueue
 from app.agents.intake.contacts import outbound_contact
-from app.agents.settings_store import get_setting
+from app.agents.settings_store import OutboundRecipientBlocked, assert_outbound_recipients_allowed, get_setting
 
 OPEN_STATUSES = (RequestStatus.PENDING_REVIEW, RequestStatus.QUEUED, RequestStatus.SENT)
 
@@ -379,6 +379,31 @@ def reconcile_shadow_drafts(db: Session) -> int:
     return promoted
 
 
+def _hold_blocked_outbound(db: Session, request: OutboundRequest, reason: str) -> None:
+    """Keep a blocked recipient as a draft. Do not retry, or a Gmail/client address would go out later."""
+    request.status = RequestStatus.PENDING_REVIEW
+    request.error = reason[:500]
+    request.next_reminder_at = None
+    if not _draft_reviews_for(db, request.id, ReviewStatus.OPEN):
+        db.add(
+            ReviewItem(
+                case_id=request.case_id,
+                reason=ReviewReason.DRAFT_MESSAGE,
+                summary=f"Blocked {request.request_type.replace('_', ' ')} to {request.to_email or 'unknown'}",
+                payload=_draft_review_payload(request),
+                status=ReviewStatus.OPEN,
+            )
+        )
+    audit(
+        db,
+        "outbound_request_blocked",
+        "outbound_request",
+        request.id,
+        case_id=request.case_id,
+        details={"to": request.to_email, "error": reason[:500]},
+    )
+
+
 def _send_now(db: Session, request: OutboundRequest, case: IntakeCase) -> Dict[str, Any]:
     """Deliver immediately and mark SENT. Raises on hard failure."""
     result = _deliver(db, request, case)
@@ -410,6 +435,8 @@ def flush_queued_outbound(db: Session, *, case_id: Optional[int] = None) -> int:
         try:
             _send_now(db, request, case)
             sent += 1
+        except OutboundRecipientBlocked as exc:
+            _hold_blocked_outbound(db, request, str(exc))
         except Exception as exc:
             request.error = str(exc)[:500]
             # Keep queued and ensure a worker job exists for retry.
@@ -461,6 +488,8 @@ def store_request(
     if auto_send:
         try:
             _send_now(db, request, case)
+        except OutboundRecipientBlocked as exc:
+            _hold_blocked_outbound(db, request, str(exc))
         except Exception as exc:
             request.status = RequestStatus.QUEUED
             request.error = str(exc)[:500]
@@ -609,6 +638,7 @@ def ask_for_case_reference(
 
     if cfg.auto_send and request.to_email:
         try:
+            assert_outbound_recipients_allowed(db, [request.to_email])
             from app.integrations.graph_mail import GraphMailClient
 
             GraphMailClient().send_mail(
@@ -618,6 +648,8 @@ def ask_for_case_reference(
             )
             request.status = RequestStatus.SENT
             request.sent_at = _now()
+        except OutboundRecipientBlocked as exc:
+            _hold_blocked_outbound(db, request, str(exc))
         except Exception as exc:
             request.status = RequestStatus.QUEUED
             request.error = str(exc)[:500]
@@ -1176,6 +1208,9 @@ def approve_request(
     try:
         _send_now(db, request, case)
         return request, "sent"
+    except OutboundRecipientBlocked as exc:
+        _hold_blocked_outbound(db, request, str(exc))
+        return request, "blocked"
     except Exception as exc:
         request.status = RequestStatus.QUEUED
         request.error = str(exc)[:500]
@@ -1238,6 +1273,11 @@ def _deliver(db: Session, request: OutboundRequest, case: IntakeCase) -> Dict[st
 
     if not (request.to_email or request.reply_to_graph_message_id):
         return result
+    # Safety lock: even a reply in the original thread must not leave for an outsider address.
+    if request.to_email:
+        assert_outbound_recipients_allowed(db, [request.to_email])
+    elif not bool(get_setting(db, "allow_outbound_to_outsiders", user="")):
+        raise OutboundRecipientBlocked("Outbound email blocked: recipient address is missing.")
 
     # MaxHealth branding (email shell + corporate signature) at send time; its images go inline.
     body_html = wrap_maxhealth_email(
@@ -1347,6 +1387,8 @@ def send_outbound_job(db: Session, payload: Dict[str, Any]) -> None:
     case = db.get(IntakeCase, request.case_id)
     try:
         _send_now(db, request, case)
+    except OutboundRecipientBlocked as exc:
+        _hold_blocked_outbound(db, request, str(exc))
     except Exception as exc:
         request.error = str(exc)[:500]
         raise

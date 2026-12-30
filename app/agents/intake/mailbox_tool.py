@@ -163,6 +163,13 @@ def run(db: Session, args: Dict[str, Any], *, requested_by: Optional[str], actor
                 return {"outcome": "error", "result": "That draft expired (the user moved on without approving it). "
                         "Nothing was sent. Draft it again if they still want it."}
             if staged["kind"] == "send":
+                from app.agents.settings_store import OutboundRecipientBlocked, assert_outbound_recipients_allowed
+
+                recipients = list(staged.get("to") or []) + list(staged.get("cc") or [])
+                try:
+                    assert_outbound_recipients_allowed(db, recipients)
+                except OutboundRecipientBlocked as exc:
+                    return {"outcome": "error", "result": str(exc)}
                 res = ol.send_mail(db, user, staged["to"], staged["subject"], _body_html(staged["body"]),
                                    reply_to_message_id=staged.get("reply_to_message_id"), cc=staged.get("cc"))
                 return {"outcome": "done", "result": res.get("message") or "Sent."}

@@ -12,7 +12,7 @@ import base64
 from typing import Any, Dict, List, Optional
 from urllib.parse import quote
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -227,9 +227,15 @@ def send(payload: SendBody, x_user_id: Optional[str] = Header(default=None), db:
     """Send (or reply in-thread) as the signed-in user from their connected mailbox."""
     to = payload.to if isinstance(payload.to, list) else [t for t in str(payload.to or "").replace(";", ",").split(",")]
     try:
+        from app.agents.settings_store import OutboundRecipientBlocked, assert_outbound_recipients_allowed
+
+        cc = payload.cc if isinstance(getattr(payload, "cc", None), list) else []
+        assert_outbound_recipients_allowed(db, [str(t) for t in to] + [str(t) for t in cc])
         result = ol.send_mail(db, _user(x_user_id), [str(t) for t in to], payload.subject, payload.html or payload.body or "",
                               purpose=ol.normalize_purpose(payload.purpose), reply_to_message_id=payload.replyToMessageId,
                               attachments=payload.attachments, cc=payload.cc)
+    except OutboundRecipientBlocked as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ol.OutlookError as exc:
         return _fail(exc)
     db.commit()

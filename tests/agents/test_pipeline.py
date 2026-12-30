@@ -770,3 +770,30 @@ def test_failed_portal_create_keeps_the_start_date_reply(db, llm_email, portal, 
     assert case.status == CaseStatus.ON_HOLD
     assert case.portal_case_id is None
     assert open_reviews(db, ReviewReason.CASE_CREATION)
+
+
+def test_critical_email_case_is_created_as_a_portal_draft(db, llm_email, portal, monkeypatch):
+    auto_mode(db)
+    monkeypatch.setattr(pipeline, "_sender_is_broker", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr("app.integrations.broker_directory.find", lambda *_args, **_kwargs: None)
+    set_setting(
+        db,
+        "triage_rules",
+        [{"id": "age-1", "label": "Member older than 1", "enabled": True, "metric": "member_age", "op": "gt", "value": 1}],
+        "test",
+    )
+    llm_email["result"] = {"classification": "new_case", "confidence": 0.95, "reason": "quote request", "members": []}
+    meta = save_bytes(_cover_sheet_bytes(), "Cover Sheet Brooke Sophia Lapenna.pdf")
+    attachment = AttachmentInput(content_type="application/pdf", **meta)
+
+    outcome = pipeline.process_envelope(db, email_envelope(attachments=[attachment]))
+    case = db.query(IntakeCase).one()
+
+    assert outcome.outcome == "critical_hold"
+    assert case.client_name == "Brooke Sophia Lapenna"
+    assert case.portal_case_id == f"STUB-{case.case_ref}"
+    assert len(portal.created) == 1
+    assert case.status == CaseStatus.ON_HOLD
+    assert (case.details or {}).get("triage", {}).get("level") == "critical"
+    assert [r.reason for r in open_reviews(db)] == [ReviewReason.CRITICAL_CASE]
+    assert db.query(OutboundRequest).filter_by(request_type=RequestType.OFFER_LETTER).count() == 0

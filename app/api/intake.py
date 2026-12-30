@@ -2375,19 +2375,27 @@ def update_agent_settings(body: SettingsUpdate, db: Session = Depends(agent_db))
     from app.integrations.portal_session import acting_user, is_admin
 
     user = acting_user()
+    from app.agents.settings_store import SHARED_ONLY_KEYS
+
     if body.scope == "default":
         if not is_admin(db, user):
             raise HTTPException(status_code=403, detail="Only administrators can change the shared defaults.")
         owner = None
     else:
         owner = user  # no signed-in user (internal callers) edits the shared defaults, as before
+    if any(key in SHARED_ONLY_KEYS for key in list(body.values) + list(body.reset)):
+        if user and not is_admin(db, user):
+            raise HTTPException(status_code=403, detail="Only administrators can change who Max may email.")
 
     changes = {}
     try:
         for key, value in body.values.items():
             changes[key] = {"from": get_setting(db, key), "to": value}
-            set_setting(db, key, value, user or body.updated_by, user=owner)
+            key_owner = None if key in SHARED_ONLY_KEYS else owner
+            set_setting(db, key, value, user or body.updated_by, user=key_owner)
         for key in body.reset:
+            if key in SHARED_ONLY_KEYS:
+                continue
             if owner:
                 reset_user_setting(db, key, owner)
                 changes[key] = {"from": get_setting(db, key), "to": "default"}
