@@ -537,6 +537,9 @@ def _process(
             "body_case_ref",
             "case_tag",
         }
+        # A demo threshold above 1 lets a new mail open a new case for the same people.
+        # A reply that quotes the case must still stay there when it names those same people.
+        thread_same_family = min(float(cfg.duplicate_overlap_threshold), 0.8)
         if (
             case is not None
             and incoming_keys
@@ -546,7 +549,7 @@ def _process(
             and (message.match_method or "") in thread_methods
         ):
             overlap_linked = dedupe.overlap_ratio(incoming_keys, linked_keys)
-            if overlap_linked < cfg.duplicate_overlap_threshold:
+            if overlap_linked < thread_same_family:
                 audit(
                     db,
                     "thread_case_detached_member_mismatch",
@@ -610,9 +613,16 @@ def _process(
                 message.classification = EmailClassification.FOLLOW_UP
             is_new_case = False
         elif case is not None and incoming_keys and linked_keys:
-            # Staying on the thread case only when members overlap enough.
+            # Staying on the linked case only when members overlap enough.
+            # Thread/CS replies use the same-family bar. A confirmation-sender match on a
+            # brand new mail still uses the demo threshold, so the same files can open a new case.
             overlap_linked = dedupe.overlap_ratio(incoming_keys, linked_keys)
-            if overlap_linked < cfg.duplicate_overlap_threshold and not options.forced_case_ref:
+            stay_threshold = (
+                thread_same_family
+                if (message.match_method or "") in thread_methods
+                else cfg.duplicate_overlap_threshold
+            )
+            if overlap_linked < stay_threshold and not options.forced_case_ref:
                 audit(
                     db,
                     "member_mismatch_new_case",

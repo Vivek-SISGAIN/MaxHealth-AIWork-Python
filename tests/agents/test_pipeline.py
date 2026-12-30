@@ -545,3 +545,46 @@ def test_same_cover_sheet_on_new_case_keeps_the_open_case_file(db, llm_email, mo
     assert (second.details or {}).get("policy_effective_date") == "2026-12-31"
     assert any(a.filename.startswith("Cover Sheet") and a.id != first_cover.id for a in second.attachments)
     assert db.query(AuditLog).filter_by(action="cover_sheet_extracted").count() == 2
+
+
+def test_start_date_reply_stays_on_same_case_when_demo_threshold_is_raised(db, llm_email, monkeypatch):
+    auto_mode(db)
+    monkeypatch.setattr(pipeline, "_sender_is_broker", lambda *_args, **_kwargs: True)
+    set_setting(db, "duplicate_overlap_threshold", 1.01, "test")
+    llm_email["result"] = {"classification": "new_case", "confidence": 0.95, "reason": "quote request", "members": []}
+    meta = save_bytes(_cover_sheet_bytes(), "Cover Sheet Brooke Sophia Lapenna.pdf")
+    attachment = AttachmentInput(content_type="application/pdf", **meta)
+
+    first = pipeline.process_envelope(db, email_envelope(attachments=[attachment]))
+    case = db.query(IntakeCase).one()
+    assert first.case_ref == case.case_ref
+    assert case.client_name == "Brooke Sophia Lapenna"
+    assert case.members[0].nationality == "United Kingdom"
+
+    llm_email["result"] = {
+        "classification": "follow_up",
+        "confidence": 0.95,
+        "reason": "start date provided",
+        "members": members(("Brooke Sophia Lapenna", date(2003, 4, 7))),
+        "policy_effective_date": "2026-12-31",
+    }
+    outcome = pipeline.process_envelope(
+        db,
+        email_envelope(
+            message_id="<start-date@broker.ae>",
+            conversation_id="conv-1",
+            in_reply_to="<m1@broker.ae>",
+            subject=f"Re: Quotation request [{case.case_ref}]",
+            body="kindly use the policy start date 31 dec 2026",
+        ),
+    )
+    db.refresh(case)
+    message = db.get(InboundMessage, outcome.message_id)
+
+    assert outcome.case_ref == case.case_ref
+    assert db.query(IntakeCase).count() == 1
+    assert message.match_method == "case_tag"
+    assert case.client_name == "Brooke Sophia Lapenna"
+    assert case.members[0].nationality == "United Kingdom"
+    assert (case.details or {}).get("policy_effective_date") == "2026-12-31"
+    assert (case.details or {}).get("policy_effective_date_source") == "broker"
