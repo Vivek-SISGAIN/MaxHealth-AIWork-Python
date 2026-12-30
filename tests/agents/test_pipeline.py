@@ -588,3 +588,133 @@ def test_start_date_reply_stays_on_same_case_when_demo_threshold_is_raised(db, l
     assert case.members[0].nationality == "United Kingdom"
     assert (case.details or {}).get("policy_effective_date") == "2026-12-31"
     assert (case.details or {}).get("policy_effective_date_source") == "broker"
+
+
+def _mark_analysed(case):
+    details = dict(case.details or {})
+    details["confirmation"] = {"stage": "analysed"}
+    case.details = details
+
+
+def test_second_same_docs_mail_opens_a_new_case_when_two_collecting_cases_exist(db, llm_email, monkeypatch):
+    auto_mode(db)
+    monkeypatch.setattr(pipeline, "_sender_is_broker", lambda *_args, **_kwargs: True)
+    set_setting(db, "duplicate_overlap_threshold", 1.01, "test")
+    set_setting(db, "request_confirmation_documents", True, "test")
+    llm_email["result"] = {"classification": "new_case", "confidence": 0.95, "reason": "quote request", "members": []}
+    meta = save_bytes(_cover_sheet_bytes(), "Cover Sheet Brooke Sophia Lapenna.pdf")
+    attachment = AttachmentInput(content_type="application/pdf", **meta)
+
+    pipeline.process_envelope(db, email_envelope(attachments=[attachment]))
+    first = db.query(IntakeCase).one()
+    _mark_analysed(first)
+    db.flush()
+
+    pipeline.process_envelope(
+        db,
+        email_envelope(
+            message_id="<pack-2@broker.ae>",
+            conversation_id="conv-pack-2",
+            subject="client demo Brooke pack 2",
+            body="want to create a new case for this client",
+            attachments=[attachment],
+        ),
+    )
+    second = db.query(IntakeCase).filter(IntakeCase.id != first.id).one()
+    _mark_analysed(second)
+    db.flush()
+
+    llm_email["result"] = {"classification": "new_case", "confidence": 0.95, "reason": "new mail", "members": []}
+    outcome = pipeline.process_envelope(
+        db,
+        email_envelope(
+            message_id="<pack-3@broker.ae>",
+            conversation_id="conv-pack-3",
+            subject="client demo Brooke pack 3",
+            body="want to create a new case for this client",
+            attachments=[attachment],
+        ),
+    )
+    third = db.query(IntakeCase).filter(IntakeCase.case_ref == outcome.case_ref).one()
+    message = db.get(InboundMessage, outcome.message_id)
+
+    assert outcome.outcome != "in_review"
+    assert db.query(IntakeCase).count() == 3
+    assert third.id not in {first.id, second.id}
+    assert third.client_name == "Brooke Sophia Lapenna"
+    assert third.members[0].source == "cover_sheet"
+    assert third.members[0].nationality == "United Kingdom"
+    assert message.classification == "new_case"
+    assert not open_reviews(db, ReviewReason.QUERY_EMAIL)
+    assert db.query(AuditLog).filter_by(action="new_case_ignored_collecting_ambiguity").count() == 1
+
+
+def test_returning_mailbox_is_not_held_as_unknown_sender(db, llm_email, monkeypatch):
+    auto_mode(db)
+    monkeypatch.setattr("app.integrations.broker_directory.find", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr("app.integrations.portal_session.known_user", lambda *_args, **_kwargs: False)
+    set_setting(db, "duplicate_overlap_threshold", 1.01, "test")
+    llm_email["result"] = {"classification": "new_case", "confidence": 0.95, "reason": "quote request", "members": []}
+    prior = IntakeCase(
+        channel="email",
+        status=CaseStatus.CLOSED,
+        broker_email="broker@alpha-brokers.ae",
+        case_ref="MH-PRIOR",
+        client_name="Prior Client",
+    )
+    db.add(prior)
+    db.flush()
+    meta = save_bytes(_cover_sheet_bytes(), "Cover Sheet Brooke Sophia Lapenna.pdf")
+    attachment = AttachmentInput(content_type="application/pdf", **meta)
+
+    outcome = pipeline.process_envelope(db, email_envelope(attachments=[attachment]))
+    case = db.query(IntakeCase).filter(IntakeCase.case_ref == outcome.case_ref).one()
+
+    assert not open_reviews(db, ReviewReason.UNKNOWN_SENDER)
+    assert case.client_name == "Brooke Sophia Lapenna"
+    assert case.members[0].nationality == "United Kingdom"
+
+
+def test_follow_up_still_asks_when_collecting_cases_are_ambiguous(db, llm_email, monkeypatch):
+    auto_mode(db)
+    monkeypatch.setattr(pipeline, "_sender_is_broker", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr("app.integrations.broker_directory.find", lambda *_args, **_kwargs: None)
+    set_setting(db, "duplicate_overlap_threshold", 1.01, "test")
+    set_setting(db, "request_confirmation_documents", True, "test")
+    llm_email["result"] = {"classification": "new_case", "confidence": 0.95, "reason": "quote request", "members": []}
+    meta = save_bytes(_cover_sheet_bytes(), "Cover Sheet Brooke Sophia Lapenna.pdf")
+    attachment = AttachmentInput(content_type="application/pdf", **meta)
+
+    pipeline.process_envelope(db, email_envelope(attachments=[attachment]))
+    first = db.query(IntakeCase).one()
+    _mark_analysed(first)
+    db.flush()
+    pipeline.process_envelope(
+        db,
+        email_envelope(
+            message_id="<pack-2@broker.ae>",
+            conversation_id="conv-pack-2",
+            subject="client demo Brooke pack 2",
+            body="want to create a new case for this client",
+            attachments=[attachment],
+        ),
+    )
+    second = db.query(IntakeCase).filter(IntakeCase.id != first.id).one()
+    _mark_analysed(second)
+    db.flush()
+
+    llm_email["result"] = {"classification": "follow_up", "confidence": 0.95, "reason": "documents", "members": []}
+    outcome = pipeline.process_envelope(
+        db,
+        email_envelope(
+            message_id="<docs@broker.ae>",
+            conversation_id="conv-docs",
+            subject="please find the documents",
+            body="please find the attached documents",
+            attachments=[attachment],
+        ),
+    )
+
+    assert outcome.outcome == "in_review"
+    assert open_reviews(db, ReviewReason.QUERY_EMAIL)
+    assert db.query(IntakeCase).count() == 2

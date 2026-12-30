@@ -315,6 +315,7 @@ def _process(
     # 2. Find the existing case (forced by reviewer, portal ids, or email threading / body CS refs)
     case: Optional[IntakeCase] = None
     ambiguous_refs: List[str] = []
+    confirmation_ambiguous = False
     if options.forced_case_ref:
         case = db.query(IntakeCase).filter(IntakeCase.case_ref == options.forced_case_ref.upper()).first()
         message.match_method = "reviewer" if case else None
@@ -342,6 +343,7 @@ def _process(
             elif waiting_refs:
                 ambiguous_refs = waiting_refs
                 message.match_method = "ambiguous_case_ref"
+                confirmation_ambiguous = True
 
     if case is not None and envelope.channel == Channel.EMAIL:
         from app.agents.intake import underwriting_thread
@@ -412,6 +414,23 @@ def _process(
                 ReviewReason.LOW_CONFIDENCE_CLASSIFICATION,
                 f"Unsure what this email is ({classification}, confidence {confidence:.2f}): {reason}",
             )
+        # A new-case mail is not a confirmation drop. When several open cases share this
+        # sender, leave the mail unmatched so a new case can open. Thread/CS ambiguity still asks.
+        if (
+            confirmation_ambiguous
+            and classification == EmailClassification.NEW_CASE
+            and not options.forced_case_ref
+        ):
+            audit(
+                db,
+                "new_case_ignored_collecting_ambiguity",
+                "message",
+                message.id,
+                details={"ambiguous_refs": ambiguous_refs[:8]},
+            )
+            ambiguous_refs = []
+            confirmation_ambiguous = False
+            message.match_method = None
         # New conversations only come from brokers we know; anyone else (e.g. a client writing directly) waits for a
         # person, whatever the auto-create settings say. Nothing is created or sent until it is approved.
         if case is None and not options.approved_by and not _sender_is_broker(db, envelope):
@@ -2757,7 +2776,7 @@ def _push_case_to_portal(db: Session, case: IntakeCase, approved_by: Optional[st
 
 
 def _sender_is_broker(db: Session, envelope: IntakeEnvelope) -> bool:
-    """A Max user (signed in with the Broker Portal) or an agent of a broker company on the portal."""
+    """A Max user, a portal broker agent, or a mailbox that already opened an intake case."""
     from app.integrations import broker_directory
     from app.integrations.portal_session import known_user
 
@@ -2767,10 +2786,20 @@ def _sender_is_broker(db: Session, envelope: IntakeEnvelope) -> bool:
     if known_user(db, sender):
         return True
     try:
-        return broker_directory.find(db, sender) is not None
+        if broker_directory.find(db, sender) is not None:
+            return True
     except Exception as exc:
         print(f"DEBUG: broker lookup for {sender} failed: {exc}")
-        return False
+    # A mailbox that already opened a case is a known sender, even when it is not a
+    # Max login and is missing from the portal broker directory.
+    if db.query(IntakeCase.id).filter(IntakeCase.broker_email.ilike(sender)).first():
+        return True
+    return (
+        db.query(InboundMessage.id)
+        .filter(InboundMessage.sender_email.ilike(sender), InboundMessage.case_id.isnot(None))
+        .first()
+        is not None
+    )
 
 
 def _portal_agent_for_sender(db: Session, case: IntakeCase) -> Optional[Dict[str, Any]]:
