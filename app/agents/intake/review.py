@@ -45,20 +45,15 @@ def _reprocess(db: Session, review: ReviewItem, options: Dict[str, Any]) -> Opti
 
 
 def _continue_confirmation(db: Session, case: IntakeCase) -> Optional[str]:
-    """Underwriting let a critical case proceed: bring the document checklist up to date now and confirm when ready."""
+    """Underwriting let a critical case proceed: email the broker to confirm on the portal when the MAF is checked."""
     from app.agents.intake import confirmation
-    from app.agents.intake.pipeline import IntakeConfig
     from app.integrations.portal_session import acting_as
 
-    if not confirmation.is_active(case):
+    if confirmation.stage_of(case) not in (confirmation.STAGE_ANALYSED,) + confirmation.ACTIVE_STAGES:
         return None
     try:
         with acting_as(confirmation.acting_user(db, case)):
-            block = confirmation.block_of(case)
-            confirmation.refresh_from_case(db, case, block)
-            confirmation.save_block(case, block)
-            if block.get("stage") == confirmation.STAGE_COLLECTING and confirmation.ready(case):
-                return confirmation.finalize(db, case, IntakeConfig.load(db), None)
+            return confirmation.maybe_finish(db, case)
     except Exception as exc:
         print(f"DEBUG: confirmation after critical approval failed for {case.case_ref}: {exc}")
     return None

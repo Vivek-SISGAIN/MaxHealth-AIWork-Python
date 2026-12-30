@@ -71,11 +71,11 @@ DEFAULTS: Dict[str, Dict[str, Any]] = {
     },
     "request_confirmation_documents": {
         "value": True,
-        "description": "When a case is Emailed (offer sent), email the broker the documents needed to confirm it, read and verify what comes back (thread reply or a new email), chase missing ones and confirm the case on the Broker Portal (follows the confirm_case action mode).",
+        "description": "When a case is Emailed, analyse the missing documents and wait until the broker says the client accepted the offer. Then ask for the MAF, classify it green or critical, and email the broker to confirm the case on the Broker Portal. Max does not confirm the case itself.",
     },
     "confirm_docs_auto_send": {
         "value": False,
-        "description": "Email the confirmation-document request to the broker on its own when a case turns Emailed. Off: Max only analyses which documents are missing (Broker Portal and agent cases) and a person sends the request per case from the Confirmations page; once sent, Max reads the replies, chases and confirms that case.",
+        "description": "Kept for the Confirmations page. The MAF request is sent after the broker confirms the client accepted the offer, not merely because the case turned Emailed.",
     },
     "confirm_watch_days": {
         "value": 60,

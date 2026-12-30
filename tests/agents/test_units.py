@@ -558,3 +558,68 @@ def test_critical_hold_asks_for_medical_documents_only_when_they_are_missing(db)
     )
     assert "supporting medical documents" in broker.body.lower()
     assert (case.details or {}).get(ASK_KEY, {}).get("open") is True
+
+
+def test_green_case_emails_the_broker_to_confirm_and_does_not_confirm_the_portal(db):
+    from app.agents.intake.confirmation import finalize
+    from app.agents.models import Channel, IntakeCase, IntakeMember, OutboundRequest
+
+    case = IntakeCase(
+        case_ref="CS-301226-B9-V1",
+        channel=Channel.PORTAL,
+        status="ready_for_underwriting",
+        broker_email="broker@alpha-brokers.ae",
+        broker_name="Anurag",
+        client_name="Elena Durin",
+        plan_requested="MaxWell",
+        emirate="Dubai",
+        portal_case_id="B90001",
+        details={
+            "triage": {"level": "green", "reasons": []},
+            "maf_confirmed_by": "maf-attachment-auto",
+            "confirmation": {
+                "stage": "collecting",
+                "client_approved_at": "2026-12-30T00:00:00+00:00",
+                "portal_case_number": "CS-301226-B90001-V1",
+                "items": [
+                    {"key": "maf", "label": "Medical Application Form (MAF)", "doc_type": "maf", "required": True, "status": "verified"},
+                    {"key": "doc:201", "label": "Signed & Stamped Quote", "doc_type": "signed_quote", "required": False, "status": "missing"},
+                ],
+            },
+        },
+    )
+    db.add(case)
+    db.flush()
+    db.add(IntakeMember(case_id=case.id, full_name="Elena Durin", relation="principal"))
+    db.flush()
+    db.refresh(case)
+
+    outcome = finalize(db, case, _CriticalCfg())
+    db.flush()
+    assert outcome == "confirmation_awaiting_broker"
+    assert case.details["confirmation"]["stage"] == "manual"
+    assert case.details["confirmation"]["broker_confirm_kind"] == "green"
+    mail = db.query(OutboundRequest).filter(OutboundRequest.case_id == case.id).one()
+    assert "green" in mail.body.lower()
+    assert "confirm the case yourself" in mail.body.lower()
+    assert "Stamped Quote" in mail.body
+    assert finalize(db, case, _CriticalCfg()) == "confirmation_awaiting_broker"
+    assert db.query(OutboundRequest).filter(OutboundRequest.case_id == case.id).count() == 1
+
+
+def test_maf_request_waits_until_the_client_has_accepted(db):
+    from app.agents.intake.confirmation import client_approved, mark_client_approved
+    from app.agents.models import Channel, IntakeCase
+
+    case = IntakeCase(
+        case_ref="CS-301226-B8-V1",
+        channel=Channel.PORTAL,
+        status="received",
+        details={"confirmation": {"stage": "analysed", "awaiting_client_approval": True, "items": []}},
+    )
+    db.add(case)
+    db.commit()
+    assert client_approved(case) is False
+    mark_client_approved(case, by="broker", note="Broker said the client accepted the offer")
+    assert client_approved(case) is True
+    assert case.details["confirmation"]["awaiting_client_approval"] is False

@@ -1180,6 +1180,7 @@ def confirm_maf(db: Session, case: IntakeCase, confirmed_by: str, corrections: O
     from app.agents.intake import confirmation
 
     confirmation.sync_maf_item(db, case)
+    confirmation.maybe_finish(db, case)
 
 
 def submit_client_maf(db: Session, case: IntakeCase, members_payload: List[Dict[str, Any]], submitted_by: str) -> Dict[str, Any]:
@@ -1348,6 +1349,9 @@ def submit_client_maf(db: Session, case: IntakeCase, members_payload: List[Dict[
     # Re-run green/critical MAF underwriting rules now that MAF data is on the case.
     cfg = IntakeConfig.load(db)
     advance_case(db, case, cfg, ProcessOptions())
+    from app.agents.intake import confirmation
+
+    confirmation.maybe_finish(db, case, cfg)
     return prefill
 
 
@@ -1373,9 +1377,10 @@ def analyse_email(
         "\"relation\": str|null, \"nationality\": str|null, \"emirate\": str|null}], "
         "\"policy_effective_date\": \"YYYY-MM-DD\"|null, \"quotation_for\": \"new_client\"|\"existing_client\"|\"renewal\"|null, "
         "\"current_insurer\": str|null, \"target_premium\": str|null, \"industry\": str|null, \"accepts_offer\": true|false}\n"
-        "accepts_offer = true only when the latest message says the client accepted / approved the quotation or offer and wants "
-        "to go ahead, proceed or confirm the case (e.g. 'client accepted, please proceed', 'we are happy to confirm', 'please "
-        "confirm the case', 'signed quote attached'). False for questions, change requests, or a request for a new quotation. "
+        "accepts_offer = true only when the latest message says the client accepted / approved the quotation or offer, or that "
+        "the client is ok with it, and wants to go ahead, proceed or confirm the case (e.g. 'client accepted, please proceed', "
+        "'client is ok', 'client approved', 'we are happy to confirm', 'please confirm the case', 'signed quote attached'). "
+        "False for questions, change requests, or a request for a new quotation. "
         "policy_effective_date = the policy start / inception / effective date only when the email states it. quotation_for = "
         "new_client when the client has no MaxHealth policy yet, existing_client when they already have one with us, renewal "
         "when the email asks to renew; null when not said. Never invent these. "

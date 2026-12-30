@@ -1,13 +1,17 @@
 """
-Confirm-case automation: Emailed -> documents collected and verified -> Confirmed on the Broker Portal.
+Confirm-case follow-up: Emailed offer -> client approval -> MAF -> broker confirms on the Broker Portal.
+
+Emailed means the draft offer was sent for the client to check. Max analyses the missing documents, then waits until
+the broker says the client accepted the offer. Only then does Max ask for the MAF. The MAF is classified green or
+critical. A green case is not confirmed by Max: the broker is emailed the case details and confirms on the portal.
+A critical case goes to underwriting; when that review is finished the broker is emailed to confirm manually.
 
 What the Broker Portal's Confirm drawer asks for (live ``confirm-case-lookups`` list: census, signed & stamped quote,
 signed & stamped TOB, plus trade licence / establishment card / VAT certificate / KYC on group cases), plus a signed
 MAF and an Emirates ID or passport for each member of an individual family, is turned into a checklist kept on
 ``case.details["confirmation"]``. Every document that arrives (reply on the thread or a brand new email) is read,
 checked (signature / stamp, case or company name, expiry, MAF completeness and BMI triage) and the broker is told what
-is still missing. When everything is verified the case is confirmed on the portal with the documents uploaded, following
-the ``confirm_case`` Agent Setting (off / require approval / auto).
+is still missing.
 
 Block shape::
 
@@ -463,6 +467,11 @@ def build_checklist(db: Session, case: IntakeCase, *, trigger: str = "offer_emai
         "client_name": (ov or {}).get("clientName") or (ov or {}).get("companyName") or previous.get("client_name"),
         "analysed_at": previous.get("analysed_at"),
         "first_analysed_at": previous.get("first_analysed_at"),
+        "awaiting_client_approval": previous.get("awaiting_client_approval"),
+        "client_approved_at": previous.get("client_approved_at"),
+        "client_approved_by": previous.get("client_approved_by"),
+        "broker_confirm_email_sent_at": previous.get("broker_confirm_email_sent_at"),
+        "broker_confirm_kind": previous.get("broker_confirm_kind"),
         "sent_at": previous.get("sent_at"),
         "sent_by": previous.get("sent_by"),
         "broker_asked_at": previous.get("broker_asked_at"),
@@ -909,13 +918,6 @@ def pending_lines(db: Session, case: IntakeCase, block: Optional[Dict[str, Any]]
         link = _maf_link_line(db, case)
         if link:
             lines.append(link)
-    optional = [
-        i["label"] for i in _items(block)
-        if not i.get("required") and i.get("doc_type") and i.get("status") not in (ST_VERIFIED, ST_REVIEW)
-        and i.get("doc_type") != DocType.CENSUS
-    ]
-    if lines and optional:
-        lines.append("Optional for now, send when available: " + ", ".join(optional))
     return lines
 
 
@@ -997,7 +999,8 @@ def start_collecting(
                 block["stage"] = STAGE_ANALYSED
             save_block(case, block)
         elif ready(case):
-            return block
+            finalize(db, case, cfg, reply_to)
+            return block_of(case)
     return block
 
 
@@ -1020,6 +1023,10 @@ def analyse(db: Session, case: IntakeCase, *, trigger: str, note: Optional[str] 
         notes = verify_pending(db, case, block)
     block["analysed_at"] = _now().isoformat()
     block["first_analysed_at"] = block.get("first_analysed_at") or block["analysed_at"]
+    if block.get("client_approved_at"):
+        block["awaiting_client_approval"] = False
+    elif block.get("stage") == STAGE_ANALYSED:
+        block["awaiting_client_approval"] = True
     if note:
         _event(block, note)
     for n in notes:
@@ -1073,6 +1080,8 @@ def send_request(
         raise ValueError("This case has no Broker Portal id.")
     if stage_of(case) == STAGE_CONFIRMED:
         raise ValueError("This case is already confirmed.")
+    if not client_approved(case) and stage_of(case) in (None, STAGE_ANALYSED):
+        raise ValueError("The MAF is requested only after the broker confirms that the client accepted the offer.")
     with acting_as(acting_user(db, case)):
         ov = portal_overview(nid)
         status_id = _status_id(ov)
@@ -1119,6 +1128,8 @@ def send_request(
             )
         else:
             start_collecting(db, case, cfg, trigger="manual", reply_to=reply_to, send=True)
+            if block_of(case).get("broker_confirm_email_sent_at") or stage_of(case) == STAGE_MANUAL:
+                return block_of(case)
             from app.agents.models import OutboundRequest
 
             sent_req = (
@@ -1144,8 +1155,23 @@ def send_request(
     return block
 
 
+def client_approved(case: IntakeCase) -> bool:
+    return bool(block_of(case).get("client_approved_at"))
+
+
+def mark_client_approved(case: IntakeCase, *, by: Optional[str] = None, note: Optional[str] = None) -> Dict[str, Any]:
+    block = block_of(case)
+    if not block.get("client_approved_at"):
+        block["client_approved_at"] = _now().isoformat()
+        block["client_approved_by"] = by
+        _event(block, note or "Client accepted the offer")
+    block["awaiting_client_approval"] = False
+    save_block(case, block)
+    return block
+
+
 def maybe_start_after_offer(db: Session, case: IntakeCase, cfg: Any = None) -> Optional[str]:
-    """Called when an offer letter has just been generated for the case (portal status Emailed)."""
+    """Called when an offer letter has just been generated. Analyse only; the MAF is asked for after the client accepts."""
     if not enabled(db) or is_active(case) or stage_of(case) in (STAGE_CONFIRMED, STAGE_CLOSED):
         return None
     nid = numeric_id(case)
@@ -1154,15 +1180,8 @@ def maybe_start_after_offer(db: Session, case: IntakeCase, cfg: Any = None) -> O
     ov = portal_overview(nid)
     if not is_emailed_status(nid, ov):  # Offered / Emailed, or UAT Draft with generated offer letter
         return None
-    if not auto_send(db):
-        analyse(db, case, trigger="offer_emailed", note="Offer letter emailed; documents analysed, request not sent")
-        return STAGE_ANALYSED
-    if cfg is None:
-        from app.agents.intake.pipeline import IntakeConfig
-
-        cfg = IntakeConfig.load(db)
-    start_collecting(db, case, cfg, trigger="offer_emailed", reply_to=_reply_message(db, case))
-    return STAGE_COLLECTING
+    analyse(db, case, trigger="offer_emailed", note="Offer letter emailed; waiting for the client to accept before asking for the MAF")
+    return STAGE_ANALYSED
 
 
 def start_from_request(db: Session, case: Optional[IntakeCase], *, message: Any = None) -> Optional[str]:
@@ -1193,25 +1212,31 @@ def start_from_request(db: Session, case: Optional[IntakeCase], *, message: Any 
     from app.agents.intake.pipeline import IntakeConfig
 
     cfg = IntakeConfig.load(db)
+    if not client_approved(case) and stage_of(case) not in ACTIVE_STAGES:
+        analyse(db, case, trigger="confirm_request", note="Asked to confirm before the client accepted the offer")
+        return (
+            "The offer has been emailed for the client to check. I will ask for the Medical Application Form "
+            "once the broker confirms that the client accepted it."
+        )
     if stage_of(case) in ACTIVE_STAGES:
         outcome = _resend(db, case, cfg, message)
     else:
+        mark_client_approved(case, by="confirm_request", note="Confirm requested after the offer was emailed")
         block = start_collecting(db, case, cfg, trigger="confirm_request", reply_to=message)
         outcome = "confirmation_started" if block else None
+        if block and ready(case):
+            outcome = finalize(db, case, cfg, message)
     block = block_of(case)
     lines = pending_lines(db, case, block)
     recipient = case.broker_email or "the broker"
-    if outcome in ("case_confirmed",):
-        return "Every document was already on file and verified, so the case is confirmed."
-    if outcome in ("confirmation_pending_approval",):
-        return "All documents are verified. The confirmation is waiting in the review queue for approval."
+    if outcome in ("confirmation_awaiting_broker", "case_confirmed"):
+        return "The case is ready. I have emailed the broker the details and asked them to confirm it on the Broker Portal."
     if lines:
         return (
-            f"Confirming needs documents first. I have emailed {recipient} the list and will read what comes back "
-            "(thread reply or a new email), chase anything missing and confirm the case once it is all verified. Needed: "
-            + "; ".join(lines)
+            f"The client accepted the offer. I have emailed {recipient} for the Medical Application Form and will read "
+            "what comes back. Needed: " + "; ".join(lines)
         )
-    return "All the confirmation documents are on file; our team is finishing the checks and I will confirm the case shortly."
+    return "The Medical Application Form is on file; our team is finishing the checks."
 
 
 # --------------------------------------------------------------------------- inbound email
@@ -1233,7 +1258,7 @@ def match_collecting_case(db: Session, envelope: Any) -> Tuple[Optional[IntakeCa
         .limit(60)
         .all()
     )
-    active = [c for c in rows if is_active(c)]
+    active = [c for c in rows if is_active(c) or (stage_of(c) == STAGE_ANALYSED and not client_approved(c))]
     if not active:
         return None, []
     text = " ".join(
@@ -1294,33 +1319,26 @@ def begin(db: Session, case: IntakeCase, message: Any, envelope: Any, docs: Any,
             return _resend(db, case, cfg, message)
         return None
     emailed_ok = is_emailed_status(nid, ov) if nid else (status_id in (2, 5))
-    if not auto_send(db):
-        # Nobody has sent this case's request yet: read what came in and flag it, but write to no one.
-        what = "sent confirmation documents" if has_docs else "wants to proceed with the case"
-        sender_note = f"Broker {sender or ''} {what}".replace("  ", " ")
-        if emailed_ok:
-            block = analyse(db, case, trigger="broker_wrote", note=sender_note)
-        else:
-            block = block_of(case)
-            if block:
-                _event(block, sender_note)
-        if block:
-            block["broker_asked_at"] = _now().isoformat()
-            save_block(case, block)
-        if status_id == 1 and not emailed_ok:
-            _handoff(db, case, message, f"The broker {what}, but the case is still Draft on the Broker Portal: issue the offer letter first.")
-        audit(db, "confirmation_broker_waiting", "case", case.case_ref, case_id=case.id,
-              details={"has_docs": has_docs, "accepts": accepts, "portal_status": status_id})
-        return "confirmation_awaiting_send"
+    if not accepts:
+        # Documents can arrive before the client accepts. Read them in the normal pipeline and do not ask for the MAF yet.
+        if has_docs and emailed_ok and stage_of(case) in (None, STAGE_ANALYSED):
+            analyse(db, case, trigger="documents_received", note="Documents arrived before the client accepted the offer")
+        return None
     if status_id == 1 and not emailed_ok:
-        if has_docs and not accepts:
-            return None  # documents for a draft: normal flow
         return _offer_first(db, case, cfg, message)
-    # Emailed / Offered
-    block = start_collecting(db, case, cfg, trigger="broker_accept" if accepts else "documents_received", reply_to=message, send=accepts and not has_docs)
+    if not emailed_ok:
+        return None
+    mark_client_approved(case, by=sender or "broker", note="Broker said the client accepted the offer")
+    if has_docs:
+        start_collecting(db, case, cfg, trigger="broker_accept", reply_to=message, send=False)
+        return None
+    block = start_collecting(db, case, cfg, trigger="broker_accept", reply_to=message, send=True)
     if block is None:
         return None
-    return "confirmation_started" if (accepts and not has_docs) else None
+    if ready(case):
+        finalize(db, case, cfg, message)
+        return "confirmation_awaiting_broker"
+    return "confirmation_started"
 
 
 def hold_for_person(db: Session, case: IntakeCase, message: Any) -> bool:
@@ -1372,6 +1390,7 @@ def _offer_first(db: Session, case: IntakeCase, cfg: Any, message: Any) -> str:
                 raise RuntimeError("the portal still shows the case as Draft after issuing the offer letter")
             audit(db, "offer_letter_issued_on_portal", "case", case.case_ref, case_id=case.id,
                   details={"status_after": result.get("status_after")})
+            mark_client_approved(case, by="broker", note="Broker accepted the offer")
             start_collecting(db, case, cfg, trigger="accepted_offer", reply_to=message)
             return "confirmation_started"
         _send_green_offer_letter(db, case, cfg)
@@ -1394,7 +1413,7 @@ def _resend(db: Session, case: IntakeCase, cfg: Any, message: Any) -> str:
         return finalize(db, case, cfg, message)
     lines = pending_lines(db, case, block, with_link=True)
     if not lines:
-        _say(db, case, cfg, message, "Everything we need is with us. Our team is finishing the checks and I will confirm the case shortly.")
+        _say(db, case, cfg, message, "Everything we need is with us. Our team is finishing the checks and will write back shortly.")
         return "confirmation_waiting_team"
     broker_comms.request_confirmation_documents(db, case, cfg, lines, reply_to=message, update=True, verified=status_lines(block)["verified"])
     return "confirmation_list_resent"
@@ -1417,6 +1436,10 @@ def after_inbound(db: Session, case: IntakeCase, message: Any, envelope: Any, do
           details={"notes": notes, "pending": [i["key"] for i in _blocking(block)]})
     if ready(case):
         return finalize(db, case, cfg, message, notes=notes)
+    triage_level = ((case.details or {}).get("triage") or {}).get("level")
+    if triage_level == "critical" and not (case.details or {}).get("triage_override"):
+        # The critical hold already emailed underwriting and the broker.
+        return "confirmation_waiting_team"
     lines = pending_lines(db, case, block, with_link=False)
     summary = status_lines(block)
     if not lines and summary["team"]:
@@ -1533,104 +1556,78 @@ def _confirm_note(case: IntakeCase, block: Dict[str, Any], docs: List[Dict[str, 
     )
 
 
+def _broker_confirm_items(case: IntakeCase, block: Dict[str, Any]) -> List[str]:
+    display = block.get("portal_case_number") or case.portal_case_id or case.case_ref
+    items = [
+        f"Case: {display}",
+        f"Client: {case.client_name or block.get('client_name') or 'not stated'}",
+        f"Plan: {case.plan_requested or 'not stated'}",
+        f"Emirate: {case.emirate or 'not stated'}",
+    ]
+    members = [m.full_name for m in (case.members or []) if (m.full_name or "").strip()]
+    if members:
+        items.append("Members: " + ", ".join(members))
+    items.append("Medical Application Form: received and checked")
+    upload = [
+        i.get("label") for i in _items(block)
+        if i.get("key") != "maf" and i.get("doc_type") and i.get("status") != ST_VERIFIED and i.get("label")
+    ]
+    if upload:
+        items.append("Please upload on the Broker Portal when you confirm: " + ", ".join(upload))
+    return items
+
+
+def maybe_finish(db: Session, case: IntakeCase, cfg: Any = None, message: Any = None) -> Optional[str]:
+    """When the MAF is checked and the client has accepted, email the broker to confirm on the portal."""
+    if not enabled(db) or case is None:
+        return None
+    block = block_of(case)
+    if block.get("stage") not in (STAGE_ANALYSED, STAGE_COLLECTING, STAGE_MANUAL, STAGE_PENDING):
+        return None
+    approved = bool(block.get("client_approved_at") or (case.details or {}).get("triage_override"))
+    if not approved and block.get("stage") == STAGE_ANALYSED:
+        return None
+    details = case.details or {}
+    if (details.get("triage") or {}).get("level") == "critical" and not details.get("triage_override"):
+        return None
+    refresh_from_case(db, case, block)
+    save_block(case, block)
+    if not ready(case):
+        return None
+    if cfg is None:
+        from app.agents.intake.pipeline import IntakeConfig
+
+        cfg = IntakeConfig.load(db)
+    return finalize(db, case, cfg, message)
+
+
 def finalize(db: Session, case: IntakeCase, cfg: Any, message: Any = None, *, notes: Optional[List[str]] = None) -> str:
-    """Everything is verified: confirm on the portal (or queue it) according to the confirm_case Agent Setting."""
-    from app.integrations.portal_session import acting_as
-
-    # An inbound email runs as its mailbox's owner, who may not be signed in to the portal; confirm as the case's user.
-    with acting_as(acting_user(db, case)):
-        return _finalize(db, case, cfg, message, notes=notes)
-
-
-def _finalize(db: Session, case: IntakeCase, cfg: Any, message: Any = None, *, notes: Optional[List[str]] = None) -> str:
-    from app.agents.intake.portal_actions.executor import _action_config
-    from app.agents.intake.portal_actions.handlers import PortalActionError
-    from app.agents.intake.portal_actions.ledger import run_write
+    """MAF is in and checked. Do not confirm on the portal: email the broker to confirm it themselves."""
     from app.services import broker_comms
 
     block = block_of(case)
-    nid = numeric_id(case)
-    display = block.get("portal_case_number") or case.portal_case_id or case.case_ref
-    docs = confirm_documents(db, case, block)
-    note = _confirm_note(case, block, docs)
-    slots = {"case_ref_or_portal_id": str(display), "note_text": note, "documents": docs}
-    cfg_action = _action_config(db, "confirm_case")
-    mode = str(cfg_action.get("mode") or "require_approval")
-    allowed = cfg_action.get("allow_email", True)
+    if block.get("broker_confirm_email_sent_at"):
+        return "confirmation_awaiting_broker"
+    details = case.details or {}
+    if (details.get("triage") or {}).get("level") == "critical" and not details.get("triage_override"):
+        return "confirmation_waiting_team"
+    kind = "underwriting_cleared" if details.get("triage_override") else "green"
     broker_comms.close_requests(db, case.id, RequestType.CONFIRMATION_DOCS)
-    summary = f"Confirm {display} with {len(docs)} verified document(s)"
-
-    if mode == "off" or not allowed:
-        block["stage"] = STAGE_MANUAL
-        _event(block, "All documents verified; confirm_case is Off, waiting for a person to confirm")
-        save_block(case, block)
-        _handoff(db, case, message, f"All confirmation documents are verified. Confirm the case on the Broker Portal yourself (the confirm_case action is Off). Files are on the case.")
-        broker_comms.send_confirmation_update(db, case, cfg, reply_to=message, notes=notes or [], summary=status_lines(block), lines=[], final="manual")
-        return "confirmation_manual"
-
-    if mode == "require_approval":
-        open_item = next(
-            (
-                r
-                for r in db.query(ReviewItem).filter(ReviewItem.case_id == case.id, ReviewItem.reason == ReviewReason.PORTAL_ACTION, ReviewItem.status == ReviewStatus.OPEN)
-                if (r.payload or {}).get("action_id") == "confirm_case"
-            ),
-            None,
-        )
-        payload = {
-            "action_id": "confirm_case",
-            "slots": slots,
-            "portal_numeric_id": str(nid),
-            "portal_display_id": display,
-            "intake_case_id": case.id,
-            "plan_summary": summary,
-            "preview": [f"{d['label']}: {d['filename']}" for d in docs],
-            "dry_run": True,
-            "kind": "confirm_with_documents",
-        }
-        if open_item is None:
-            db.add(
-                ReviewItem(
-                    case_id=case.id,
-                    message_id=getattr(message, "id", None),
-                    reason=ReviewReason.PORTAL_ACTION,
-                    summary=summary[:2000],
-                    payload=payload,
-                    status=ReviewStatus.OPEN,
-                )
-            )
-        else:
-            open_item.payload = payload
-        block["stage"] = STAGE_PENDING
-        _event(block, "All documents verified; confirmation sent for approval")
-        save_block(case, block)
-        audit(db, "confirmation_pending_approval", "case", case.case_ref, case_id=case.id, details={"documents": len(docs)})
-        broker_comms.send_confirmation_update(db, case, cfg, reply_to=message, notes=notes or [], summary=status_lines(block), lines=[], final="pending")
-        return "confirmation_pending_approval"
-
-    # auto
-    try:
-        result, run = run_write(
-            db,
-            action_id="confirm_case",
-            numeric_id=str(nid),
-            display=str(display),
-            slots=slots,
-            case=case,
-            actor="agent:confirmation",
-            channel="email",
-            summary=summary,
-        )
-    except PortalActionError as exc:
-        block["stage"] = STAGE_MANUAL
-        _event(block, f"Confirm on the portal failed: {exc}")
-        save_block(case, block)
-        _handoff(db, case, message, f"All documents are verified but the portal refused the confirmation: {exc}")
-        audit(db, "confirmation_failed", "case", case.case_ref, case_id=case.id, details={"error": str(exc)[:1000]})
-        broker_comms.send_confirmation_update(db, case, cfg, reply_to=message, notes=notes or [], summary=status_lines(block), lines=[], final="manual")
-        return "confirmation_failed"
-    on_case_confirmed(db, case, result, cfg=cfg, message=message, verification=getattr(run, "verification", None))
-    return "case_confirmed"
+    sent = broker_comms.send_broker_ready_to_confirm(
+        db, case, cfg, reply_to=message, items=_broker_confirm_items(case, block), kind=kind, notes=notes or [],
+    )
+    block = block_of(case)
+    block["stage"] = STAGE_MANUAL
+    block["broker_confirm_kind"] = kind
+    if sent is not None:
+        block["broker_confirm_email_sent_at"] = _now().isoformat()
+        _event(block, "Broker emailed to confirm the case on the Broker Portal")
+    else:
+        _event(block, "Ready for the broker to confirm, but no broker email was available")
+        _handoff(db, case, message, "The case is ready for the broker to confirm on the Broker Portal, but Max has no broker email to write to.")
+    save_block(case, block)
+    audit(db, "confirmation_broker_to_confirm", "case", case.case_ref, case_id=case.id, details={"kind": kind})
+    return "confirmation_awaiting_broker"
 
 
 def on_case_confirmed(
@@ -1723,18 +1720,6 @@ def sweep(db: Session) -> int:
         except Exception as exc:
             db.rollback()
             print(f"DEBUG: confirmation sweep failed for case {case_id}: {exc}")
-    if auto_send(db):
-        for case in _unstarted_emailed(db, limit=200):
-            try:
-                if not _proactive_candidate(db, case):
-                    continue
-                if not (case.broker_email or "").strip():
-                    continue  # stays on the Confirmations page for a person
-                with acting_as(acting_user(db, case)):
-                    start_collecting(db, case, cfg, trigger="portal_emailed", reply_to=None)
-                touched += 1
-            except Exception as exc:
-                print(f"DEBUG: confirmation auto-start failed for {case.case_ref}: {exc}")
     touched += recheck_analysed(db)
     touched += watch(db)
     return touched
@@ -2023,7 +2008,7 @@ def _sweep_case(db: Session, case: IntakeCase, cfg: Any) -> int:
             refresh_from_case(db, case, block)
             save_block(case, block)
             after = [(i["key"], i["status"]) for i in _items(block)]
-            if block.get("stage") == STAGE_COLLECTING and ready(case):
+            if block.get("stage") in (STAGE_COLLECTING, STAGE_MANUAL) and ready(case):
                 finalize(db, case, cfg, None)
                 return 1
             return 1 if before != after else 0

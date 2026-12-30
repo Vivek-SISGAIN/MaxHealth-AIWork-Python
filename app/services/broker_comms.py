@@ -834,6 +834,46 @@ def send_case_confirmed_email(
     )
 
 
+def send_broker_ready_to_confirm(
+    db: Session,
+    case: IntakeCase,
+    cfg: Any,
+    *,
+    reply_to: Optional[InboundMessage] = None,
+    items: Optional[List[str]] = None,
+    kind: str = "green",
+    notes: Optional[List[str]] = None,
+) -> Optional[OutboundRequest]:
+    """Tell the broker the case is ready and ask them to confirm it on the Broker Portal."""
+    to_email = _confirmation_recipient(case, reply_to)
+    if not to_email:
+        audit(db, "confirmation_no_recipient", "case", case.case_ref, case_id=case.id)
+        return None
+    target = _confirmation_reply_target(db, case, reply_to)
+    lines: List[Any] = [f"Checked: {n}" for n in (notes or [])[:6]]
+    lines += list(items or [])
+    if kind == "underwriting_cleared":
+        intro = (
+            f"Our underwriting review of {case.client_name or 'this case'} is complete. "
+            "The case is ready for you to confirm on the Broker Portal."
+        )
+    else:
+        intro = (
+            f"The Medical Application Form for {case.client_name or 'this case'} has been checked and the case is green. "
+            "No underwriting review is needed."
+        )
+    closing = (
+        "Please open the case on the Broker Portal, upload the required confirmation documents, and confirm the case yourself. "
+        "MaxHealth will not confirm it automatically."
+    )
+    body = render_html(f"Dear {case.broker_name or 'Sir/Madam'},", intro, lines, closing, case.case_ref, cfg.assistant_name)
+    subject_head = "Underwriting complete - please confirm" if kind == "underwriting_cleared" else "Case is green - please confirm"
+    return store_request(
+        db, case, RequestType.CONVERSATION, lines, to_email, _graph_id_from_message(target),
+        _confirmation_subject(db, case, target, subject_head), body, 0, cfg.auto_send,
+    )
+
+
 def send_offer_letter_email(
     db: Session,
     case: IntakeCase,

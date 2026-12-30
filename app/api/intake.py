@@ -176,6 +176,10 @@ def _confirmation_view(block: Any, db: Optional[Session] = None) -> Optional[Dic
         "sent_by": block.get("sent_by"),
         "broker_asked_at": block.get("broker_asked_at"),
         "confirmed_at": block.get("confirmed_at"),
+        "awaiting_client_approval": block.get("stage") == "analysed" and not block.get("client_approved_at"),
+        "client_approved_at": block.get("client_approved_at"),
+        "broker_confirm_email_sent_at": block.get("broker_confirm_email_sent_at"),
+        "broker_confirm_kind": block.get("broker_confirm_kind"),
         "broker_email": block.get("broker_email"),
         "broker_name": block.get("broker_name"),
         "broker_company": block.get("broker_company"),
@@ -1530,6 +1534,7 @@ def list_confirmations(
 class ConfirmationSendRequest(BaseModel):
     requested_by: Optional[str] = None
     to_email: Optional[str] = None
+    client_approved: bool = False
 
 
 @router.post("/cases/{case_ref}/confirmation/analyse", dependencies=[Depends(require_intake_key)])
@@ -1565,6 +1570,14 @@ def send_confirmation_request(
         raise HTTPException(status_code=409, detail="Max is reading an email for this case right now. Try again once it has finished.")
     _lock_case(db, case)
     try:
+        if body.client_approved:
+            if confirmation.stage_of(case) is None:
+                confirmation.analyse(db, case, trigger="manual_approval", note="Client approval recorded")
+            confirmation.mark_client_approved(
+                case,
+                by=body.requested_by or x_user_id,
+                note="Client approval recorded" + (f" by {body.requested_by}" if body.requested_by else ""),
+            )
         confirmation.send_request(db, case, to_email=body.to_email, by=body.requested_by, sender_email=x_user_id)
     except ValueError as exc:
         db.rollback()
